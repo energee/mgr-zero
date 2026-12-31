@@ -30,6 +30,7 @@ export type ParsShortfall = {
   skuName: string;
   atp: number;
   onHand: number;
+  onTap?: number;
   allocated: number;
 };
 
@@ -115,7 +116,7 @@ export function toParsViewProps({
     title: shortfall.skuName,
     backHref,
     atp: signedQtyVolume(Number(shortfall.atp), bblPerUnit, unit),
-    atpDetail: `Available · ${plural(Number(shortfall.onHand), unit)} on hand · ${Number(shortfall.allocated)} allocated`,
+    atpDetail: `Available · ${plural(Number(shortfall.onHand), unit)} on hand${shortfall.onTap ? ` · ${shortfall.onTap} on tap` : ""} · ${Number(shortfall.allocated)} allocated`,
     rows,
   };
 }

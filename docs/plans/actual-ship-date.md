@@ -22,4 +22,6 @@ was entered on January 2 became a next-year sale and a next-quarter removal.
 
 - Taproom transfers: no invoice, so they keep the day they are completed.
 - Changing the date after shipping.
-- Dating delivery confirmations, samples, losses and other movements.
+- Dating delivery confirmations, samples, losses and other movements. A
+  finished-goods count has since gained its own day
+  (`20261224090000_count_date.sql`).

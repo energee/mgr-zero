@@ -110,9 +110,9 @@ if [ "$do_merge" = --sync-only ]; then
   exit 0
 fi
 migs=$(git diff --name-only "$target...HEAD" -- 'supabase/migrations/*.sql')
-tests=$(git diff --name-only --diff-filter=d "$target...HEAD" -- 'tests/*.test.ts')
+tests=$(git diff --name-only --diff-filter=d "$target...HEAD" -- 'tests/*.test.ts' 'tests/*.test.tsx')
 for fn in $(cat $migs /dev/null | grep -oiE "create (or replace )?function [a-z_.]+" | awk '{print $NF}' | sed 's/.*\.//' | sort -u); do
-  tests="$tests $(git grep -l -w "$fn" -- 'tests/*.test.ts')"
+  tests="$tests $(git grep -l -w "$fn" -- 'tests/*.test.ts' 'tests/*.test.tsx')"
 done
 tests=$(echo $tests | tr ' ' '\n' | sort -u | tr '\n' ' ')
 log=$(mktemp)

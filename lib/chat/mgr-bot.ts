@@ -3,7 +3,7 @@ import { CommandError, type Ctx, unwrap } from "@/lib/commands/registry";
 import { isUuid } from "@/lib/uuid";
 import { slackGrantConfig } from "@/lib/agent/slack-grant";
 import { slackRoutineConfig } from "@/lib/agent/slack-routine";
-import { finishSlackPost, reserveSlackOutcome } from "./jobs";
+import { finishSlackPost, reserveSlackOutcome, reserveSlackRunNotice } from "./jobs";
 
 export function mgrSigningSecret() {
   return process.env.SLACK_MGR_SIGNING_SECRET || process.env.SLACK_SIGNING_SECRET;
@@ -149,6 +149,15 @@ export async function postProposalOutcome(breweryId: string, proposalId: string,
   if (!mgrBotConfig(breweryId)) return;
   const target = await reserveSlackOutcome(proposalId, outcome);
   if (target) await sendToSlack(target, target.text);
+}
+
+/** MGR's line for a request Claude never started. */
+export const SLACK_NOT_STARTED = "I couldn’t start on that. Ask again later, or do it in MGR.";
+
+/** Call only for a failed run that certainly never started: after this, someone may do the work by hand. */
+export async function postRunNotStarted(runId: string) {
+  const target = await reserveSlackRunNotice(runId, SLACK_NOT_STARTED);
+  if (target) await sendToSlack(target, SLACK_NOT_STARTED);
 }
 
 async function sendToSlack(target: { id: string; channel: string; thread: string; ts?: string }, text: string, reaction = false) {

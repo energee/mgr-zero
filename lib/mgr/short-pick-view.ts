@@ -1,5 +1,5 @@
 // lib/mgr/short-pick-view.ts — view-model for one Short pick line.
-import { docNo } from "./doc-no";
+import { docNo, orderParty } from "./doc-no";
 import { fromTicks, hasAtMostTwoDecimals, toTicks } from "./quantity-input";
 import { submitReason } from "./submit-reason";
 
@@ -14,14 +14,18 @@ export type ShortPickViewModel = {
   missing: number;
   resolveTitle: string;
   verb: string;
+  /** What to do about a count of zero, which this sheet cannot save. */
+  zeroCount: string;
 };
 
 export type ShortPickSnapshot = {
   order: {
     id: string;
     order_no: number | null;
+    kind?: string;
     from_location_id: string;
     customers?: { name: string } | null;
+    to_location?: { name: string } | null;
   };
   line: {
     id: string;
@@ -53,7 +57,7 @@ export function toShortPickViewProps({ order, line, locations }: ShortPickSnapsh
   const counted = Number(line.qty_picked ?? 0);
   const missing = Math.max(0, fromTicks(toTicks(ordered) - toTicks(counted)));
   const loc = locations.find((l) => l.id === order.from_location_id)?.name ?? "—";
-  const who = order.customers?.name ?? "Taproom transfer";
+  const who = orderParty(order);
   return {
     title: `${docNo("ORD", order.order_no, "Order")} · short line`,
     source: `${who} · ${loc}`,
@@ -64,5 +68,8 @@ export function toShortPickViewProps({ order, line, locations }: ShortPickSnapsh
     missing,
     resolveTitle: `Resolve the missing ${missing}`,
     verb: `Adjust order to ${counted}${line.unit ? ` ${line.unit}` : ""}`,
+    zeroCount: order.kind === "taproom_transfer"
+      ? "Nothing to pick? Ask Sales or Admin to remove the line, or cancel this taproom transfer yourself on its order page."
+      : "Nothing to pick? Ask Sales or Admin to remove the line or cancel the order.",
   };
 }

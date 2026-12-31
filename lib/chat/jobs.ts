@@ -51,6 +51,14 @@ export function reserveSlackOutcome(proposalId: string, outcome: string) {
   return unwrap(serviceClient().rpc("reserve_slack_outcome", { p_proposal: proposalId, p_lead: outcome }));
 }
 
+export function reserveSlackRunNotice(runId: string, text: string) {
+  return unwrap(serviceClient().rpc("reserve_slack_run_notice", { p_run: runId, p_text: text }));
+}
+
+export function countUnansweredSlackRequests(breweryId: string) {
+  return unwrap(serviceClient().rpc("count_unanswered_slack_requests", { p_brewery: breweryId }));
+}
+
 export function claimSlackRun(breweryId: string, thread?: string) {
   return unwrap(serviceClient().rpc("claim_slack_run", { p_brewery: breweryId, p_thread: thread }));
 }
@@ -244,7 +252,7 @@ export async function runChatDeliveryBatch({ limit = 50, now = new Date(), db = 
       }
     };
     const complete = async (ref: ProviderMessageRef, kind: "sent" | "updated") => {
-      await unwrap(db.rpc("complete_chat_delivery", { p_delivery: lease.id, p_lease: lease.lease_expires_at, p_conversation_id: ref.conversationId, p_message_id: ref.messageId }));
+      await unwrap(db.rpc("complete_chat_delivery", { p_delivery: lease.id, p_lease: lease.lease_expires_at, p_conversation_id: ref.conversationId, p_message_id: ref.messageId, p_resolved: resolved }));
       counts[kind]++;
     };
     const ctx = (await unwrap(db.rpc("get_chat_delivery_context", { p_delivery: lease.id, p_now: now.toISOString() }))) as DeliveryContext | null;
@@ -457,7 +465,7 @@ async function cleanupChatInstallationLocked(ctx: Ctx, installationId: string, p
   return { credentialDeleted };
 }
 
-export async function chatCredentialHasOtherOwner(externalInstallationId: string) {
+async function chatCredentialHasOtherOwner(externalInstallationId: string) {
   return Boolean(await unwrap(serviceClient().rpc("chat_credential_has_canonical_owner", { p_external_installation_id: externalInstallationId })));
 }
 

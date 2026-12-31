@@ -11,7 +11,7 @@ import { buyerStatus } from "./order-status";
 import { invoiceCurrentTotalCents } from "./invoice-state";
 import { portalInvoiceStatus } from "./portal-invoice-view";
 import { changedAfterConfirmText, type OrderLineChange } from "./order-changes-view";
-import { buyerOrderAction } from "./commerce-workflow";
+import { canReorder } from "./commerce-workflow";
 
 export type PortalOrderLineView = {
   key: string;
@@ -38,6 +38,7 @@ export type PortalOrderInvoiceView = {
 
 export type PortalOrderViewModel = {
   backHref?: string;
+  changeContact?: { name: string; phone?: string | null };
   title: string;
   /** One buyer word, "Placed"; the day and any pre-order explanation have their own fields. */
   status: string;
@@ -65,6 +66,8 @@ export type PortalOrderViewModel = {
 
 export type PortalOrderSnapshot = {
   backHref?: string;
+  breweryName?: string;
+  breweryPhone?: string | null;
   /** breweries.timezone: the day shipment.shipped_at falls on. Needed only when the shipment has shipped_at. */
   timeZone?: string;
   order: {
@@ -154,13 +157,18 @@ function orderTotals(status: string, lines: ChargedLine[]): [string, string][] {
   ];
 }
 
+/** Only an invoice issued on delivery excludes beer the buyer refused. */
+export function portalChargedQuantity(
+  line: Pick<ChargedLine, "qty_ordered" | "qty_shipped" | "qty_refused">,
+  timing: "now" | "on_delivery" | null | undefined,
+): number {
+  if (line.qty_shipped === null) return Number(line.qty_ordered);
+  return Number(line.qty_shipped) - (timing === "on_delivery" ? Number(line.qty_refused ?? 0) : 0);
+}
+
 /** Map a portal_order payload onto PortalOrderView. */
-export function toPortalOrderViewProps({ order, lines, events, changes = [], shipment, backHref, timeZone }: PortalOrderSnapshot): PortalOrderViewModel {
-  // On-delivery invoices bill what the buyer accepted; otherwise what shipped, or was ordered until then.
-  const chargedLines = lines.map((l) => {
-    const refused = shipment?.invoice_timing === "on_delivery" ? Number(l.qty_refused ?? 0) : 0;
-    return { ...l, qty: l.qty_shipped === null ? Number(l.qty_ordered) : Number(l.qty_shipped) - refused };
-  });
+export function toPortalOrderViewProps({ order, lines, events, changes = [], shipment, backHref, timeZone, breweryName, breweryPhone }: PortalOrderSnapshot): PortalOrderViewModel {
+  const chargedLines = lines.map(l => ({ ...l, qty: portalChargedQuantity(l, shipment?.invoice_timing) }));
   const invoice = shipment?.invoices.find((v) => v.kind === "invoice");
   const invoiceStatus = invoice ? portalInvoiceStatus(invoice) : null;
   const ship = order.ship_tos;
@@ -179,6 +187,7 @@ export function toPortalOrderViewProps({ order, lines, events, changes = [], shi
     backHref,
     title: docNo("ORD", order.order_no, "Order"),
     status,
+    changeContact: breweryName && (order.status === "submitted" || confirmed) ? { name: breweryName, phone: breweryPhone } : undefined,
     preOrder: opening === status ? undefined : opening,
     shipTo: ship ? shipToLine(ship) : undefined,
     po: order.po_number ?? undefined,
@@ -203,7 +212,7 @@ export function toPortalOrderViewProps({ order, lines, events, changes = [], shi
     adjusted: events.some((e) => e.event === "lines_adjusted") || changes.some((c) => c.reason_code === "short_pick") ? adjustment : undefined,
     changes: changes.map((c) => changedAfterConfirmText(c.reason_code, c.changes)),
     shortageExplanation: shortLines.length
-      ? `The brewery shipped less than ordered.${shortReasons.length ? ` Reason: ${shortReasons.join("; ")}.` : " A shortage reason was not recorded."} The unshipped ${plural(unshipped, "unit was", "units were")} cancelled when this order closed; no units remain to ship.`
+      ? `The brewery shipped less than ordered.${shortReasons.length ? ` Reason: ${shortReasons.join("; ")}.` : " A shortage reason was not recorded."} The other ${plural(unshipped, "unit was", "units were")} cancelled.`
       : undefined,
     invoice: invoice && invoiceStatus
       ? {
@@ -214,6 +223,6 @@ export function toPortalOrderViewProps({ order, lines, events, changes = [], shi
         paid: invoiceStatus === "Paid",
       }
       : undefined,
-    reorder: buyerOrderAction(order) === "reorder",
+    reorder: canReorder(order),
   };
 }

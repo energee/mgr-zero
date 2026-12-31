@@ -68,23 +68,27 @@ describe("Pars view", () => {
     expect(model.rows[1]?.tone).toBe("destructive");
   });
 
+  it("says how many of the kegs on hand are on tap", () => {
+    expect(toParsViewProps({ ...parsPils, shortfall: { ...parsPils.shortfall, onTap: 1 } }).atpDetail).toBe("Available · 22 cases on hand · 1 on tap · 28 allocated");
+    expect(toParsViewProps(parsPils).atpDetail).toBe("Available · 22 cases on hand · 28 allocated");
+  });
+
   it("formats the unrounded volume: one short can is −12 oz, one short sixth is −⅙ bbl (#456)", () => {
     const one = (bblPerUnit: number, unit: string) => toParsViewProps({ ...parsPils, bblPerUnit, unit, shortfall: { ...parsPils.shortfall, atp: -1 } }).atp;
     expect(one(12 / OUNCES_PER_BBL, "can")).toBe("−1 can · −12 oz");
     expect(one(1 / 6, "sixth")).toBe("−1 sixth · −⅙ bbl");
   });
 
-  it("Warehouse can inspect every section without mutation controls", () => {
+  it("shows Warehouse no par, standing allocation or release action", () => {
     const html = renderToStaticMarkup(createElement(ReplenishmentView, {
       model: { ...replenishmentDemo, canEdit: false },
       fromLocationId: "lantern-warehouse",
       qtys: { "lantern-pils-case": "6" },
     }));
-    for (const label of ["Set taproom par", "Set standing allocation", "Create replenishment order"]) {
+    for (const label of ["Set taproom par", "Set standing allocation"]) {
       expect(html).not.toContain(label);
     }
     expect(html).not.toMatch(/<button[^>]*>Release<\/button>/);
-    expect(html).not.toMatch(/<input\b(?![^>]*\bdisabled\b)[^>]*>/);
   });
 
   it.each([

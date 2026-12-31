@@ -3,92 +3,151 @@ title: "Production"
 description: "Recipes, batches, brew days, vessels and fermentation."
 ---
 
-A recipe is versioned: a batch references the version it was brewed to, so a
-later recipe change never rewrites the history of beer already made.
+### Recipes
 
-A batch that is neither brewed nor cancelled moves to each new version saved
-with `create_recipe_version`. Its `moved_batches` count in that result says how
-many moved. Brewed and cancelled batches keep the version they had.
+A recipe is versioned, and a batch references the version it was brewed to. A batch that is
+neither brewed nor cancelled moves to each new version saved with `create_recipe_version`; brewed
+and cancelled batches keep theirs.
 
-`get_recipe` defaults to the latest version. Pass a positive integer `version`
-to read an older saved version, including its own ingredients, water additions
-and predicted gravity. `versions` lists all available version numbers, newest
-first. A missing recipe or version returns `404 not_found`; history has the
-same Admin/Brewer and brewery access restrictions as the current recipe.
+Send `expectedVersion` with `create_recipe_version`: the recipe's latest version number as you
+last read it, or 0 before its first. If a newer version was saved since, the request returns
+`409 conflict` and saves nothing. Without the field it is not checked.
 
-For `record_brew_day`, send `actuals` with exact sources or, for a confirmed zero,
-an empty array with `confirmEmpty: true`. If usage is unknown, send
-`ingredientsPending: true` and omit `actuals` and `confirmEmpty`. This opens or
-tops up the tank and records the process without deducting materials. Use the
-returned occupancy for readings. Do not send a second brew turn to add ingredients.
+`get_recipe` reads the latest version, or an older one with a positive integer `version`. `versions`
+lists all version numbers, newest first. A missing recipe or version returns `404 not_found`.
 
-`get_brew_record` retains the original `ingredients_pending` flag in history.
-Only a flagged revision with no later record pointing to it through `corrects_id` is outstanding.
-Reconcile with `correct_brew_record` using that `recordId`, a reason, actual
-ingredients and the recorded `initialBbl` and `process`. Use a new request ID
-for reconciliation. An uncertain retry must reuse the same ID and inputs.
-Packages closed while ingredients are pending remain uncosted.
+`create_recipe_version` returns `400 invalid_input` with the field's path for a value outside these
+ranges:
 
-The cellar map is the read behind vessel work: what is in each tank, and for how
-long. Fermentation readings are appended to an open occupancy, a brewed batch,
-or both, and are what an overdue reading notification is measured against. A
-reading must carry at least one of `tempF`, `gravityPlato` or `ph`; a note
-alone is refused with `400 invalid_input`.
+| Field | Range |
+| --- | --- |
+| `timingMinutes`, fermentation and dry hop | Whole days, as a multiple of 1440, up to 120 days or the fermentation schedule's total, whichever is longer |
+| `timingMinutes`, boil | Up to `boilMinutes`, or one day when it is unset |
+| `timingMinutes`, every other stage | 0 to 1440 |
+| Mash and fermentation `tempF`, whirlpool and knockout temperatures | 25 to 212 |
+| `process.batchBbl` | Above 0 and at most 9,999,999.999 barrels |
 
-`create_recipe_version` checks each ingredient's `timingMinutes` against its
-stage, in minutes. Fermentation and dry hop take whole days, so send a multiple
-of 1440, up to 120 days or the fermentation schedule's total, whichever is
-longer. Boil takes up to `boilMinutes`, or one day when it is unset. Every other
-stage takes 0 to 1440. Mash and fermentation `tempF` values, and the whirlpool
-and knockout temperatures, take 25 to 212. A value outside these ranges returns
-`400 invalid_input` with the field's path.
+`process.batchBbl` is the optional batch size a version is written for. `get_recipe` returns it as
+`version.batch_bbl`, or `null`; it is never copied from the previous version. `list_recipes` returns the
+latest version's size as `batch_bbl`, or `null` when it has no size or saved version. Ingredient amounts stay
+per barrel in `perBblQty`. Send `water.mashGal`, `water.spargeGal`, `water.additions[].qty` and
+`process.preBoilBbl` as totals for that size. `create_recipe_version` stores the supplied totals.
 
-`create_recipe_version` takes the batch size a version is written for as
-`process.batchBbl`, in barrels, above 0 and at most 9,999,999.999. It is optional. A version saved
-without one has none, whatever the version before it had. `get_recipe` returns
-it as `version.batch_bbl`, which is `null` when the version has none. Ingredient
-amounts stay per barrel in `perBblQty`.
+`get_brew_day_plan` returns the pinned recipe totals. For a planned batch, multiply them by
+`batch.planned_bbl / plan.version.batch_bbl` before converting additions to stock units. Without
+a recipe batch size, keep the totals unchanged and mark them as not scaled. `record_brew_day`
+consumes the confirmed actuals, not the recipe totals.
 
-A recipe can start from a base recipe. Set it with `baseRecipeId` on
-`create_recipe`, or with `set_recipe_base` while the recipe has no version. Such
-a recipe is a final recipe: it has no brew day of its own, and `schedule_batch`
-refuses its versions. Its versions take only a fermentation schedule, the batch
-size it is written for (`process.batchBbl`), and ingredients in the stages after
-knockout. A mash schedule, boil minutes, water, brewhouse efficiency, yeast
-attenuation, other `process` fields, or an ingredient in the mash, boil or
-whirlpool stage is refused.
+A recipe that starts from a base recipe is a final recipe. Set the base with `baseRecipeId` on
+`create_recipe`, or with `set_recipe_base` while the recipe has no version. A final recipe has no brew
+day of its own, and `schedule_batch` refuses its versions. Its versions take only a fermentation
+schedule, `process.batchBbl` and ingredients in the stages after knockout. A mash schedule, boil
+minutes, water, brewhouse efficiency, yeast attenuation, other `process` fields, or an ingredient in
+the mash, boil or whirlpool stage is refused. A base cannot start from a base, and a recipe that others
+start from cannot take one. `list_recipes` with `bases: true` returns the recipes that can be a base.
 
-A base cannot start from a base. A recipe that other recipes start from cannot
-take one.
+`set_batch_recipe` takes a planned batch, or one that started from a transfer. It is refused for a
+brewed, completed or cancelled batch. A planned batch cannot take a recipe that starts from a base. It
+gets the latest version of the recipe, even when `recipeVersionId` names an older one; the result's
+`recipe_version_id` is the version it got. When its recipe changes, its saved Prep pulls are deleted.
 
-`list_recipes` with `bases: true` returns only the recipes a final recipe can
-start from. `get_recipe` returns `startsFrom`, the base with its id and title or
-`null`, and `madeFromThis`, the final recipes that start from this one.
+`reschedule_batch` changes `planned_bbl` when you send `plannedBbl`. It refuses other barrels while the
+batch has a release that is not withdrawn, and it refuses to lower them below the barrels already
+confirmed on the batch, which stay after a release is withdrawn. New barrels clear the batch's
+`wholesale_bbl`, so the next `release_sku` must send `wholesaleBbl` or a quantity for each line.
 
-`split_batch` without `recipeVersionId` gives the new batch the latest version of
-the one recipe that brews its brand. With no such recipe, or with several, the
-batch gets none. `set_batch_recipe` changes the recipe version of a batch that
-started from a transfer. It is refused for any other batch, and for a batch that
-is completed or cancelled.
+### Brew days
 
-`record_batch_addition` takes `addedOn`, the brewery-local day a material went
-in. Leave it out, or send today, and the addition is timed now. An earlier day
-times the addition at the end of that day. The consumption movement always keeps
-the time it was recorded.
+`record_brew_day` refuses a `brewedOn` date after today in the brewery's time zone with
+`a brew cannot be dated in the future`. This applies to first and later turns; an unchanged retry
+of an already recorded request still returns its original result.
 
-A day is refused with `400 bad_request` in four cases:
+For `record_brew_day`, send `actuals` with exact sources or, for a confirmed zero, an empty array with
+`confirmEmpty: true`. If usage is unknown, send `ingredientsPending: true` and omit `actuals` and
+`confirmEmpty`. This opens or tops up the tank and records the process without deducting materials. Use
+the returned occupancy for readings. Do not send a second brew turn to add ingredients.
+
+`startingGravityPlato` is the starting gravity in °P (Plato). Send it only on the first brew turn, while the batch has no brew day yet. A later turn that sends it is refused with `Starting gravity belongs to the first brew turn only.` The brew turn and the reading are saved in one transaction with one replay key. The reading is dated the end of `brewedOn` in the brewery's time zone, or now if that is earlier, and never before the tank opens. Omit the field to save no reading. To correct it, void the reading as described under [Correct a fermentation reading](#correct-a-fermentation-reading).
+
+`get_brew_record` keeps the original `ingredients_pending` flag in history. Only a flagged revision with
+no later record pointing to it through `corrects_id` is outstanding. Reconcile it with
+`correct_brew_record`, using that `recordId`, a reason, actual ingredients, the recorded `initialBbl` and
+a new request ID. Leave `process` out to keep the recorded readings. When you send it, it replaces all of
+them, so a reading you leave out is cleared. Packages closed while ingredients are pending remain uncosted.
+A knockout volume correction counts on that turn's `brewedOn` day. A reduction that would leave
+negative tank volume on an affected day is refused with that day named in the message.
+
+### Cellar
+
+A fermentation reading must carry at least one of `tempF`, `gravityPlato` or `ph`. A note alone is
+refused with `400 invalid_input`.
+
+`record_fermentation_reading` refuses an `at` with `400 bad_request` when:
+
+- it is more than ten minutes in the future;
+- with `occupancyId`, it is before the day the tank took the beer.
+
+`record_batch_addition` takes the material from the fullest bin first, then from the next. It writes one
+addition for each bin and returns the first. It refuses a quantity above what all bins hold.
+
+`record_batch_addition` refuses an `addedOn` day with `400 bad_request` when:
 
 - it is in the future;
 - it is before the day the tank took the beer;
 - it is earlier than today and a filed compliance report's period ends on or after it;
 - it is earlier than today and beer left the tank on or after it, by a transfer out or a closed packaging run.
 
-`list_occupancies` returns `has_transfer_out` for each open tank. Only a source
-with a previous transfer out and a positive balance can use `record_cellar_loss`.
-Send that tank's exact `bbl` as `confirmInTankBbl`. If it changed, read the tanks
-again and confirm the new amount. This records a transfer loss, not packaging or
-batch completion. It cannot be undone. An earlier `lostOn` ends the tank stay
-at the end of that brewery-local day and reports the loss on that day.
+An earlier day times the addition at the end of that day.
+
+`list_occupancies` returns `has_transfer_out` for each open tank. Only a source with a previous transfer
+out and a positive balance can use `record_cellar_loss`. Send that tank's exact `bbl` as
+`confirmInTankBbl`. If it changed, read the tanks again and confirm the new amount. This records a
+transfer loss, not packaging or batch completion, and cannot be undone.
+
+### Complete a batch
+
+`get_batch_completion_preview` names the barrels in every open tank. When their total reaches
+max(0.05 bbl, 0.5% of the batch baseline), it sets `inTankRequiresConfirmation`, and `complete_batch`
+refuses unless `confirmInTankBbl` equals the previewed `inTankBbl`. That beer is written off as loss. If
+tank volume changes after review, completion refuses with the new figures; review and confirm again.
+Smaller residue needs no confirmation. Completion has no reopening or undo.
+
+### Correct a fermentation reading [#correct-a-fermentation-reading]
+
+A fermentation reading is not edited. Void it with `void_fermentation_reading`:
+the reading stays in the log, marked voided with its reason, and no gravity,
+ABV, attenuation or overdue figure uses it afterward. A void cannot be undone.
+Admin and Brewer can call both operations.
+
+1. **Find the reading's `id`.** `list_fermentation_readings` takes `batchId` (every
+   reading on a batch, in any tank) or `occupancyId` (one tank). Send one of
+   the two; with neither, the call is refused with `400 invalid_input`. Each row
+   has `vessel_name`. Add `voided: true` to include voided rows, which carry
+   `void_reason`.
+2. **Void it.** Call `void_fermentation_reading` with `readingId` and a `reason`
+   of 1 to 500 characters. To put the right values in its place, add
+   `replacement` with any of `tempF` (25 to 212), `gravityPlato` and `ph` (0 to
+   14), and `note`. The replacement must include `tempF`, `gravityPlato` or `ph`;
+   a note alone, or any other field name, is refused with `400 invalid_input`.
+   The replacement keeps the voided reading's time, tank and batch, so `at` and
+   `occupancyId` are not accepted. A value you leave out is blank, not copied.
+3. **Read the result.** `{ "readingId": …, "replacementId": … }`.
+   `replacementId` is `null` when no replacement was sent.
+
+Errors after the request is accepted:
+
+| Status | Message | Cause |
+| --- | --- | --- |
+| 400 | `bad_request`, "this reading is already voided" | The reading was voided before. A retry with a new `requestId` gets this too; nothing changes. |
+| 400 | `bad_request`, "reading not found" | No reading with that `id` in this brewery. |
+| 403 | `permission_denied` | The caller is not Admin or Brewer. |
+
+A timeout, `5xx` or `outcomeUnknown` is safe to retry. Send the same `requestId`
+and input, and the original result replays. Do not send a new `requestId` to
+check: that call is a new void and returns the `already voided` error.
+
+A completed batch takes no new reading through `record_fermentation_reading`.
+Its final gravity is corrected with a replacement on the voided reading.
 
 {/* ops:production */}
 
@@ -189,6 +248,7 @@ Add the next version of a recipe: its mash and fermentation schedules, whirlpool
 | `boilMinutes` | integer | no |
 | `targetIbu` | number | no |
 | `note` | string | no |
+| `expectedVersion` | integer | no |
 
 ```bash
 curl -X POST "$MGR_URL/api/command" \
@@ -318,11 +378,28 @@ curl -X POST "$MGR_URL/api/command" \
   -d '{ "breweryId": "00000000-0000-0000-0000-000000000000", "name": "get_recipe_outcomes", "input": { "recipeId": "00000000-0000-0000-0000-000000000000" } }'
 ```
 
+## list_batch_additions [#list_batch_additions]
+
+`query` · admin, brewer
+
+What record_batch_addition put into one batch after knockout, in any tank, newest first: added_on (the brewery's day it went in), stage, vessel_name, material_name, lot_code (null when the material has no lot), and qty in unit. Leaves out brew-day ingredients (get_brew_record). Beer transferred in from another batch keeps its earlier additions on that batch
+
+| Field | Type | Required |
+| --- | --- | --- |
+| `batchId` | uuid | yes |
+
+```bash
+curl -X POST "$MGR_URL/api/command" \
+  -H 'content-type: application/json' \
+  -H "authorization: Bearer $MGR_TOKEN" \
+  -d '{ "breweryId": "00000000-0000-0000-0000-000000000000", "name": "list_batch_additions", "input": { "batchId": "00000000-0000-0000-0000-000000000000" } }'
+```
+
 ## list_batch_history [#list_batch_history]
 
 `query` · admin, brewer
 
-One page of completed or cancelled batches, newest created first, with brand and embedded recipe; each completed batch also carries its first and last gravity readings (og_reading and fg_reading, each null when it has no gravity reading)
+One page of completed or cancelled batches, newest created first, with brand, embedded recipe and knockout_bbl (the sum of the latest revision of each brew turn, null without a brew record). Each completed batch also carries its first and last gravity readings (og_reading and fg_reading, each null when it has no gravity reading)
 
 | Field | Type | Required |
 | --- | --- | --- |
@@ -373,11 +450,28 @@ curl -X POST "$MGR_URL/api/command" \
   -d '{ "breweryId": "00000000-0000-0000-0000-000000000000", "name": "list_batch_packaging_runs", "input": { "batchId": "00000000-0000-0000-0000-000000000000" } }'
 ```
 
+## list_batch_transfers [#list_batch_transfers]
+
+`query` · admin, brewer
+
+Every tank transfer of one batch, newest first: between its own tanks, into another batch (a split or a blend) and in from another batch. moved_on is the brewery's day, bbl the barrels that arrived, and from and to each give vessel_name, batch_id, batch_no and brand_name. Transfer losses are in get_brew_day's lossHistory
+
+| Field | Type | Required |
+| --- | --- | --- |
+| `batchId` | uuid | yes |
+
+```bash
+curl -X POST "$MGR_URL/api/command" \
+  -H 'content-type: application/json' \
+  -H "authorization: Bearer $MGR_TOKEN" \
+  -d '{ "breweryId": "00000000-0000-0000-0000-000000000000", "name": "list_batch_transfers", "input": { "batchId": "00000000-0000-0000-0000-000000000000" } }'
+```
+
 ## list_batches [#list_batches]
 
 `query` · admin, brewer
 
-Unfinished batches by planned date, newest first, with brand, recipe and current vessels; readings adds, only for brewed, unclosed batches, each open occupancy's latest reading, its last two gravity readings (recent_gravity, newest first), the gravity its ABV so far is measured to (current_gravity: its own newest gravity reading, or, when it has none, the batch's newest from before beer last came into the occupancy, preferring one taken in the occupancy it came from; null otherwise), and the batch's first gravity reading (og_reading, null when it has none). Use list_batch_history for completed or cancelled batches.
+Unfinished batches by planned date, soonest first for plans alone (open: false), newest first otherwise. Includes brand, recipe, current vessels and knockout_bbl (the sum of the latest revision of each brew turn, null without a brew record). For brewed, unclosed batches, readings adds each open occupancy's latest reading, its last two gravity readings (recent_gravity, newest first), the gravity its ABV so far is measured to (current_gravity: its own newest gravity reading, or, when it has none, the batch's newest from before beer last came into the occupancy, preferring one taken in the occupancy it came from; null otherwise), and the batch's first gravity reading (og_reading, null when it has none). Use list_batch_history for completed or cancelled batches.
 
 | Field | Type | Required |
 | --- | --- | --- |
@@ -414,7 +508,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `query` · admin, brewer
 
-Recipes with their title (the brand's name and alias when the recipe brews one, else its own name) and description (its own name when it adds to a brand title, else null), alphabetical by title unless sorted newest first, with the brand each one brews, the recipe it starts from (base_recipe_id), when it was added (created_at) and its latest version; optionally only those whose name or brand's name or alias contains q, or only those that start from no base
+Recipes with their title (the brand's name and alias when the recipe brews one, else its own name) and description (its own name when it adds to a brand title, else null), alphabetical by title unless sorted newest first, with the brand each one brews, the recipe it starts from (base_recipe_id), when it was added (created_at), its latest version and that version's batch_bbl (null without a batch size); optionally only those whose name or brand's name or alias contains q, or only those that start from no base
 
 | Field | Type | Required |
 | --- | --- | --- |
@@ -465,7 +559,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `command` · admin, brewer
 
-Add a post-knockout material (dry hop, fruit, adjunct) to an open occupancy: one batch_additions row plus its consumption movement from the bin holding the most of it; lot required when the material is lot-tracked. addedOn is the brewery-local day it went in (today or left out: timed now; an earlier day: dated that day); the stock movement keeps the moment it was recorded
+Add a post-knockout material (dry hop, fruit, adjunct) to an open occupancy: a batch_additions row and its consumption movement for each bin it is taken from, the fullest bin first, and the first row returned; refused when the bins together hold less than qty; lot required when the material is lot-tracked. addedOn is the brewery-local day it went in (today or left out: timed now; an earlier day: dated that day); the stock movement keeps the moment it was recorded
 
 | Field | Type | Required |
 | --- | --- | --- |
@@ -488,7 +582,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `command` · admin, brewer
 
-Record a brew turn and its process, opening or topping up its tank. Confirm actual ingredients or mark them pending for later reconciliation without consuming stock.
+Record a brew turn and its process, opening or topping up its tank. Only the first turn can include startingGravityPlato, saved as the tank's first reading. Confirm actual ingredients or mark them pending for later reconciliation without consuming stock.
 
 | Field | Type | Required |
 | --- | --- | --- |
@@ -499,6 +593,7 @@ Record a brew turn and its process, opening or topping up its tank. Confirm actu
 | `actuals` | array of object | no |
 | `process` | object | no |
 | `confirmEmpty` | boolean | no |
+| `startingGravityPlato` | number | no |
 | `ingredientsPending` | boolean | no |
 
 ```bash
@@ -553,7 +648,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `command` · admin, brewer
 
-Log one timestamped fermentation reading against an open occupancy, a brewed batch, or both (the occupancy must hold the batch); this is the only current operation eligible for exact offline replay
+Log one timestamped fermentation reading against an open occupancy, a brewed batch, or both (the occupancy must hold the batch); at cannot be in the future or, on an occupancy, before the day it took the beer; this is the only current operation eligible for exact offline replay
 
 | Field | Type | Required |
 | --- | --- | --- |
@@ -597,12 +692,13 @@ curl -X POST "$MGR_URL/api/command" \
 
 `command` · admin, brewer
 
-Reschedule an unstarted batch plan; retains history and refuses recorded physical work
+Change an unstarted batch plan's date and, with plannedBbl, its planned barrels; retains history and refuses recorded physical work. The barrels cannot change while the batch has a release that is not withdrawn, and cannot be lowered below what is already confirmed on the batch
 
 | Field | Type | Required |
 | --- | --- | --- |
 | `batchId` | uuid | yes |
 | `plannedOn` | date (YYYY-MM-DD) | yes |
+| `plannedBbl` | number | no |
 
 ```bash
 curl -X POST "$MGR_URL/api/command" \
@@ -615,7 +711,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `command` · admin, brewer
 
-Prep saves the lots and amounts pulled for a planned batch and its planned tank; moves no stock
+Prep saves the lots and amounts pulled for a planned batch and its planned tank; moves no stock. One recipe line may have several pulls, each from its own lot and bin
 
 | Field | Type | Required |
 | --- | --- | --- |
@@ -673,7 +769,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `command` · admin, brewer
 
-Set the recipe version of a batch that started from a transfer and has no brew record, such as a split given the base recipe. Refused for a brewed, planned, completed or cancelled batch
+Set the recipe version of a planned batch, or of a batch that started from a transfer, such as a split given the base recipe. A planned batch takes the latest version of that recipe, even when an older one is named. It cannot take a recipe that starts from a base, and a changed recipe drops its saved Prep pulls. Refused for a brewed, completed or cancelled batch
 
 | Field | Type | Required |
 | --- | --- | --- |
@@ -832,8 +928,3 @@ curl -X POST "$MGR_URL/api/command" \
 ```
 
 {/* end ops:production */}
-
-
-### Batch completion in-tank acknowledgement
-
-Completion previews name the current barrels in every open tank. When their total reaches max(0.05 bbl, 0.5% of the batch baseline), the preview sets `inTankRequiresConfirmation`. Completion then refuses unless `confirmInTankBbl` equals the previewed `inTankBbl`. The acknowledgement names the beer and tanks being written off as loss. If tank volume changes after review, completion refuses with the new figures; review and confirm again. Below-threshold residue needs no acknowledgement. Existing loss reconciliation and eight-decimal precision remain unchanged. Unknown-outcome retries keep the exact acknowledgement and request; this does not add reopening or undo.

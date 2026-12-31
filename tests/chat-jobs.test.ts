@@ -9,7 +9,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import pg from "pg";
 import { DB, admin, channelId, ins, makeBrewery, makeStaffCtx, priceSku } from "./helpers";
 import type { ChatProviderTransport } from "@/lib/chat/provider";
-import { SLACK_CAPABILITIES, SlackTransport } from "@/lib/chat/slack-transport";
+import { SlackTransport } from "@/lib/chat/slack-transport";
 import { authorizeJob } from "@/lib/jobs/auth";
 import { cleanupChatState, runChatCallbackBatch, runChatDeliveryBatch, runChatScan } from "@/lib/chat/jobs";
 import { runCommand } from "@/lib/commands/registry";
@@ -42,7 +42,6 @@ const calls = { sends: [] as { destinationId: string; notification: { subject: {
 let failNext: unknown = null;
 let validation: { ok: true } | { ok: false; reason: string } = { ok: true };
 const transport: ChatProviderTransport = {
-  provider: "slack", capabilities: SLACK_CAPABILITIES,
   validateDestination: async () => validation,
   send: async (i) => { if (failNext) { const e = failNext; failNext = null; throw e; } calls.sends.push({ destinationId: i.destinationId, notification: i.notification }); return { conversationId: i.destinationId, messageId: `m${calls.sends.length}` }; },
   update: async (i) => { if (failNext) { const e = failNext; failNext = null; throw e; } calls.updates.push({ ref: i.ref, resolved: i.resolved }); },

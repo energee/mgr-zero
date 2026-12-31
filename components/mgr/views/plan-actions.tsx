@@ -2,6 +2,7 @@
 import { useState } from "react";
 import { E } from "@/components/mgr/e";
 import { CommandFormMessage } from "@/components/mgr/command-form";
+import { plannedBarrelsError } from "@/lib/mgr/schedule-batch-view";
 import { submitReason } from "@/lib/mgr/submit-reason";
 import { NO_BRAND } from "@/lib/mgr/doc-no";
 import { ConfirmDeleteControl } from "./confirm-delete";
@@ -10,35 +11,45 @@ import { onlyOccupancy } from "@/lib/mgr/cellar-transfer-view";
 /** The one notice a cancelled batch or packaging plan shows in place of its actions. `startedOn` is the day a run
  *  cancelled after its start was started. */
 export function PlanCancelled({ startedOn }: { startedOn?: string }) {
-  return E.info(startedOn ? `Started ${startedOn}, then cancelled with nothing packaged. This run remains in history and no longer creates demand.`
-    : "Cancelled. This plan remains in history and no longer creates demand.");
+  return E.info(startedOn ? `Started ${startedOn}, then cancelled with nothing packaged.`
+    : "Cancelled. It no longer creates demand.");
 }
 
 /** Cancels a run that was started by mistake. It sits below the close form, small, and is never the page's main action. */
 export function CancelStartedRun({ busy = false, error, onCancel }: { busy?: boolean; error?: string | null; onCancel?: () => Promise<boolean> }) {
   return <div className="flex md:justify-end">
-    <ConfirmDeleteControl title="Cancel run" name="Cancel this run? The record stays in history with its start time."
-      warning="For a run started by mistake. No stock or beer is moved. A run with recorded physical work cannot be cancelled."
+    <ConfirmDeleteControl title="Cancel run" name="Cancel this run?"
+      warning="No stock or beer moves. The run stays in history with its start time."
       busy={busy} error={error} onDelete={onCancel} dismissLabel="Keep run" busyLabel="Cancelling…" size="sm" />
   </div>;
 }
 
-/** Date changes and cancellation share the same controls for batch and packaging plans. */
-export function PlanActions({ plannedOn, busy = false, error, onReschedule, onCancel }: {
-  plannedOn: string; busy?: boolean; error?: string | null;
-  onReschedule?: (date: string) => void; onCancel?: () => Promise<boolean>;
+/** Date changes and cancellation share the same controls for batch and packaging plans. A batch passes `plannedBbl`,
+ *  which adds a Planned barrels field; onReschedule then gets the new barrels, or undefined when they did not change. */
+export function PlanActions({ plannedOn, plannedBbl, busy = false, error, onReschedule, onCancel }: {
+  plannedOn: string; plannedBbl?: number; busy?: boolean; error?: string | null;
+  onReschedule?: (date: string, plannedBbl?: number) => void; onCancel?: () => Promise<boolean>;
 }) {
-  const [date, setDate] = useState(plannedOn);
+  const [date, setDate] = useState(plannedOn), [bbl, setBbl] = useState(String(plannedBbl ?? ""));
+  const isBatch = plannedBbl !== undefined;
+  const bblError = isBatch ? plannedBarrelsError(bbl) : undefined;
+  const newBbl = isBatch && Number(bbl) !== plannedBbl ? Number(bbl) : undefined;
+  const unchanged = date === plannedOn && newBbl === undefined;
+  const needs = [
+    ...(!date ? ["a planned date"] : []),
+    ...(bblError ? ["planned barrels above zero"] : []),
+    ...(date && !bblError && unchanged ? [isBatch ? "a different planned date or barrels" : "a different planned date"] : []),
+  ];
   return <section className="flex flex-col gap-3" aria-label="Change plan">
     {E.ttl("Change plan")}
     {E.edit("Planned date", date, "date", undefined, { onChange: setDate, disabled: busy, required: true })}
+    {isBatch && E.edit("Planned barrels", bbl, "number", undefined, { onChange: setBbl, disabled: busy, required: true, min: "0", step: "any", error: bblError })}
     <CommandFormMessage error={error} />
     {/* Cancel plan stays small beside Reschedule: a destructive verb is never the page's biggest control (#995). */}
     <div className="flex flex-wrap items-center gap-2 md:justify-end">
-      {E.submit("Reschedule", { type: "button", size: "sm", disabled: busy, onClick: () => onReschedule?.(date),
-        reason: submitReason(date && date !== plannedOn ? [] : ["a different planned date"]) })}
-      <ConfirmDeleteControl title="Cancel plan" name="Cancel this plan? The record stays in history."
-        warning="No stock or beer is moved. Plans with recorded physical work cannot be cancelled."
+      {E.submit(isBatch ? "Save plan" : "Reschedule", { type: "button", size: "sm", disabled: busy, onClick: () => onReschedule?.(date, newBbl), reason: submitReason(needs) })}
+      <ConfirmDeleteControl title="Cancel plan" name="Cancel this plan?"
+        warning="No stock or beer moves. The plan stays in history."
         busy={busy} error={error} onDelete={onCancel} dismissLabel="Keep plan" busyLabel="Cancelling…" size="sm" />
     </div>
   </section>;
@@ -56,8 +67,8 @@ export function BatchBrandPick({ brandId, options, busy = false, error, onChange
   </div>;
 }
 
-/** The recipe of a batch that started from a transfer, which saves when picked (set_batch_recipe, with the picked
- *  recipe's latest version). The caller offers it only where set_batch_recipe would accept it (batchRecipeOptions). */
+/** The recipe of a planned batch, or of one that started from a transfer, which saves when picked (set_batch_recipe,
+ *  with the picked recipe's latest version). The caller offers it only where set_batch_recipe would accept it (batchRecipeOptions). */
 export function BatchRecipePick({ recipeId, options, busy = false, error, onChange }: {
   recipeId: string; options: { value: string; label: string }[]; busy?: boolean; error?: string | null;
   onChange?: (recipeId: string) => void;

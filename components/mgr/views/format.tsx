@@ -68,25 +68,14 @@ export function FormatView({ model, createAction, controls = {}, messages, foote
       {model.composed && !editing && <section className="flex flex-col gap-3 pt-3" aria-label="Package contents">
         <h3 className="text-sm font-medium">Package contents</h3>
         <FormatRowsView kind="components" rows={componentRows} options={componentOptions} valid={validFormatRows(componentRows, componentOptions.map(o => o.id), false)} onChange={onComponentRowsChange} confirmClear={false} onConfirmClear={() => {}} />
-        <p className="text-xs text-muted-foreground">Choose packages with their own volume; packages already built from contents cannot be nested. Create format saves the format and its contents together. Volume is derived from the saved contents.</p>
       </section>}
-      {canSetPalletFit && <div className="flex flex-col gap-1">
-        {E.edit("Pallet fit", model.palletFit, "number", undefined, { onChange: controls.palletFit, min: 1, step: 1, id: `${id}-pallet-fit`, "aria-describedby": `${id}-pallet-fit-help` })}
-        <p id={`${id}-pallet-fit-help`} className="text-xs text-muted-foreground">How many of this package fill one layer or pallet the way you load. Leave blank to skip. Advisory only.</p>
+      {canSetPalletFit && <div className="grid grid-cols-2 gap-2">
+        {E.edit("Pallet fit", model.palletFit, "number", undefined, { onChange: controls.palletFit, min: 1, step: 1, id: `${id}-pallet-fit`, help: "How many of this package fill one layer or pallet the way you load. Advisory only." })}
+        {model.packageType === "keg" && E.edit("Fit when mixed", model.palletFitMixed, "number", undefined, { onChange: controls.palletFitMixed, min: 1, step: 1, id: `${id}-pallet-fit-mixed`, help: "How many fill a layer shared with another keg size, such as 6 half kegs beside sixtels. Blank uses the pallet fit." })}
+        {E.edit("Packaging weight (lb)", model.packagingLb, "number", undefined, { onChange: controls.packagingLb, min: 0, step: 0.1, id: `${id}-packaging-lb`, help: `What the empty package adds: a keg shell, or the cans and cardboard.${model.beerLb ? ` The beer in it weighs about ${model.beerLb} lb.` : ""}` })}
+        {E.edit("Height (in)", model.heightIn, "number", undefined, { onChange: controls.heightIn, min: 0, step: 0.1, id: `${id}-height-in`, help: "How tall one keg stands, or one case sits in a layer. Blank counts no height." })}
       </div>}
-      {canSetPalletFit && model.packageType === "keg" && <div className="flex flex-col gap-1">
-        {E.edit("Fit when mixed", model.palletFitMixed, "number", undefined, { onChange: controls.palletFitMixed, min: 1, step: 1, id: `${id}-pallet-fit-mixed`, "aria-describedby": `${id}-pallet-fit-mixed-help` })}
-        <p id={`${id}-pallet-fit-mixed-help`} className="text-xs text-muted-foreground">How many fill a layer shared with another keg size, such as 6 half kegs beside sixtels. Leave blank to use the pallet fit.</p>
-      </div>}
-      {canSetPalletFit && <div className="flex flex-col gap-1">
-        {E.edit("Packaging weight (lb)", model.packagingLb, "number", undefined, { onChange: controls.packagingLb, min: 0, step: 0.1, id: `${id}-packaging-lb`, "aria-describedby": `${id}-packaging-lb-help` })}
-        <p id={`${id}-packaging-lb-help`} className="text-xs text-muted-foreground">What the empty package adds: a keg shell, or the cans and cardboard. {model.beerLb ? `The beer in it weighs about ${model.beerLb} lb. ` : ""}The portal adds the two for the weight of a pallet.</p>
-      </div>}
-      {canSetPalletFit && <div className="flex flex-col gap-1">
-        {E.edit("Height (in)", model.heightIn, "number", undefined, { onChange: controls.heightIn, min: 0, step: 0.1, id: `${id}-height-in`, "aria-describedby": `${id}-height-in-help` })}
-        <p id={`${id}-height-in-help`} className="text-xs text-muted-foreground">How tall one keg stands, or one case sits in a layer. The portal stacks layers up to your pallet height. Leave blank to count no height.</p>
-      </div>}
-      {editing && <p className="text-xs text-muted-foreground">Shared by every SKU using this format. Sizing changes affect future calculations and open plans; recorded movement volumes stay unchanged.</p>}
+      {editing && <p className="text-xs text-muted-foreground">Applies to every SKU on this format and to open plans, not to recorded movements.</p>}
       {sizing.error && E.info(sizing.error, "alert")}
       {messages}
     </form>
@@ -94,7 +83,7 @@ export function FormatView({ model, createAction, controls = {}, messages, foote
     <details className="pt-3">
       <summary className="cursor-pointer text-sm font-medium">Packaging materials · optional</summary>
       <div className="mt-3 flex flex-col gap-3 text-sm">
-        {materials !== undefined ? materials : model.bom.length ? <><FormatRowsView kind="bom" rows={bomRows} options={model.bom.map(line => ({ id: line.material, name: line.material }))} valid={validFormatRows(bomRows, model.bom.map(line => line.material), confirmClear)} onChange={setBomRows} confirmClear={confirmClear} onConfirmClear={setConfirmClear} />{E.btn("Save materials")}</> : <p className="text-muted-foreground">Save the format first, then add trays, labels, or other materials here. Materials are optional.</p>}
+        {materials !== undefined ? materials : model.bom.length ? <><FormatRowsView kind="bom" rows={bomRows} options={model.bom.map(line => ({ id: line.material, name: line.material }))} valid={validFormatRows(bomRows, model.bom.map(line => line.material), confirmClear)} onChange={setBomRows} confirmClear={confirmClear} onConfirmClear={setConfirmClear} />{E.btn("Save materials")}</> : <p className="text-muted-foreground">Save the format first, then add trays, labels or other materials here.</p>}
       </div>
     </details>
     {footer !== null && <FormatFooter deleteAction={deleteAction} save={footer ?? <Button type="submit" form={id}>Save format</Button>} />}

@@ -26,13 +26,12 @@ export function LicenseView({ model, controls = {}, locked = false, messages, fo
     <>
       {E.cols(
         <UsStateField value={model.state} controls={{ onChange: controls.state, disabled: locked }} />,
-        <RegistrySelect label="Kind" value={model.kind} onChange={controls.kind} disabled={locked} options={kinds} />,
+        <RegistrySelect label="Kind" value={model.kind} onChange={controls.kind} disabled={locked} options={kinds} help="The license class the state uses. One record per state and kind." />,
       )}
       {E.cols(
         <RegistryInput label="License number · optional" value={model.licenseNo ?? ""} onChange={controls.licenseNo} />,
         <RegistryDate label="Expires · optional" value={model.expiresOn ?? ""} onChange={controls.expiresOn} />,
       )}
-      {E.info("Kind is the license class the state uses. One record per state and kind.")}
       {messages}
       {footer !== undefined ? footer : E.pin(<>
         <Button type="button" variant="outline" disabled={submitting} onClick={onCancel}>Cancel</Button>

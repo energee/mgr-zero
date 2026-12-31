@@ -26,10 +26,10 @@ const pick = (
   options: { value: string; label: string }[],
   change?: (value: string) => void,
   placeholder?: string,
-  /** Kind only: its id, and the kind suggested from the name. */
-  kindControls?: { id: string; suggestion?: { value: string; label: string } },
+  /** Kind passes its id and the kind suggested from the name; Base unit its ⓘ. */
+  extra?: { id?: string; help?: string; suggestion?: { value: string; label: string } },
 ) => (
-  <Fragment key={label}>{E.pick(label, value, options, { onChange: change, placeholder, ...kindControls })}</Fragment>
+  <Fragment key={label}>{E.pick(label, value, options, { onChange: change, placeholder, ...extra })}</Fragment>
 );
 
 /** Kinds whose extract feeds the recipe OG/FG/ABV prediction (#430). */
@@ -84,7 +84,9 @@ export function MaterialView({ model, controls = {}, messages, footer, nameNote 
         suggestion: model.kindSuggestion ? { value: model.kindSuggestion, label: sentenceCase(model.kindSuggestion) } : undefined,
       })}
       {E.inline(
-        pick("Base unit", model.unit, unitOptions, controls.unit),
+        pick("Base unit", model.unit, unitOptions, controls.unit, undefined, {
+          help: "Recipes and counts use the base unit; you order in the purchase unit. For hops in 44 lb boxes: base unit lb, purchase unit each, 44 base units per purchase unit, sold by Box. A recipe can then read 23 boxes.",
+        }),
         pick("Purchase unit", model.purchaseUnit, purchaseUnitOptions, controls.purchaseUnit),
       )}
       {/* Side by side on the desk, stacked on a phone, where the long label would wrap beside a short one. */}
@@ -92,12 +94,12 @@ export function MaterialView({ model, controls = {}, messages, footer, nameNote 
         E.edit("Base units per purchase unit", model.baseUnits, "number", undefined, { onChange: controls.baseUnits, min: 0, step: "any", inputMode: "decimal" }),
         E.pick("Sold by", model.soldBy || NONE, soldByOptions, {
           onChange: changeSoldBy,
+          // Permanent once saved, so it is said on the page rather than behind the ⓘ.
           description: model.soldBy ? <FieldDescription>Once saved, this word can be changed but not cleared.</FieldDescription> : undefined,
         }),
       )}
-      {E.info("Base unit is what recipes and counts use. Purchase unit is how you order it. For hops bought in 44 lb boxes, set Base unit to lb, Purchase unit to each, Base units per purchase unit to 44, and Sold by to Box, so a recipe can read 23 boxes.")}
       {EXTRACT_KINDS.has(model.kind.toLowerCase())
-        ? E.edit("Extract potential · optional", model.extractPotential ?? "", "number", undefined, { onChange: controls.extractPotential, min: 1, max: 1.05, step: 0.001, inputMode: "decimal" })
+        ? E.edit("Extract potential · optional", model.extractPotential ?? "", "number", undefined, { onChange: controls.extractPotential, min: 1, max: 1.05, step: 0.001, fineStep: true, inputMode: "decimal" })
         : null}
       {ALPHA_KINDS.has(model.kind.toLowerCase())
         ? E.edit("Alpha acid % · optional", model.alphaAcid ?? "", "number", undefined, { onChange: controls.alphaAcid, min: 0.01, max: 30, step: 0.01, inputMode: "decimal" })
@@ -106,10 +108,10 @@ export function MaterialView({ model, controls = {}, messages, footer, nameNote 
         {E.edit("Price per purchase unit ($) · optional", model.price ?? "", "number", undefined, {
           id: "material-price", onChange: controls.price, min: 0, step: "any", inputMode: "decimal", error: model.priceError,
           "aria-describedby": priceHint ? "material-price-per1000" : undefined,
+          help: "Recipes cost this material at its last receipt. Until it has one, they use this price.",
         })}
         {priceHint && <FieldDescription id="material-price-per1000">{priceHint}</FieldDescription>}
       </div>
-      {E.info("Recipes cost this material at its last purchase order receipt. Until it has one, they use this price.")}
       {pick(
         "Default vendor · optional",
         model.defaultVendorId || NONE,
@@ -124,7 +126,7 @@ export function MaterialView({ model, controls = {}, messages, footer, nameNote 
       )}
       {E.row(
         "Active",
-        "This material is available to recipes and purchase orders.",
+        "Offered in recipes and purchase orders",
         E.sw(model.active, "Material active", controls.active),
         "ok",
       )}

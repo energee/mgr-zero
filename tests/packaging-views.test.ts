@@ -3,13 +3,15 @@ import type { ReactNode } from "react";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
+import { helpTexts } from "./help-texts";
 import { PackagingRunsView } from "../components/mgr/views/packaging-runs";
 import { PackagingCloseFields, PackagingCountCorrection } from "../components/mgr/views/close-packaging-run";
 import { PackagingMaterialActuals, PackagingMaterialCorrection } from "../components/mgr/views/packaging-materials";
 import { RepackView } from "../components/mgr/views/repack";
 import { SchedulePackagingRunView } from "../components/mgr/views/schedule-packaging-run";
 import { packagingReady, packagingRuns, repackCase, schedulePackagingRun } from "./fixtures/packaging";
-import { hazyCloseFields } from "./fixtures/production";
+import { hazyCloseFields, runClosedHazy } from "./fixtures/production";
+import { RunClosedView } from "../components/mgr/views/run-closed";
 import { DEMO_TIME_ZONE } from "./fixtures/settings";
 import { toPackagingRunsViewProps, toReadyToPackage } from "../lib/mgr/packaging-runs-view";
 import { plannedPackageQty, scheduleRunReason, toSchedulePackagingRunView } from "../lib/mgr/schedule-packaging-run-view";
@@ -103,6 +105,20 @@ describe("packaging views", () => {
     ]);
   });
 
+  it("groups a run closed late under the day it was packaged; one with no packaged day stays under its planned day", () => {
+    const base = { started_at: null, cancelled_at: null, brand_name: "Pils", vessel_name: "FV1", qty_planned: 10, planned_on: "2026-09-01", closed_at: "2026-09-09T01:30:00Z" };
+    const model = toPackagingRunsViewProps([
+      { ...base, id: "late", run_no: 5, packaged_on: "2026-09-04", outputs: [{ unit: "case", qty: 8, bbl: 0.8 }] },
+      { ...base, id: "zero", run_no: 6, packaged_on: null, outputs: [{ unit: "case", qty: 0, bbl: 0 }] },
+      { ...base, id: "cancelled", run_no: 7, packaged_on: null, closed_at: null, cancelled_at: "2026-09-05T01:30:00Z" },
+      { ...base, id: "same", run_no: 8, planned_on: "2026-09-04", packaged_on: "2026-09-04", outputs: [{ unit: "keg", qty: 2, bbl: 1 }] },
+    ], "America/Los_Angeles");
+    expect(model.recent.map(row => [row.key, row.heading])).toEqual([
+      ["late", "Sep 4, 2026 · 2 runs · 1.8 bbl packaged"], ["same", undefined],
+      ["zero", "Sep 1, 2026 · 1 run"], ["cancelled", undefined],
+    ]);
+  });
+
   it("states a closed run's output by package unit and its share of barrels in kegs", () => {
     const run = { id: "r", run_no: 1, planned_on: "2026-09-05", started_at: null, closed_at: "2026-09-06", cancelled_at: null, brand_name: "Pils", vessel_name: null, qty_planned: 20 };
     const recent = (outputs: NonNullable<Parameters<typeof toPackagingRunsViewProps>[0][number]["outputs"]>) => toPackagingRunsViewProps([{ ...run, outputs }], "UTC").recent[0];
@@ -175,6 +191,32 @@ describe("packaging views", () => {
     expect(frame).not.toMatch(/href="\/packaging/);
   });
 
+  it("shows the same draw gap before close and from the saved outputs", () => {
+    const packagedBbl = 6 * 0.09677419;
+    const preview = htmlOf(createElement(PackagingCloseFields, { model: { ...hazyCloseFields, packagedBbl, bblDrawn: "0.774" } }));
+    const closed = htmlOf(createElement(RunClosedView, { model: { ...runClosedHazy, bblDrawn: 0.774,
+      outputs: [{ sku_id: "cases", sku_name: "Cases", qty_actual: 6, bbl: packagedBbl }] } }));
+    const line = "Packaged 0.581 bbl · 0.193 bbl drawn but not packaged on this run";
+    expect(preview).toContain(line);
+    expect(preview.indexOf(line)).toBeLessThan(preview.indexOf("Close packaging run"));
+    expect(closed).toContain(line);
+  });
+
+  it("does not flag an untouched draw when a closed run lands on a half-thousandth", () => {
+    const closed = htmlOf(createElement(RunClosedView, { model: { ...runClosedHazy, bblDrawn: 9.168,
+      outputs: [{ sku_id: "kegs", sku_name: "Sixtels", qty_actual: 55, bbl: 9.1685 }] } }));
+    expect(closed).toContain("Packaged 9.168 bbl · 0 bbl drawn but not packaged on this run");
+  });
+
+  it("compares at draw precision without turning a short or missing draw into a loss", () => {
+    const preview = (bblDrawn: string) => htmlOf(createElement(PackagingCloseFields, {
+      model: { ...hazyCloseFields, packagedBbl: 0.58064514, bblDrawn },
+    }));
+    expect(preview("0.581")).toContain("Packaged 0.581 bbl · 0 bbl drawn but not packaged");
+    expect(preview("0.5")).toContain("0.081 bbl packaged above the draw");
+    expect(preview("")).not.toContain("drawn but not packaged");
+  });
+
   it("Close names an actual count finer than two decimals beside its field", () => {
     const [first, ...rest] = hazyCloseFields.outputs;
     const html = htmlOf(createElement(PackagingCloseFields, { model: { ...hazyCloseFields, outputs: [{ ...first, qty: "1.005", whole: false }, ...rest] } }));
@@ -198,9 +240,9 @@ describe("packaging views", () => {
   });
 
   describe("Close packaging run materials: one row per source", () => {
-    const can = { materialId: "can", name: "16oz can", unit: "each", lotTracked: false, qty: 3264, onHand: 9000, onOrder: 0, short: 0 };
-    const label = { materialId: "label", name: "Label roll", unit: "each", lotTracked: true, qty: 3264, onHand: 4000, onOrder: 480, short: 264 };
-    const tray = { materialId: "tray", name: "Case tray", unit: "each", lotTracked: false, qty: 136, onHand: 200, onOrder: 0, short: 0 };
+    const can = { materialId: "can", name: "16oz can", unit: "each", lotTracked: false, qty: 3264, onHand: 9000, onOrder: 0, short: 0, bom: [] };
+    const label = { materialId: "label", name: "Label roll", unit: "each", lotTracked: true, qty: 3264, onHand: 4000, onOrder: 480, short: 264, bom: [] };
+    const tray = { materialId: "tray", name: "Case tray", unit: "each", lotTracked: false, qty: 136, onHand: 200, onOrder: 0, short: 0, bom: [] };
     const plan = {
       revision: "r", planned: [can, label, tray], lots: [{ id: "lot-1", materialId: "label", code: "L-0790" }],
       materials: [can, label, tray].map(({ materialId, name, unit, lotTracked }) => ({ id: materialId, name, unit, lotTracked })),
@@ -535,21 +577,21 @@ describe("packaging views", () => {
   });
 
   // #1125: copy and labels only; repack has no damage input.
-  it("labels the Repack fields and says plainly that repack records no damage", () => {
-    const html = htmlOf(createElement(RepackView, { model: repackCase, footer: null }));
+  it("labels the Repack fields and says on the page that repack records no damage", () => {
+    const view = createElement(RepackView, { model: repackCase, footer: null });
+    const html = htmlOf(view);
     const forId = /<label[^>]*for="([^"]+)"[^>]*>Packages to repack<\/label>/.exec(html)?.[1];
     expect(forId).toBeTruthy();
     expect(html).toMatch(new RegExp(`<input[^>]*id="${forId}"`));
     expect(html).toMatch(/>Package to break down</);
     expect(html).not.toMatch(/Damaged on break/);
-    expect(html).toContain("Repack doesn’t record damage");
+    expect(html).toMatch(/<input[^>]*aria-describedby="[^"]+-qty-note"/);
+    expect(html).toContain(">Repack does not record damage.<");
+    expect(helpTexts(view)["Packages to repack"]).toMatch(/Up to two decimal places, and what it makes must fit two as well\.$/);
   });
 
-  it("explains Untracked stock where the Lot picker offers it, tied to the picker", () => {
+  it("explains Untracked stock beside the Lot picker that offers it", () => {
     // The inventory fixture carries the lot list, so the frame shows the picker and its help.
-    const html = htmlOf(createElement(RepackView, { model: repackCase, footer: null }));
-    const id = /<p[^>]*id="([^"]+)"[^>]*>Untracked stock is stock recorded without a lot\./.exec(html)?.[1];
-    expect(id).toBeTruthy();
-    expect(html).toMatch(new RegExp(`<button[^>]*aria-label="Lot"[^>]*aria-describedby="${id}"|<button[^>]*aria-describedby="${id}"[^>]*aria-label="Lot"`));
+    expect(helpTexts(createElement(RepackView, { model: repackCase, footer: null })).Lot).toBe("Untracked stock was recorded without a lot. If this bin holds lotted packages, pick their lot.");
   });
 });

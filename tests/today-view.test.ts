@@ -3,6 +3,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { TodayView } from "../components/mgr/views/today";
+import { QueueTable } from "../components/mgr/views/queue-table";
 import { todayActions, todayWorkflow, toTodayViewProps } from "../lib/mgr/today-view";
 import type { TodayItem } from "../lib/commands/today";
 import { todaySales, todayTaproom, todayWarehouse } from "./fixtures/today";
@@ -26,6 +27,11 @@ const now = new Date("2026-10-08T18:00:00Z"); // 2:00 PM in New York
 const timeZone = "America/New_York";
 
 describe("Today row titles", () => {
+  it("keeps the queue from shrinking away on a page taller than the screen", () => {
+    const html = renderToStaticMarkup(createElement(TodayView, { model: todaySales }));
+    expect(html).toMatch(/<div class="min-w-0 shrink-0"><div data-slot="table-container"/);
+  });
+
   it("names the customer beside an order number, in its own column, so the row can be acted on (#1512)", () => {
     const order: TodayItem = { ...item("o1", null, "pick_due"), subjectType: "order", safeLabel: "ORD-0193", customerName: "Hillside Tavern" };
     const model = toTodayViewProps({ items: [order, item("2", null)], timeZone, now });
@@ -34,6 +40,13 @@ describe("Today row titles", () => {
 });
 
 describe("Today states", () => {
+  it("still says nothing is due when the only notice is an expired change", () => {
+    const today = (noticeWaiting: boolean) => renderToStaticMarkup(createElement(TodayView, { model: toTodayViewProps({ items: [] }), notice: "AGENT CHANGES", noticeWaiting }));
+    expect(today(false)).toContain("AGENT CHANGES");
+    expect(today(false)).toContain("No tasks due in your queue");
+    expect(today(true)).toContain("AGENT CHANGES");
+    expect(today(true)).not.toContain("No tasks due in your queue");
+  });
   it("keeps ingredient reconciliation separate for each turn and opens the batch, not a reading", () => {
     const pending: TodayItem = {
       ...item("record-1", null, "ingredients_pending"),
@@ -93,7 +106,7 @@ describe("Today states", () => {
     ] });
     expect(rows.map(row => row.verb)).toEqual(["Complete transfer", "Ship"]);
   });
-  it("marks a run left open past its planned day Overdue and links to the run", () => {
+  it("links to planned brews and runs and marks them Overdue only the following brewery day", () => {
     const run: TodayItem = {
       ...item("run-1", "2026-10-07T04:00:00Z", "packaging_overdue"),
       subjectType: "packaging_run", safeLabel: "RUN-0007 · Hazy IPA",
@@ -104,6 +117,11 @@ describe("Today states", () => {
       verb: "View run", href: "/packaging/run-1", icon: "package",
     });
     expect(todayWorkflow([run]).actions).toEqual([{ command: "get_packaging_run", label: "Review packaging run" }]);
+    const brew: TodayItem = { ...run, reason: "brew_due", subjectType: "batch", subjectId: "b1", safeLabel: "B-0001", href: "/batches/b1", detail: "planned Oct 7, 2026" };
+    const rows = (at: string) => toTodayViewProps({ items: [brew, run], timeZone, now: new Date(at) }).rows;
+    expect(rows("2026-10-08T03:59:59Z").map(row => row.overdue)).toEqual([undefined, undefined]);
+    expect(rows("2026-10-08T04:00:00Z")).toMatchObject([{ state: "Brew due", overdue: true, verb: "View batch" }, { state: "Packaging due", overdue: true }]);
+    expect(todayWorkflow([brew]).actions).toEqual([{ command: "get_brew_day", label: "Review batch" }]);
   });
   it("names uninvoiced shipped beer, and offers Add to route only where the row links there", () => {
     const shipped: TodayItem = {
@@ -218,6 +236,24 @@ describe("Sales queue context", () => {
 });
 
 describe("Today table", () => {
+  it("shares the counterparty column with suppliers and omits empty detail", () => {
+    const customer = "Three Rivers Beverage Distributing Company of Western Pennsylvania";
+    const html = renderToStaticMarkup(createElement(QueueTable, { rows: [
+      { key: "order", title: "ORD-1", customer, detail: "", verb: "Confirm" },
+      { key: "po", title: "PO-1", supplier: "Malt supplier", detail: "", verb: "Receive" },
+    ] }));
+    const headings = html.slice(0, html.indexOf("</thead>"));
+    expect(headings).toContain("Customer or supplier");
+    expect(headings).not.toContain(">Supplier<");
+    expect(headings).not.toContain(">Detail<");
+    expect(html).toContain(`title="${customer}"`);
+    expect(html).toContain("Malt supplier");
+  });
+
+  it.each(["brewer", "admin"])("opens New batch directly for %s", role => {
+    expect(todayActions([role]).find(action => action.label === "New batch")?.href).toBe("/batches?new=1");
+  });
+
   it("keeps one row per entry, with wrapping phone content and dense desktop cells", () => {
     const markup = renderToStaticMarkup(createElement(TodayView, { model: todaySales }));
     const body = markup.slice(markup.indexOf("<tbody"), markup.indexOf("</tbody>"));

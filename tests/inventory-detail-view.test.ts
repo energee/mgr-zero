@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { canReverseMovement, countsOn, movementSourceHref, movementTypeLabel, opensSource, toInventoryDetailViewProps } from "@/lib/mgr/inventory-detail-view";
+import { canReverseMovement, countsOn, movementCountHref, movementSourceHref, movementTypeLabel, opensSource, toInventoryDetailViewProps } from "@/lib/mgr/inventory-detail-view";
 import { INVENTORY_DETAIL } from "./fixtures/inventory-detail";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -17,6 +17,44 @@ it("keeps zero-stock historical SKUs and never invents a location or live fixtur
   expect(model).toMatchObject({ onHandTotal: 0, available: 0, allocated: 0, onHand: [] });
   expect(model.backHref).toBeUndefined();
   expect(INVENTORY_DETAIL.backHref).toBeUndefined();
+});
+
+it("names every stocked bin under its location without lot detail, including a lone bin and negative balances", () => {
+  const model = toInventoryDetailViewProps({
+    sku: { id: "s", name: "Pils case", active: true }, atp: [], movements: [], timeZone: "America/New_York",
+    onHand: [
+      { location_id: "warehouse", qty: 82, locations: { name: "Warehouse" } },
+      { location_id: "taproom", qty: 0.3, locations: { name: "Taproom" } },
+    ],
+    bins: [{ id: "cold", name: "Cold" }, { id: "empty", name: "Dry" }, { id: "walk", name: "Walk-in" }, { id: "bar", name: "Bar" }],
+    binOnHand: [
+      { location_id: "warehouse", bin_id: "walk", qty: 5 },
+      { location_id: "warehouse", bin_id: "cold", qty: 77 },
+      { location_id: "warehouse", bin_id: "empty", qty: 0 },
+      { location_id: "taproom", bin_id: "bar", qty: 0.3 },
+    ],
+  });
+  expect(model.onHand.map(row => row.detail)).toEqual(["Cold 77 · Walk-in 5", "Bar 0.3"]);
+  expect(renderToStaticMarkup(createElement(InventoryDetailView, { model }))).toContain("Cold 77 · Walk-in 5");
+  const negative = toInventoryDetailViewProps({
+    sku: model.sku, atp: [], movements: [], timeZone: model.timeZone,
+    onHand: [{ location_id: "warehouse", qty: -1, locations: null }],
+    bins: [{ id: "cold", name: "Cold" }], binOnHand: [{ location_id: "warehouse", bin_id: "cold", qty: -1 }],
+  });
+  expect(negative.onHand[0].detail).toBe("Cold -1");
+});
+
+it("adds fractional stock without float noise", () => {
+  const at = (location_id: string, qty: number) => ({ location_id, qty, locations: null });
+  const model = toInventoryDetailViewProps({ sku: { id: "s", name: "Keg", active: true }, onHand: [at("a", 0.1), at("b", 0.2)], atp: [{ qty: 0.1 }], movements: [], timeZone: "America/New_York" });
+  expect(model).toMatchObject({ onHandTotal: 0.3, available: 0.1, allocated: 0.2 });
+});
+
+it("says how many kegs are on tap, and does not call them allocated", () => {
+  const detail = (on_tap: number) => renderToStaticMarkup(createElement(InventoryDetailView, { model: toInventoryDetailViewProps({
+    sku: { id: "s", name: "Porter keg", active: true }, onHand: [{ location_id: "main", qty: 8, locations: { name: "Main" } }], atp: [{ qty: 5, on_tap }], movements: [], timeZone: "America/New_York" }) }));
+  expect(detail(1)).toContain("Available · 8 on hand · 1 on tap · 2 allocated");
+  expect(detail(0)).toContain("Available · 8 on hand · 3 allocated");
 });
 
 it("shows source labels and lot codes rather than ledger identities (#1382)", () => {
@@ -43,10 +81,19 @@ it("#1517 links a movement to the document it came from, when that document has 
   expect(movementSourceHref({ ref: "t1", ref_kind: "transfer" })).toBe("/transfers/t1");
   expect(movementSourceHref({ ref: "i1", ref_kind: "invoice" })).toBe("/invoices/i1");
   expect(movementSourceHref({ ref: "d1", ref_kind: "delivery" })).toBe("/work/deliveries/d1");
-  // A weekly count has no page of its own; an unresolved or missing ref links nowhere.
+  // A weekly count is not a document page (movementCountHref); an unresolved or missing ref links nowhere.
   expect(movementSourceHref({ ref: "c1", ref_kind: "count" })).toBeUndefined();
   expect(movementSourceHref({ ref: "x", ref_kind: null })).toBeUndefined();
   expect(movementSourceHref({ ref: null, ref_kind: null })).toBeUndefined();
+});
+it("finds the saved count a depletion came from, where a wrong one is corrected", () => {
+  const counted = { ref: "c1", ref_kind: "count", location_id: "taproom", locations: { name: "Taproom", uses: ["storage", "taproom"] } };
+  expect(movementCountHref(counted)).toBe("/taproom?location=taproom&count=c1#saved-count");
+  expect(movementCountHref({ ...counted, ref: "r1", ref_kind: "run" })).toBeUndefined();
+  expect(movementCountHref({ ...counted, ref: null, ref_kind: null })).toBeUndefined();
+  // Weekly count opens taprooms only, so a location that stopped being one has no count to open there.
+  expect(movementCountHref({ ...counted, locations: { name: "Taproom", uses: ["storage"] } })).toBeUndefined();
+  expect(movementCountHref({ ...counted, locations: null })).toBeUndefined();
 });
 it("labels a compensating entry a correction but keeps its reporting type (inventory-L164, L176)", () => {
   expect(movementTypeLabel({ type: "production_in", compensates_id: null })).toBe("Production in");

@@ -9,7 +9,8 @@
 #   - release digest daily: it queues and sends a brewery's weekly digest on that brewery's chosen
 #     weekday, or the day after to make up a missed run
 #   - retention prune daily (#766)
-#   - recover a missed Slack agent wakeup hourly (normal dispatch uses after())
+#   - recover a missed Slack agent wakeup hourly (normal dispatch uses after());
+#     it fails while bot replies are on and a request from the last day has no answer
 #   - agent friction report weekly, which rewrites the "Agent friction" issue (#1766)
 # GitHub may delay or skip a scheduled run under load; the next run catches up.
 # Needs repository variable MGR_URL (production origin, no trailing slash) and

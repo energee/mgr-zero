@@ -21,7 +21,8 @@ it.each([
   ["bom", "Materials saved"],
   ["components", "Contents saved"],
 ] as const)("the %s form toasts %s once its command succeeds", (kind, message) => {
-  renderToStaticMarkup(createElement(FormatRowsForm, { formatId: "f1", kind, initial: [{ id: "a", qty: "2" }], options: [{ id: "a", name: "Carrier" }] }));
+  const html = renderToStaticMarkup(createElement(FormatRowsForm, { formatId: "f1", kind, initial: [{ id: "a", qty: "2" }], options: [{ id: "a", name: "Carrier" }] }));
+  expect(html).toContain("Save format does not save these.");
   expect(seen.toast).not.toHaveBeenCalled();
   seen.onSuccess?.();
   expect(seen.toast).toHaveBeenCalledWith(message);

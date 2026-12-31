@@ -3,7 +3,7 @@
 import { SIZE_LABEL } from "./keg-labels";
 import type { EmptyState } from "./empty-state";
 import type { KEG_EVENT_REASONS, KEG_POOL_KINDS, KEG_SIZES } from "./enums";
-import { optionalMoneyError } from "./money";
+import { optionalMoneyError, toCents } from "./money";
 import { numberNotationError } from "./quantity-input";
 import { submitReason } from "./submit-reason";
 import { kegEventSetupIssue } from "./supply-workflow";
@@ -114,15 +114,30 @@ export function kegEventReason(v: KegEventValue, options?: KegBinStock): string 
   ].filter((need): need is string => Boolean(need)));
 }
 
-/** Add and Edit use the same money rules, including optional blank deposits. */
-export function kegPoolFieldErrors(v: KegPoolValue): Partial<Record<keyof KegPoolValue, string>> {
+/** Whether a per-fill cost must be entered: by a pool charged per fill, and by one that has a cost `saved`, since
+ *  update_keg_pool keeps the old cost when it gets none. */
+export const perFillRequired = (kind: KegPoolKind, saved: boolean) => kind === "pay_per_fill" || saved;
+
+/** An omitted deposit keeps the old charge on edit. A blank field means no deposit. */
+export function kegPoolInput(value: KegPoolValue, poolId?: string) {
+  const fields = {
+    name: value.name,
+    vendorId: value.kind === "owned" ? undefined : value.vendorId || undefined,
+    perFillCents: toCents(value.perFill),
+    depositCents: toCents(value.deposit) ?? 0,
+  };
+  return poolId ? { ...fields, poolId, active: value.active } : { ...fields, kind: value.kind };
+}
+
+/** Add and Edit use the same money rules, including optional blank deposits. `perFillSaved`: the pool already has a per-fill cost. */
+export function kegPoolFieldErrors(v: KegPoolValue, perFillSaved = false): Partial<Record<keyof KegPoolValue, string>> {
   const errors: Partial<Record<keyof KegPoolValue, string>> = {};
   if (!v.name.trim()) errors.name = "Enter a pool name.";
   if (v.kind !== "owned" && !v.vendorId) errors.vendorId = "Choose a vendor.";
   const perFill = optionalMoneyError(v.perFill);
   const deposit = optionalMoneyError(v.deposit);
   if (perFill) errors.perFill = perFill;
-  else if (v.kind === "pay_per_fill" && v.perFill === "") errors.perFill = "Enter the per-fill cost.";
+  else if (perFillRequired(v.kind, perFillSaved) && v.perFill === "") errors.perFill = "Enter the per-fill cost.";
   if (deposit) errors.deposit = deposit;
   return errors;
 }
@@ -132,11 +147,10 @@ export function kegEventUnavailable({ activePools, locations }: { activePools: n
   return kegEventSetupIssue({ activePools, locations })?.recovery ?? null;
 }
 
-/** A pool/size whose recorded shells at one location net below zero; saved by
- *  ship_order and read from keg_location_shortages, so both screens agree. */
+/** A pool/size whose recorded shells at one location net below zero. */
 export type KegShortage = { pool: string; keg_size: string; location: string; short: number };
 
-/** The one wording staff see for a shell shortage, on Shipment done and Keg fleet. */
+/** Shipment done, Keg fleet and Keg report use the same shortage wording. */
 export function kegShortageText({ pool, keg_size, location, short }: KegShortage): string {
   return `${pool} ${SIZE_LABEL[keg_size] ?? keg_size} · ${location}: ${short} kegs short · record Acquired kegs to reconcile`;
 }

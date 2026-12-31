@@ -4,6 +4,9 @@ import { poNo } from "./doc-no";
 import { fromPacks } from "./pack-qty";
 import type { RecoveryAttempt } from "@/lib/commands/recovery";
 import { receiptCorrectionIssue } from "./supply-workflow";
+import { dollarsInput, money, priceText } from "./money";
+import { poLineCents } from "./new-po-view";
+import { plural } from "./plural";
 
 export type ReceiptBillViewModel = {
   receiptId: string;
@@ -24,6 +27,8 @@ export type ReceiptViewModel = {
   title: string;
   status: string;
   stillOwed: string;
+  total?: string;
+  destination?: string;
   tape: [string, string][];
   info: string;
   correction?: { href?: string };
@@ -34,6 +39,7 @@ export type ReceiptViewModel = {
 export type ReceiptSnapshot = {
   id: string; received_on: string; corrects_receipt_id?: string | null; corrected_by_receipt_id?: string | null;
   correction_reason?: string | null; location_id?: string | null; bin_id?: string | null;
+  locations?: { name: string } | null; bins?: { name: string } | null;
   qbo_bill_id?: string | null; qbo_bill_request_id?: string | null;
   qbo_bill_status?: "pending" | "pushed" | "push_failed" | null; qbo_bill_error?: string | null;
   qbo_bill_receipt_id?: string | null;
@@ -41,13 +47,14 @@ export type ReceiptSnapshot = {
     po_line_id: string; qty_expected?: number; qty_counted: number; variance: number; lot_id?: string | null;
     material_id?: string | null; material_name?: string | null; base_uom?: string | null;
     purchase_uom?: string | null; purchase_uom_factor?: number | null;
+    purchase_unit_cost_cents?: number | null;
     lot_code?: string | null; lot_received_on?: string | null; lot_best_by?: string | null;
   }[];
 };
 
 type PostedReceiptSnapshot = {
   id: string; po_no: number; status: string;
-  lines: { id: string; qty_open: number; material: { name: string; purchase_uom: string; purchase_uom_factor: number | null; base_uom: string | null } | null }[];
+  lines: { id: string; qty_open: number; unit_cost_cents?: number | null; material: { name: string; purchase_uom: string; purchase_uom_factor: number | null; base_uom: string | null } | null }[];
   receipts: ReceiptSnapshot[];
 };
 
@@ -97,22 +104,40 @@ export function toPostedReceiptViewProps(po: PostedReceiptSnapshot, receiptId: s
   if (!receipt) return undefined;
   const name = (line: PostedReceiptSnapshot["lines"][number]) => line.material?.name ?? `Line ${line.id}`;
   const owed = po.lines.filter(line => line.qty_open > 0).map(line => `${line.qty_open}${line.material ? ` ${line.material.purchase_uom}` : ""} ${name(line)}`);
+  const amounts = receipt.receipt_lines.map(line => {
+    if (line.purchase_unit_cost_cents == null) return undefined;
+    if (Number(line.qty_counted) === 0) return 0;
+    return poLineCents({ qty: line.qty_counted, cost: dollarsInput(line.purchase_unit_cost_cents) });
+  });
+  const missing = amounts.filter(amount => amount === undefined).length;
+  const missingNote = `${plural(missing, "line has", "lines have")} no unit cost`;
+  let total = money(amounts.reduce<number>((sum, amount) => sum + (amount ?? 0), 0));
+  if (missing === amounts.length) total = `Not known: ${missingNote}`;
+  else if (missing) total += ` · excludes ${plural(missing, "line")} with no unit cost`;
   return {
     title: `${poNo(po.po_no)} · receipt ${formatDate(receipt.received_on)}`, backTo: poNo(po.po_no), backHref,
     status: po.status.replaceAll("_", " "), stillOwed: owed.join(" · ") || "Nothing owed",
+    total,
     bill: receiptBillPresentation(receipt, billContext),
-    tape: receipt.receipt_lines.map(count => {
+    destination: receipt.locations && receipt.bins ? `${receipt.locations.name} / ${receipt.bins.name}` : undefined,
+    tape: receipt.receipt_lines.map((count, index) => {
       const frozen = count.purchase_uom_factor != null && count.base_uom != null;
       const quantity = frozen ? fromPacks(Number(count.qty_counted), 0, Number(count.purchase_uom_factor)) : Number(count.qty_counted);
       const variance = Number(count.variance);
+      const orderedCost = po.lines.find(line => line.id === count.po_line_id)?.unit_cost_cents;
+      const cost = count.purchase_unit_cost_cents;
+      const unit = count.purchase_uom ?? "purchase unit";
       return [
         `+${quantity} ${frozen ? count.base_uom : "purchase units"} ${count.material_name ?? `Line ${count.po_line_id}`} · receipt`,
         [frozen ? undefined : "Original units and name were not captured",
           count.lot_code ? `Lot ${count.lot_code}${count.lot_best_by ? ` · best by ${formatDate(count.lot_best_by)}` : ""}` : count.lot_id ? `Lot reference ${count.lot_id} · original lot metadata not captured` : undefined,
-          variance === 0 ? "as expected" : formatVariance(variance, count.purchase_uom)].filter(Boolean).join(" · "),
+          variance === 0 ? "as expected" : formatVariance(variance, count.purchase_uom),
+          cost == null ? undefined : `${priceText(cost)}/${unit} · line total ${money(amounts[index]!)}`,
+          cost != null && orderedCost != null && cost !== orderedCost ? `ordered at ${priceText(orderedCost)}/${unit}` : undefined].filter(Boolean).join(" · "),
       ];
     }),
-    info: `Received ${formatDate(receipt.received_on)}.${receipt.corrected_by_receipt_id ? " This receipt is superseded; its original facts are retained." : " Only counted quantities posted."}${receipt.correction_reason ? ` Correction reason: ${receipt.correction_reason}.` : ""} Still owed reflects effective receipts on this purchase order.`,
+    info: [receipt.corrected_by_receipt_id && "A newer correction replaced this receipt.",
+      receipt.correction_reason && `Correction reason: ${receipt.correction_reason}.`].filter(Boolean).join(" "),
     correction: receiptCorrectionIssue(po.status, receipt) ? undefined : { href: backHref && correctReceiptHref(backHref, receipt.id) },
     revisions: [
       ...(receipt.corrects_receipt_id ? [{ label: "Original receipt", href: backHref && receiptHref(backHref, receipt.corrects_receipt_id) }] : []),

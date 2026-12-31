@@ -13,6 +13,7 @@ import { toast } from "sonner";
 import { useBrewery, useCommandContext } from "@/lib/brewery-provider";
 import { Button } from "@/components/ui/button";
 import { CommandForm, CommandFormMessage } from "@/components/mgr/command-form";
+import { stopEnterSubmit } from "@/components/mgr/irreversible-submit";
 import { CycleCountView, CycleCountFooter } from "@/components/mgr/views/cycle-count";
 import { canRetireMaterialCountFailure, countDefaultBin, countLines, countLineView, countRecordedMessage, materialsHeldAt, type MaterialCountPreview } from "@/lib/mgr/cycle-count-view";
 import { E } from "@/components/mgr/e";
@@ -41,9 +42,13 @@ export function CountForm({ materials, sheet = false, locations, bins, onHand }:
   const [open, setOpen] = useState(false);
   const [{ locationId, binId }, setPlace] = useState(() => countDefaultBin(onHand, locations, bins));
   const binsHere = bins.filter(bin => bin.location_id === locationId);
-  const [counts, setCounts] = useState<Record<string, string>>({});
+  // A sheet keeps each bin's draft apart; a row's Count moves its number with the bin.
+  const place = sheet ? binId : "";
+  const [typed, setTyped] = useState<Record<string, Record<string, string>>>({});
+  const counts = typed[place] ?? {};
   // The materials whose count is typed in packs (bottles, boxes) and not in base units.
-  const [inPacks, setInPacks] = useState<Record<string, boolean>>({});
+  const [packUnits, setPackUnits] = useState<Record<string, Record<string, boolean>>>({});
+  const inPacks = packUnits[place] ?? {};
   const [plan, setPlan] = useState<MaterialCountPreview | null>(null);
   const [phase, setPhase] = useState<"idle" | "previewing" | "ready">("idle");
   const [error, setError] = useState<string | null>(null);
@@ -58,7 +63,9 @@ export function CountForm({ materials, sheet = false, locations, bins, onHand }:
     catch (cause) { setActionError(cause instanceof Error ? cause.message : "The saved count request could not be cleared."); }
   }, [pending, failure, busy, setActionError]);
   const locked = phase === "previewing" || action.busy || action.blocked;
-  const listed = sheet ? materialsHeldAt(materials, onHand, locationId, binId) : materials;
+  const held = sheet ? new Set(materialsHeldAt(materials, onHand, locationId, binId)) : null;
+  // A refresh can bring stock to zero; a typed count must still be shown and sent.
+  const listed = held ? materials.filter(material => held.has(material) || (counts[material.id] ?? "") !== "") : materials;
   const lines = countLines(listed, counts, inPacks);
   // The effect below keys on this value, not on the array rebuilt each render.
   const linesKey = JSON.stringify(lines);
@@ -93,20 +100,34 @@ export function CountForm({ materials, sheet = false, locations, bins, onHand }:
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [previewable, locationId, binId, linesKey]);
   const reviewed = plan !== null;
-  const recordReason = action.pending === undefined ? "Checking saved count requests." : action.pending ? null : previewReason
-    ?? (phase === "previewing" ? "Wait for the count preview." : !reviewed ? "Preview the current quantities before recording." : null);
+  // While a field is missing, the line beside Preview count says so for both buttons.
+  const recordReason = action.pending === undefined ? "Checking saved count requests." : action.pending || previewReason ? null
+    : phase === "previewing" ? "Wait for the count preview." : !reviewed ? "Preview the current quantities before recording." : null;
 
   async function submit(event: FormEvent) {
     event.preventDefault(); event.stopPropagation();
     if (action.busy || action.pending === undefined) return;
-    // `sent` is the number of lines the recorded request carried (#2060's toast).
-    const success = (sent: number) => () => { toast.success(countRecordedMessage(sent)); setOpen(false); setCounts({}); clearPreview(); router.refresh(); };
+    const success = (sent: number, recordedBinId: string) => () => {
+      const recordedPlace = sheet ? recordedBinId : "";
+      const remaining = { ...typed };
+      delete remaining[recordedPlace];
+      const remainingPacks = { ...packUnits };
+      delete remainingPacks[recordedPlace];
+      const nextBin = sheet ? bins.find(bin => Object.values(remaining[bin.id] ?? {}).some(value => value !== "")) : undefined;
+      setTyped(remaining); setPackUnits(remainingPacks);
+      if (nextBin) setPlace({ locationId: nextBin.location_id, binId: nextBin.id });
+      else setOpen(false);
+      const recordedBin = sheet ? bins.find(bin => bin.id === recordedBinId) : undefined;
+      const recordedLocation = locations.length > 1 ? locations.find(location => location.id === recordedBin?.location_id)?.name : undefined;
+      toast.success(countRecordedMessage(sent, recordedBin?.name, recordedLocation));
+      clearPreview(); router.refresh();
+    };
     if (action.pending) {
-      await action.run(action.pending.name, action.pending.input, success((action.pending.input as CountInput).lines.length), { requestId: action.pending.requestId, refresh: false });
+      await action.run(action.pending.name, action.pending.input, success(pendingInput!.lines.length, pendingInput!.binId), { requestId: action.pending.requestId, refresh: false });
       return;
     }
     if (phase !== "ready" || !plan || !reviewed || previewReason || !lines) return;
-    const recorded = await action.run("record_material_count", { locationId, binId, revision: plan.revision, lines }, success(lines.length), { refresh: false });
+    const recorded = await action.run("record_material_count", { locationId, binId, revision: plan.revision, lines }, success(lines.length, binId), { refresh: false });
     if (!recorded) { setPlan(null); setPhase("idle"); }
   }
   const shownLocation = pendingInput?.locationId ?? locationId;
@@ -122,17 +143,17 @@ export function CountForm({ materials, sheet = false, locations, bins, onHand }:
     if (action.pending) return;
     // Search and filters change the list around this mounted form, so each opening picks its bin again.
     if (next) setPlace(countDefaultBin(onHand, locations, bins));
-    setCounts({}); clearPreview();
+    setTyped({}); setPackUnits({}); clearPreview();
   }} title={sheet ? "Count sheet" : "Cycle count"}
-    trigger={sheet ? <Button variant="outline" size="sm">Count sheet</Button> : <Button variant="ghost" size="sm">Count</Button>}
+    trigger={sheet ? <Button variant="outline" size="sm">Count sheet</Button> : <Button variant="ghost" size="sm">{E.verb("Count", materials[0].name)}</Button>}
     footer={E.pin(<CycleCountFooter formId={formId} submitting={action.busy} retry={Boolean(action.pending)} disabled={action.pending === undefined || (!action.pending && (phase !== "ready" || !reviewed))} reason={recordReason} />)}>
-    <form id={formId} onSubmit={submit} className="flex flex-col gap-3">
+    <form id={formId} onKeyDown={stopEnterSubmit} onSubmit={submit} className="flex flex-col gap-3">
       <CycleCountView footer={null} model={{
         locationId: shownLocation, binId: shownBin, locations, bins: pendingInput ? bins.filter(bin => bin.location_id === shownLocation) : binsHere,
         lines: shownLines,
         empty: shownLines.length ? undefined : "No material on this list has stock in this bin.",
-      }} onQuantity={(key, value) => { setCounts(current => ({ ...current, [key]: value })); clearPreview(); }}
-        onUnit={(key, unitIndex) => { setInPacks(current => ({ ...current, [key]: unitIndex === 1 })); clearPreview(); }} onBin={value => { setPlace({ locationId, binId: value }); clearPreview(); }}
+      }} onQuantity={(key, value) => { setTyped(current => ({ ...current, [place]: { ...current[place], [key]: value } })); clearPreview(); }}
+        onUnit={(key, unitIndex) => { setPackUnits(current => ({ ...current, [place]: { ...current[place], [key]: unitIndex === 1 } })); clearPreview(); }} onBin={value => { setPlace({ locationId, binId: value }); clearPreview(); }}
         onLocation={value => { setPlace({ locationId: value, binId: bins.find(bin => bin.location_id === value)?.id ?? "" }); clearPreview(); }}
         onPreview={() => { void preview(); }} previewing={phase === "previewing"} frozen={action.blocked} submitting={action.busy} previewReason={previewReason}
         messages={<>{action.pending && <CommandFormMessage tone="warning">An earlier count request is unresolved. Retry its saved quantities and preview revision before entering another count.</CommandFormMessage>}<CommandFormMessage error={error ?? action.error} /></>} />

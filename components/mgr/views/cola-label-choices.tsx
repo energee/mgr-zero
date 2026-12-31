@@ -12,8 +12,8 @@ export function ColaLabelChoices({ details, imageUrl, busy, images, chooseImage 
   chooseImage?: (url: string) => void;
 }) {
   return <>
-    {E.info(`${details.status} · ${details.approvedOn ?? "Approval date unavailable"} · ${details.permit}`)}
-    {!details.images.length && E.info("TTB publishes no label images for this approval. You can save the approval without an image.")}
+    {E.polite(`${details.status} · ${details.approvedOn ?? "Approval date unavailable"} · ${details.permit}`)}
+    {!details.images.length && E.polite("TTB publishes no label image for this approval. Save it without one.")}
     {details.images.map(image => {
       const selected = imageUrl === image.url;
       const kind = selected ? "p" : "g";

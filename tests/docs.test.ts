@@ -178,12 +178,6 @@ const gitFiles = (pattern: string) =>
     .filter((path) => path && existsSync(resolve(root, path)));
 
 describe("agent entry docs", () => {
-  // Backticked text that is not a file path, or a path another lane must fix.
-  const IGNORE = new Set([
-    "docs/http-api", // a branch name in ARCHITECTURE.md, not a path
-    "docs/audits/2026-09-05/security.md", // dead citation in ARCHITECTURE.md; fixed by the docs-reconcile logs lane
-  ]);
-
   it("names only repo paths that exist, regardless of generated build output", () => {
     // Generated directories such as .next are not repository path owners.
     const tops = new Set(gitFiles("*").map((path) => path.split("/")[0]));
@@ -194,7 +188,7 @@ describe("agent entry docs", () => {
       .flatMap((doc) =>
         [...read(doc).matchAll(/`([^`\s]+)`/g)]
           .map((m) => m[1].replace(/[/.,:;]+$/, "").split(/[:#]/)[0])
-          .filter((p) => p.includes("/") && !/[<>*{}$()=|]/.test(p) && tops.has(p.split("/")[0]) && !IGNORE.has(p))
+          .filter((p) => p.includes("/") && !/[<>*{}$()=|]/.test(p) && tops.has(p.split("/")[0]))
           .filter((p) => !existsSync(resolve(root, p)))
           .map((p) => `${doc} -> ${p}`),
       );

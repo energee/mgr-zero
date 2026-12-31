@@ -7,6 +7,7 @@ import { MonthlyComplianceView, PeriodBeforeBooksView } from "../components/mgr/
 import { DestinationStateExport } from "../components/mgr/views/destination-state-export";
 import { monthlyComplianceAmended, monthlyComplianceAugust, monthlyComplianceSeptember, monthlyComplianceUnbalanced } from "./fixtures/monthly-compliance";
 import { beforeBooksState, toMonthlyComplianceViewProps } from "../lib/mgr/monthly-compliance-view";
+import { helpTexts } from "./help-texts";
 
 const htmlOf = (node: ReactNode) => renderToStaticMarkup(createElement("div", null, node));
 const BEFORE_BOOKS_REASON = "MGR reports from the first full period that starts on or after that day, so this period cannot be reported in MGR.";
@@ -26,7 +27,7 @@ describe("compliance period status (#1310)", () => {
     const html = htmlOf(createElement(MonthlyComplianceView, { model }));
     expect(html).toContain(`>${status}</span>`);
     expect(html).toContain("Live figures");
-    expect(html).toContain("not a saved filing");
+    expect(helpTexts(createElement(MonthlyComplianceView, { model }))["generated figures"]).toContain("not a saved filing");
     if (status !== "Past") {
       expect(html).not.toContain("Save filed snapshot");
     }
@@ -38,16 +39,32 @@ describe("compliance period status (#1310)", () => {
     expect(model.periodStatus).toBe("Past");
     const html = htmlOf(createElement(MonthlyComplianceView, { model }));
     expect(html).toContain(">Past</span>");
-    expect(html).toContain("Does not balance");
+    expect(html).toContain("Blocking warnings");
     const filed = htmlOf(createElement(MonthlyComplianceView, { model: toMonthlyComplianceViewProps(monthlyComplianceAmended) }));
     expect(filed).toContain("Filed Sep 2, 2026");
-    expect(filed).not.toContain("Live figures are generated");
+    expect(helpTexts(createElement(MonthlyComplianceView, { model: toMonthlyComplianceViewProps(monthlyComplianceAmended) }))).not.toHaveProperty("generated figures");
     expect(filed).not.toContain("Save filed snapshot");
   });
 
-  it("lets the cellar-loss step's description wrap instead of truncating on a phone", () => {
-    const html = htmlOf(createElement(MonthlyComplianceView, { model: toMonthlyComplianceViewProps(monthlyComplianceAugust) }));
-    expect(html).toMatch(/\[&amp;_\[data-slot=item-description\]\]:line-clamp-none[^>]*>(<[^>]*>)*1 · Review cellar losses/);
+  it("says when a reattribution counts, for an unfiled and a filed period", () => {
+    const html = (snapshot: typeof monthlyComplianceAugust) => htmlOf(createElement(MonthlyComplianceView, { model: toMonthlyComplianceViewProps(snapshot) }));
+    expect(html(monthlyComplianceAugust)).toContain("A reattribution counts on the day of the loss, so the figures below change.");
+    expect(html(monthlyComplianceAmended)).toContain("A reattribution saved now counts on the day you save it.");
+    expect(html(monthlyComplianceAmended)).not.toContain("the figures below change");
+  });
+
+  it.each([monthlyComplianceAugust, monthlyComplianceAmended])("keeps explanations in heading help, but filing cautions visible", (snapshot) => {
+    const node = createElement(MonthlyComplianceView, { model: toMonthlyComplianceViewProps(snapshot) });
+    const html = htmlOf(node);
+    const help = helpTexts(node);
+    expect(help["cellar losses"]).toContain("Losses recorded when a batch completed");
+    expect(help["package-class balances"]).toContain("Begin + In − Out = End");
+    expect(help["Destination-state totals"]).toContain("State taxes and state filing forms are done outside MGR.");
+    expect(html).not.toContain("Every package class balances:");
+    expect(html).not.toContain("Beer moves and beer sales count on their own dates.");
+    expect(html).not.toContain("Losses recorded when a batch completed");
+    expect(html).toContain("MGR does not file with TTB or the state.");
+    expect(html).toContain("Do not add it again.");
   });
 
   it("explains an empty state export and disables its download", () => {
@@ -95,14 +112,14 @@ describe("Monthly compliance view", () => {
   });
 
 
-  it("shows beer produced, returns and count differences, and leaves them off a snapshot saved without them", () => {
+  it("shows beer produced and what else is in In and Out, and leaves them off a snapshot saved without them", () => {
     const rows = toMonthlyComplianceViewProps(monthlyComplianceAugust).formFigures.map(row => [row.title, row.bbl]);
-    expect(rows).toEqual([["Beer produced", "52.00 bbl"], ["Returned to brewery", "0.00 bbl"], ["Count overage", "0.00 bbl"], ["Count shortage", "0.30 bbl"]]);
+    expect(rows).toEqual([["Beer produced", "52.00 bbl"], ["Returned to brewery", "0.00 bbl"], ["Count overage", "0.00 bbl"], ["Opening stock entered", "0.00 bbl"], ["Count shortage", "0.30 bbl"]]);
     const html = htmlOf(createElement(MonthlyComplianceView, { model: toMonthlyComplianceViewProps(monthlyComplianceAugust) }));
     for (const [title, bbl] of rows) expect(html).toMatch(new RegExp(`>${title}<.*?>${bbl}<`));
 
     // A snapshot filed before these figures existed has no value for them; zero would be a claim.
-    const figures = { ...monthlyComplianceAugust.report.figures, beerProduced: undefined, returnedToBrewery: undefined, countOverage: undefined, countShortage: undefined };
+    const figures = { ...monthlyComplianceAugust.report.figures, beerProduced: undefined, returnedToBrewery: undefined, countOverage: undefined, openingStock: undefined, countShortage: undefined };
     const older = toMonthlyComplianceViewProps({ ...monthlyComplianceAugust, report: { figures, warnings: [] } });
     expect(older.formFigures).toEqual([]);
   });
@@ -157,6 +174,50 @@ describe("Monthly compliance view", () => {
     expect(html).toContain(`<p id="${describedBy}" class="text-sm text-muted-foreground md:self-center">${model.fileReason}</p>`);
   });
 
+  it.each(["keg", "can", "bottle"] as const)("names negative %s stock and both possible causes in live figures and stored amendments", (packageType) => {
+    for (const edge of ["begin", "end"] as const) {
+      const figures = {
+        ...monthlyComplianceAugust.report.figures, balances: false,
+        lines: monthlyComplianceAugust.report.figures.lines.map(line => line.class === packageType
+          ? { ...line, begin: edge === "begin" ? -1 : 0, in: edge === "begin" ? 2 : 0, out: edge === "end" ? 1 : 0, end: edge === "end" ? -1 : 1 }
+          : line),
+      };
+      const live = toMonthlyComplianceViewProps({
+        ...monthlyComplianceAugust, report: { figures, warnings: [`${packageType} has negative stock`] },
+      });
+      const liveHtml = htmlOf(createElement(MonthlyComplianceView, { model: live }));
+      expect(liveHtml).toContain(">Blocking warnings</span>");
+      expect(liveHtml).not.toContain("Does not balance");
+      expect(liveHtml).toContain("Check opening stock and source records for missing beer.");
+      expect(liveHtml).toContain("Beer entered before Books opened on is not counted");
+      expect(live.fileReason).toContain("Correct reporting basis after a filing");
+      const filing = monthlyComplianceAmended.filing!;
+      const amended = toMonthlyComplianceViewProps({
+        ...monthlyComplianceAmended,
+        filing: { ...filing, basis_amendments: filing.basis_amendments!.map(row => ({ ...row, new_figures: figures })) },
+      });
+      const amendedHtml = htmlOf(createElement(MonthlyComplianceView, { model: amended }));
+      expect(amendedHtml).toContain(`${{ keg: "Kegs", can: "Cans", bottle: "Bottles" }[packageType]} show less than zero stock.`);
+      expect(amendedHtml).toContain("Check opening stock and source records for missing beer.");
+      expect(amendedHtml).toContain("Books opened on");
+      expect(amendedHtml).toContain("Correct reporting basis after a filing");
+      expect(amendedHtml).not.toContain("The corrected figures do not balance");
+      expect(amended.lines).toEqual(toMonthlyComplianceViewProps(monthlyComplianceAmended).lines);
+      expect(amendedHtml).not.toContain("Save filed snapshot");
+    }
+  });
+
+  it("still names a non-stock amendment imbalance as a source-record problem", () => {
+    const filing = monthlyComplianceAmended.filing!;
+    const model = toMonthlyComplianceViewProps({
+      ...monthlyComplianceAmended,
+      filing: { ...filing, basis_amendments: filing.basis_amendments!.map(row => ({
+        ...row, new_figures: { ...row.new_figures, balances: false },
+      })) },
+    });
+    expect(htmlOf(createElement(MonthlyComplianceView, { model }))).toContain("The corrected figures do not balance. Resolve the source records");
+  });
+
   it("passes an unknown server warning through unchanged and still withholds Save", () => {
     const report = { figures: { ...monthlyComplianceAugust.report.figures, balances: false }, warnings: ["something new"] };
     const model = toMonthlyComplianceViewProps({ ...monthlyComplianceAugust, report });
@@ -171,7 +232,7 @@ describe("Monthly compliance view", () => {
     expect(html).toContain("Review original filed figures");
     expect(html).toContain("Snapshot saved");
     expect(html).not.toContain("Save filed snapshot");
-    expect(html).not.toContain("Live figures are generated");
+    expect(helpTexts(createElement(MonthlyComplianceView, { model }))).not.toHaveProperty("generated figures");
   });
 
   it.each([
@@ -221,8 +282,24 @@ describe("Monthly compliance view", () => {
     expect(page).toMatch(/<MonthlyComplianceView\b/);
     expect(page).toMatch(/<LossReviewForm\b/);
     expect(page).toMatch(/<FileButton\b/);
+    // The transactions download is an Admin's (#2527); Sales opens the same page without it.
+    expect(page).toMatch(/isAdmin && <TransactionsButton\b/);
     expect(page).not.toMatch(/\bE\./);
   });
+});
+
+it("puts the transactions download beside the state export, once, and not on a corrected report's figures (#2527)", () => {
+  const draw = (snapshot: typeof monthlyComplianceAugust, transactionsExport?: ReactNode) =>
+    htmlOf(createElement(MonthlyComplianceView, { model: toMonthlyComplianceViewProps(snapshot), transactionsExport }));
+  const button = createElement("button", null, "Export report transactions");
+  expect(draw(monthlyComplianceAugust)).not.toContain("Export report transactions");
+  const live = draw(monthlyComplianceAugust, button);
+  expect(live.indexOf("Export report transactions")).toBeGreaterThan(live.indexOf("Export state transactions"));
+  expect(live.indexOf("Export report transactions")).toBeLessThan(live.indexOf("3 · Record the filing"));
+  expect(draw(monthlyComplianceAmended, button).match(/Export report transactions/g)).toHaveLength(1);
+  // An older snapshot has no state transactions of its own, but its report still has rows behind it.
+  const legacy = { ...monthlyComplianceAugust, report: { ...monthlyComplianceAugust.report, figures: { ...monthlyComplianceAugust.report.figures, stateTransactions: undefined } } };
+  expect(draw(legacy, button)).toContain("Export report transactions");
 });
 
 it("exports the same retained facts and never invents an export for an older filing", () => {

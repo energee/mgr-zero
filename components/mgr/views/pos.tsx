@@ -9,6 +9,8 @@ import { ConfirmDeleteControl } from "./confirm-delete";
 import { Button } from "@/components/ui/button";
 import type { DisconnectStatus } from "@/lib/mgr/integration-disconnect";
 import { integrationUnavailableReason } from "@/lib/mgr/integration-availability";
+import { hasAnyRole } from "@/lib/mgr/roles";
+import { money } from "@/lib/mgr/money";
 import { posLocationsWorkflow, posMenuItemAvailability, posSaleWorkflow } from "@/lib/mgr/connections-workflow";
 import { reconcileBooleanChange, type PosLocationRow, type PosMenuModel, type PosSaleRow, type PosVariationRow } from "@/lib/mgr/pos-view";
 
@@ -37,11 +39,11 @@ export function PointOfSaleView({ model, sales = [], coverage = [], syncAction, 
   const disconnectAction = disconnect ?? E.act("Disconnect", "destructive");
   return <>
     {E.back("Settings", "Point of sale", undefined, paths?.back)}
-    {!model.connected && E.info("Publish what the taproom can sell, and read Square sales as expected consumption. One provider is connected at a time.")}
+    {!model.connected && E.polite("Publish the taproom menu to Square, and read its sales back.")}
     {model.connected
       ? E.row(`Square · ${model.merchant}`, model.state, disconnectAction, "ok", SquareMark)
       : E.row("Square", model.state, model.canDisconnect ? disconnectAction : "", "w", SquareMark)}
-    {model.oauthFailed && E.note("Square authorization was cancelled or could not finish. The existing connection was not replaced.", "alert")}
+    {model.oauthFailed && E.note("Square authorization did not finish. The existing connection was not replaced.", "alert")}
     {(!model.connected || model.oauthFailed) && (connection ?? <ConnectSquareView configured={model.configured} reconnect={model.connected} />)}
     {model.error && E.note(`Last connection error: ${model.error}`, "alert")}
     {model.recovery && E.note(model.recovery, "alert")}
@@ -51,13 +53,12 @@ export function PointOfSaleView({ model, sales = [], coverage = [], syncAction, 
       {E.nav("Menu", "One catalog · per-location stock and price", "", undefined, paths?.menu)}
       {syncAction}
       {E.ttl("Sales coverage")}
-      {coverage.length ? coverage.map((line, index) => <div key={`${line}-${index}`}>{E.row(line, "Completed observation window", E.status("Complete", "ok"), "ok")}</div>) : E.note("No complete Square sales coverage yet. A failed or partial sync is not counted as coverage.")}
+      {coverage.length ? coverage.map((line, index) => <div key={`${line}-${index}`}>{E.row(line, "Completed observation window", E.status("Complete", "ok"), "ok")}</div>) : E.note("No complete Square sales coverage yet.")}
       {E.ttl("Recent Square facts")}
       {sales.length ? sales.map(sale => <div key={sale.id}>{sale.href || sale.openable ? E.nav(sale.label, sale.detail, sale.status === "mapped" ? "ok" : "w", undefined, sale.href) : E.row(sale.label, sale.detail, sale.amount, sale.status === "mapped" ? "ok" : "w")}</div>) : E.blank("No Square sale facts yet")}
     </>}
     {E.ttl("Separate accounting feed")}
-    {E.note("Square may already post taproom sales to QuickBooks Online as sales receipts.")}
-    {E.info("MGR pushes wholesale invoices only. Confirm with your accountant that the two revenue streams stay separate; MGR does not detect, configure, or synchronize this Square connector.")}
+    {E.note("Square may already post taproom sales to QuickBooks. MGR sends only wholesale invoices; check with your accountant that the two stay separate.")}
     {E.btn("Open Accounting", "g", paths?.accounting)}
   </>;
 }
@@ -67,7 +68,7 @@ export function ConnectSquareView({ configured = true, reconnect = false, blocke
   configured?: boolean; reconnect?: boolean; blockedReason?: string; busy?: boolean; error?: string | null; onConnect?: () => void;
 }) {
   return <div className="flex flex-col gap-2">
-    {E.note("Connecting does not publish a menu, import old sales, or change inventory.")}
+    {E.polite("Connecting does not publish a menu, import old sales or change inventory.")}
     {E.pin(E.submit(reconnect ? "Reconnect Square" : "Connect Square", { type: "button", submitting: busy, busy: "Opening Square…", reason: blockedReason ?? (!configured ? integrationUnavailableReason.square : null), onClick: onConnect }))}
     <CommandFormMessage error={error ?? null} />
   </div>;
@@ -115,7 +116,7 @@ export function SquareLocationsView({ rows, locations, busy, error, onSave, onRe
   onRetire?: (row: PosLocationRow) => Promise<boolean>;
 }) {
   return <>
-    {E.info("Locations come from Square. Each can map to one MGR location. Retire a mistaken mapping before replacing it; historical sales stay at their saved location.")}
+    {E.polite("Map each Square location to one MGR location. Retire a wrong mapping before replacing it.")}
     {rows.length ? rows.map(row => <LocationMappingRow key={`${row.externalLocationId}:${row.mgrLocationId}`} row={row} locations={locations} onSave={onSave} onRetire={onRetire} busy={busy} error={error} />) : E.blank(posLocationsWorkflow(rows).recovery!, undefined, E.btn("Point of sale", "p", posHref))}
     <SettingsSaveStatus busy={busy} />
     <CommandFormMessage error={error ?? null} />
@@ -128,16 +129,13 @@ export function DisconnectSquareView({ status = "available", busy = false, error
 }) {
   return <>
     {E.note("Stops: menu publishing, availability updates, and sales sync.")}
-    {E.info("Stays: MGR stock, location mappings, sales history, and published item identities.")}
-    {status === "available" && <>
-      {E.info("MGR deletes its stored Square credential first, then asks Square to revoke it. If Square does not confirm, this dialog says so.")}
-      <Button variant="destructive" disabled={busy} onClick={onDisconnect}>{busy ? "Disconnecting…" : "Disconnect Square"}</Button>
-    </>}
+    {E.info("Stays: stock, location mappings and sales history.")}
+    {status === "available" && <Button variant="destructive" disabled={busy} onClick={onDisconnect}>{busy ? "Disconnecting…" : "Disconnect Square"}</Button>}
     {status === "unresolved" && <>
-      {E.note("MGR deleted its stored Square credential, but Square did not confirm revocation. Retry asks Square to revoke MGR's access for this seller; you can also remove it in your Square account, or reconnect.", "alert")}
+      {E.note("Square did not confirm that it removed MGR's access. Retry, remove MGR in your Square account, or reconnect.", "alert")}
       <Button variant="destructive" disabled={busy} onClick={onDisconnect}>{busy ? "Retrying…" : "Retry revocation"}</Button>
     </>}
-    {status === "pending" && E.note("A disconnect started but its Square revocation outcome was not recorded. MGR no longer holds a usable credential.", "alert")}
+    {status === "pending" && E.note("A disconnect started, but Square's answer was not recorded. MGR can no longer use the connection.", "alert")}
     {status === "disconnected" && E.info("Square is already disconnected.")}
     <CommandFormMessage error={error ?? null} />
   </>;
@@ -167,15 +165,16 @@ export function PosSaleDetailView({ title, sale, revisions, backHref, backLabel 
     {E.fld("Item", sale.label)}
     {E.fld("Source identity", sale.source)}
     {E.fld("Quantity", sale.quantity)}
-    {E.fld("Expected consumption", sale.expected)}
+    {E.fld("Expected consumption", sale.expected, E.help("What this sale or return should have used.", "About Expected consumption"))}
+    {E.polite("This sale or return moved no inventory.")}
     {workflow.recovery && E.note(workflow.recovery)}
     {E.ttl("Source revisions")}
     {revisions.map(revision => <div key={revision.id}>{E.row(revision.label, revision.detail, revision.current ? E.status("Current", "ok") : E.status("History"), revision.current ? "ok" : "")}</div>)}
-    {E.info("Square supplied expected consumption only. No inventory movement was posted by this sale or return.")}
   </>;
 }
 
-export function PosMenuView({ model, bins = [], channels = [], targets = [], busy, savingKey, error, notice, onConfigure, onPublish, onMap, backHref }: {
+export function PosMenuView({ roles, model, bins = [], channels = [], targets = [], busy, savingKey, error, notice, onConfigure, onPublish, onMap, backHref }: {
+  roles: readonly string[];
   model: PosMenuModel; bins?: { id: string; name: string }[]; channels?: { id: string; name: string }[];
   /** Map choices for "Also in Square": `sku:<id>`, `format:<id>`; the row adds `ignore`. */
   targets?: { value: string; label: string }[];
@@ -186,7 +185,9 @@ export function PosMenuView({ model, bins = [], channels = [], targets = [], bus
   /** Resolves false when the save failed. */
   onMap?: (row: PosVariationRow, target: string) => Promise<boolean>;
 }) {
-  const [binId, setBinId] = useState(""), [channelId, setChannelId] = useState("");
+  const operational = hasAnyRole(roles, ["admin", "warehouse"]);
+  const canChooseChannel = hasAnyRole(roles, ["admin"]) || (operational && hasAnyRole(roles, ["pricing_manager"]));
+  const [binId, setBinId] = useState(model.binId ?? ""), [channelId, setChannelId] = useState(model.channelId ?? "");
   const configure = (event: FormEvent) => { event.preventDefault(); onConfigure?.(binId, channelId); };
   // With no mapped location there is nothing to configure or list: show the
   // model's setup step instead (#997). Its link, if any, comes from the caller.
@@ -203,11 +204,13 @@ export function PosMenuView({ model, bins = [], channels = [], targets = [], bus
     {model.setup && E.blank(model.setup, undefined, model.setup.action && E.btn(model.setup.action.label, "p", model.setup.action.href))}
     {mapped && <div role="tablist" aria-label="Square location" className="flex flex-wrap gap-2">{model.locations.map(location => <Button role="tab" aria-selected={location.id === model.selectedLocationId} key={location.id} variant={location.id === model.selectedLocationId ? "default" : "outline"} size="sm" asChild={Boolean(location.href)}>{location.href ? <a href={location.href}>{location.label}</a> : location.label}</Button>)}</div>}
     {model.message && E.note(model.message)}
-    {model.selectedLocationId && !model.binName && <form className="flex flex-col gap-3 rounded-lg border p-3" onSubmit={configure}>
+    {model.selectedLocationId && (canChooseChannel || (operational && model.channelId)) && <form className="flex flex-col gap-3 rounded-lg border p-3" onSubmit={configure}>
       {E.ttl(`Configure ${model.locationName}`)}
-      <SelectField id="pos-menu-bin" label="MGR bin" value={binId} options={bins.map(bin => ({ value: bin.id, label: bin.name }))} onChange={setBinId} />
-      <SelectField id="pos-menu-channel" label="Sales channel" value={channelId} options={channels.map(channel => ({ value: channel.id, label: channel.name }))} onChange={setChannelId} />
-      {E.pin(<Button disabled={busy || !binId || !channelId}>{busy ? "Saving…" : "Configure menu"}</Button>)}
+      <SelectField id="pos-menu-bin" label="MGR bin" value={binId} options={bins.map(bin => ({ value: bin.id, label: bin.name }))} onChange={setBinId} disabled={busy} />
+      {canChooseChannel
+        ? <SelectField id="pos-menu-channel" label="Sales channel" value={channelId} options={channels.map(channel => ({ value: channel.id, label: channel.name }))} onChange={setChannelId} disabled={busy} />
+        : E.fld("Sales channel", model.channelName)}
+      {E.pin(<Button disabled={busy || !binId || !channelId}>{busy ? "Saving settings…" : model.binName ? "Save menu settings" : "Configure menu"}</Button>)}
     </form>}
     {model.binName && <>{E.fld("Availability source", `${model.locationName} · ${model.binName}`)}{E.fld("Price source", model.channelName ?? "Not configured")}</>}
     {model.items.map(item => <div key={`${item.brandId}:${item.formatId}`}>{item.href ? E.nav(item.label, `${item.retail} · ${item.source} · ${item.destinations}`, "ok", undefined, item.href) : E.row(item.label, `${item.retail} · ${item.source} · ${item.destinations}`, "", "ok")}</div>)}
@@ -225,12 +228,11 @@ export function PosMenuView({ model, bins = [], channels = [], targets = [], bus
         <div className="mt-3">{unpublishedPackages.map(packageRow)}</div>
       </details>}
     </>}
-    {model.binName && E.pin(<Button disabled={busy || model.items.length + model.excluded.length + packaged.length === 0} onClick={onPublish}>{busy ? "Publishing…" : "Publish changes"}</Button>)}
-    {notice}
+    {operational && model.binName && E.pin(<Button disabled={busy || model.items.length + model.excluded.length + packaged.length === 0} onClick={onPublish}>{busy ? "Publishing…" : "Publish changes"}</Button>)}
+    {operational && notice}
     <CommandFormMessage error={error ?? null} />
-    {model.externalItems.length > 0 && <>
-      {E.ttl("Also in Square")}
-      {E.info("These Square items have sold but did not come from MGR. Map one to a SKU or pour so its sales count toward the taproom variance, or ignore it.")}
+    {operational && model.externalItems.length > 0 && <>
+      {E.ttl("Also in Square", undefined, E.help("Sold in Square, but not from MGR’s menu. Map each to a SKU or pour so its sales count toward variance, or ignore it.", "About Also in Square"))}
       {model.externalItems.filter(row => row.disposition === "queued").map(row => mappingRow(row))}
       {model.externalItems.some(row => row.disposition !== "queued") && E.ttl("Mapped or ignored")}
       {model.externalItems.filter(row => row.disposition !== "queued").map(row => mappingRow(row))}
@@ -238,27 +240,31 @@ export function PosMenuView({ model, bins = [], channels = [], targets = [], bus
   </>;
 }
 
-/** One menu item. Save and publish saves the price override, then publishes the item to Square (#1509). */
-export function PosItemView({ item, price, busy, blockedReason, error, notice, onSave, onWebsite }: {
+/** Price managers save overrides; members with operational access can also publish them to Square. */
+export function PosItemView({ roles, item, price, busy, blockedReason, error, notice, onSave, onWebsite }: {
+  roles: readonly string[];
   item: { brand: string; format: string; sources: string; serving: string; price: string; priceCents: number | null; override: string; websitePublished: boolean; available: boolean };
   price?: string; busy?: boolean; blockedReason?: string; error?: string | null; notice?: ReactNode;
   onSave?: (value: string) => void; onWebsite?: (published: boolean) => Promise<boolean>;
 }) {
   const [value, setValue] = useState(price ?? item.override), [website, setWebsite] = useState(item.websitePublished);
+  const canEditPrice = hasAnyRole(roles, ["admin", "pricing_manager"]);
+  const operational = hasAnyRole(roles, ["admin", "warehouse"]);
   const availability = posMenuItemAvailability(item);
   const websiteBlocked = !website && Boolean(availability.blockedBy);
   return <>
     {E.fld("Brand", item.brand)}{E.fld("Format", item.format)}{E.fld("Pours from", item.sources || "No stocked keg in this menu bin")}
     {E.fld("Serving", item.serving)}{E.fld("Format price", item.price)}{E.fld("Availability", item.available ? "In the selected bin" : "Off register · no selected-bin stock")}
-    <form className="flex flex-col gap-3" onSubmit={event => { event.preventDefault(); if (!busy && !blockedReason) onSave?.(value); }}>
-      {E.edit("Price override", value, "number", undefined, { onChange: (nextValue: string) => setValue(nextValue), id: "pos-price-override", min: "0", step: "0.01", placeholder: "Follow format price", disabled: busy || Boolean(blockedReason) })}
-      <div className="flex flex-wrap gap-2"><Button type="button" variant="outline" disabled={busy || Boolean(blockedReason)} onClick={() => setValue("")}>Reset to format price</Button><Button disabled={busy || Boolean(blockedReason)}>{busy ? "Publishing…" : "Save and publish"}</Button></div>
-    </form>
+    {canEditPrice && <form className="flex flex-col gap-3" onSubmit={event => { event.preventDefault(); if (!busy && !blockedReason) onSave?.(value); }}>
+      {E.edit("Price override", value, "number", undefined, { onChange: (nextValue: string) => setValue(nextValue), id: "pos-price-override", min: "0", step: "0.01", placeholder: "Follow format price", disabled: busy || Boolean(blockedReason), help: "Blank follows the format price." })}
+      <div className="flex flex-wrap gap-2"><Button type="button" variant="outline" disabled={busy || Boolean(blockedReason)} onClick={() => setValue("")}>Reset to format price</Button><Button disabled={busy || Boolean(blockedReason)}>{busy ? "Saving…" : operational ? "Save and publish" : "Save override"}</Button></div>
+    </form>}
+    {!canEditPrice && E.fld("Menu price", item.priceCents == null ? "No price" : money(item.priceCents))}
+    {canEditPrice && !operational && E.info("Saving changes the menu price. An Admin or Warehouse member publishes it to Square.")}
     {blockedReason && E.note(blockedReason)}
-    {E.row("Publish on website", "Shows this row on the public taproom feed.", E.sw(website, "Publish on website",
+    {operational && E.row("Publish on website", "Shows this row on the public taproom feed.", E.sw(website, "Publish on website",
       next => { if (onWebsite) void reconcileBooleanChange(website, next, onWebsite, setWebsite); }, !onWebsite || busy || Boolean(blockedReason) || websiteBlocked))}
-    {websiteBlocked && availability.recovery && E.note(availability.recovery)}
-    {E.info("An empty override follows the format price. Availability remains derived from stock in this location's configured bin.")}
+    {operational && websiteBlocked && availability.recovery && E.note(availability.recovery)}
     {notice}<CommandFormMessage error={error ?? null} />
   </>;
 }

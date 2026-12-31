@@ -106,6 +106,38 @@ function currentExpected(breweryId: string) {
 }
 
 describe("Square durable sales sync", () => {
+  it("uses the brewery and sold-time index without ranking the full sales history", async () => {
+    const f = await fixture({ squareCatalog: false });
+    sql(`insert into public.pos_sales(brewery_id,connection_id,external_order_id,external_line_id,source_version,
+        fact_kind,fact_status,sold_at,qty,source_quantity)
+      select '${f.brewery.id}','${f.connectionId}','PLAN-'||n,'line',1,'sale','accepted',
+        '2025-01-01'::timestamptz + n * interval '1 hour',1,'1'
+      from generate_series(1,4000) n;
+      insert into private.square_order_snapshots(brewery_id,connection_id,merchant_id,external_order_id,source_version,snapshot_hash)
+      select brewery_id,connection_id,'${f.merchantId}',external_order_id,source_version,'plan'
+      from public.pos_sales where connection_id='${f.connectionId}';
+      analyze public.pos_sales;
+      analyze private.square_order_snapshots`);
+    const plan = sql(`explain (format json) select * from private.pos_current_sales
+      where brewery_id='${f.brewery.id}' and sold_at >= '2025-06-01'::timestamptz
+        and sold_at < '2025-06-08'::timestamptz`).join("\n");
+    expect(plan).toContain("pos_sales_sold_idx");
+    expect(plan).not.toContain("WindowAgg");
+  });
+
+  it("keeps fallback revisions current and never revives a line newer than its last order snapshot", async () => {
+    const f = await fixture({ squareCatalog: false });
+    sql(`insert into public.pos_sales(brewery_id,connection_id,external_order_id,external_line_id,source_version,
+        fact_kind,fact_status,sold_at,qty,source_quantity)
+      select '${f.brewery.id}','${f.connectionId}',orders.id,'line',v,'sale','accepted','2026-09-10',v,v::text
+      from (values ('NO-SNAPSHOT'),('STALE-SNAPSHOT')) orders(id) cross join generate_series(1,2) v;
+      insert into private.square_order_snapshots(brewery_id,connection_id,merchant_id,external_order_id,source_version,snapshot_hash)
+      values('${f.brewery.id}','${f.connectionId}','${f.merchantId}','STALE-SNAPSHOT',1,'old')`);
+    expect(sql(`select external_order_id||':'||source_version||':'||qty::integer||':'||contributes
+      from private.pos_current_sales where brewery_id='${f.brewery.id}' order by external_order_id`))
+      .toEqual(["NO-SNAPSHOT:2:2:true"]);
+  });
+
   it("keeps one physical count effect while a delayed sale and linked refund change expected only", async () => {
     const f = await fixture();
     const today = sql("select (now() at time zone 'America/New_York')::date")[0];

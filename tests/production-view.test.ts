@@ -6,6 +6,7 @@ import type { ReactNode } from "react";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
+import { helpTexts } from "./help-texts";
 import { RecipeNumbersView } from "../components/mgr/views/recipe-numbers";
 import { BatchesView } from "../components/mgr/views/batches";
 import { BrewDayView } from "../components/mgr/views/brew-day";
@@ -114,8 +115,8 @@ describe("vessels are admin-managed", () => {
   });
 
   it("a retired vessel says so", () => {
-    expect(htmlOf(createElement(VesselDetailView, { model: { ...vesselFv3, retired: true } }))).toContain("retired");
-    expect(htmlOf(createElement(VesselDetailView, { model: vesselFv3 }))).not.toContain("retired");
+    expect(htmlOf(createElement(VesselDetailView, { model: { ...vesselFv3, retired: true } }))).toContain("Retired: ");
+    expect(htmlOf(createElement(VesselDetailView, { model: vesselFv3 }))).not.toContain("Retired: ");
   });
 
   it("hides Add vessel when its href is null", () => {
@@ -147,11 +148,11 @@ describe("Batches view", () => {
   it("groups returned lifecycle facts without inventing readings or hiding closed batches", () => {
     const base: BatchListRow = { id: "planned", batch_no: null, planned_on: "2026-09-12", planned_bbl: 12.5, brewed_on: null, closed_at: null, cancelled_at: null, brand_name: null, recipe_name: null, vessel_name: "Actual tank", active_occupancies: [] };
     expect(batchesFromQuery([base]).planned?.[0].href).toBeUndefined();
-    const model = toBatchesViewProps(batchesFromQuery([base, { ...base, id: "active", brewed_on: "2026-09-12", vessel_name: null }, { ...base, id: "closed", brewed_on: "2026-09-11", closed_at: "2026-09-12", vessel_name: null }], { batch: id => `/batches/${id}` }));
+    const model = toBatchesViewProps(batchesFromQuery([base, { ...base, id: "active", brewed_on: "2026-09-12", knockout_bbl: 11.9, vessel_name: null }, { ...base, id: "closed", brewed_on: "2026-09-11", closed_at: "2026-09-12", knockout_bbl: 15, vessel_name: null }], { batch: id => `/batches/${id}` }));
     // Facts arrive as fields, never as one delimited sentence; missing brand and recipe stay null.
-    expect(model.planned[0]).toEqual({ key: "planned", batchNo: "Batch", brand: null, recipe: null, plannedOn: "Sep 12, 2026", plannedBbl: 12.5, vessel: "Actual tank", href: "/batches/planned" });
-    expect(model.active[0]).toMatchObject({ href: "/batches/active", readings: [] });
-    expect(model.completed?.[0]).toMatchObject({ key: "closed" });
+    expect(model.planned[0]).toEqual({ key: "planned", batchNo: "Batch", brand: null, recipe: null, plannedOn: "Sep 12, 2026", barrels: 12.5, vessel: "Actual tank", href: "/batches/planned" });
+    expect(model.active[0]).toMatchObject({ href: "/batches/active", readings: [], barrels: 11.9 });
+    expect(model.completed?.[0]).toMatchObject({ key: "closed", barrels: 15 });
     expect(model.completed?.[0].readings).toBeUndefined();
     const html = htmlOf(createElement(BatchesView, { model, workHrefs: { all: "/work", batches: "/batches" } }));
     for (const text of ["Planned", "Active", "Completed", "Not in a tank", "Actual tank", "No brand yet", "No recipe", "Sep 12, 2026", "12.5"]) expect(html).toContain(text);
@@ -167,7 +168,7 @@ describe("Batches view", () => {
     const batches = [base, { ...base, id: "no-brand", batch_no: 14, brand_name: null }, { ...base, id: "active", batch_no: 13, brewed_on: "2026-11-20" }];
     const sku = (batch_id: string, batch_no: number): ReleaseBatchRow => ({ batch_id, batch_no, sku_id: "s-keg", planned_bbl: 17, wholesale_bbl: null, needed_by: "2026-12-04", skus: { name: "Stout · keg", brands: { name: "Stout" } } });
     const released: ReleaseRow = { id: "r1", batch_id: "active", batch_no: 13, sku_id: "s-keg", sku_name: "Stout · keg", qty: null, ships_from: "2026-12-04", orders_close_on: null, withdrawn_at: null, ready_on: "2026-12-04", open: true, cancelled: false, confirmed: 0, preordered: 0, remaining: 0 };
-    const model = toBatchesViewProps(batchesFromQuery(batches, undefined, { unit: "plato" }, batchReleaseForms([sku("planned", 12), sku("active", 13)], [released])));
+    const model = toBatchesViewProps(batchesFromQuery(batches, undefined, { unit: "plato" }, batchReleaseForms([sku("planned", 12), sku("active", 13)], "2026-11-18", [released])));
     expect(model.planned[0].release).toMatchObject({ batchId: "planned", released: false, wholesaleBbl: "12.75" });
     // A batch no release can draw on (here, no brand) has nothing to offer.
     expect(model.planned[1].release).toBeUndefined();
@@ -176,6 +177,11 @@ describe("Batches view", () => {
     expect(html).toContain("Ordering");
     expect(html).toContain("form for B-0012 · Stout");
     expect(html).toContain(">Released<");
+    const closedModel = toBatchesViewProps(batchesFromQuery([batches[2]], undefined, { unit: "plato" },
+      batchReleaseForms([sku("active", 13)], "2026-11-28", [{ ...released, open: false, orders_close_on: "2026-11-27" }])));
+    const closedHtml = htmlOf(createElement(BatchesView, { model: closedModel }));
+    expect(closedHtml).toContain("Ordering closed");
+    expect(closedHtml).not.toContain("Release for ordering");
     // Staff who cannot release load no forms, and the register has no Ordering column.
     expect(htmlOf(createElement(BatchesView, { model: toBatchesViewProps(batchesFromQuery(batches)) }))).not.toContain("Ordering");
   });
@@ -261,7 +267,9 @@ describe("Batches view", () => {
 describe("New batch sheet", () => {
 
   it("renders Schedule batch with no in-sheet title or back link (#1120, #1127)", () => {
-    const html = htmlOf(createElement(ScheduleBatchView, { model: scheduleBatchHazy }));
+    const view = createElement(ScheduleBatchView, { model: scheduleBatchHazy });
+    expect(helpTexts(view)["Planned barrels"]).toBe("Kept to three decimal places.");
+    const html = htmlOf(view);
     expect(html).toMatch(/>Schedule batch</);
     expect(html).not.toMatch(/<h1\b|<a\b/);
     expect(html).toMatch(/Note · optional/);
@@ -386,23 +394,33 @@ describe("Brew day view", () => {
     const html = htmlOf(createElement(BrewDayView, { model: { ...brewDayTurnsHazy, vesselHref: "/cellar/vessels/fv2" } }));
     expect(html).toMatch(/<a[^>]*href="\/cellar\/vessels\/fv2"[^>]*>FV2<\/a>/);
     expect(html).not.toContain("bg-attention");
-    expect(html).toContain("No ingredients recorded for this turn.");
+    expect(html).toContain("No ingredients recorded.");
     expect(html).not.toContain("Confirmed no ingredients used.");
   });
-  it("a frozen plan's water addition says only what was planned; an open one still asks for actual use", () => {
-    const plan = { ...brewDayHazy.plan!, waterAdditions: [{ id: "gypsum", material_id: "gypsum", materialName: "Gypsum", qty: 350, unit: "g", stage: "mash", baseUnit: "g" }] };
+  it("scales a new turn's salts and acid by knockout, but labels the original dose on frozen plans", () => {
+    const plan = { version: { batch_bbl: 15 }, waterAdditions: [
+      { id: "gypsum", material_id: "gypsum", materialName: "Gypsum", qty: 120, unit: "g", stage: "mash", baseUnit: "g" },
+      { id: "acid", material_id: "acid", materialName: "Acid", qty: 5, unit: "mL", stage: "mash", baseUnit: "lb" },
+    ] };
     const records = brewDayTurnsHazy.records!.map(record => ({ ...record, plan_snapshot: plan }));
     const frozen = textOf(htmlOf(createElement(BrewDayView, { model: { ...brewDayTurnsHazy, records } })));
-    expect(frozen).toContain("350 g planned");
+    expect(frozen).toContain("120 g for 15 bbl");
     expect(frozen).not.toContain("confirm actual use");
-    expect(textOf(htmlOf(createElement(BrewDayView, { model: { ...brewDayHazy, plan } })))).toContain("350 g planned; confirm actual use in g");
+    const turn = (initialBbl: string, batch_bbl: number | null = 15) => textOf(htmlOf(createElement(BrewDayView, {
+      model: { ...brewDayHazy, initialBbl, addingTurn: true, plan: { ...plan, version: { batch_bbl } } },
+    })));
+    expect(turn("10")).toContain("80 g for 10 bbl; confirm actual use in g");
+    expect(turn("10")).toContain("3.3333 mL for 10 bbl");
+    expect(turn("")).toContain("Enter knockout barrels");
+    expect(turn("1e1")).not.toContain("80 g for 10 bbl");
+    expect(turn("10", null)).toContain("120 g · not scaled");
   });
   it("requires actual form values and never offers to brew an already brewed batch again", () => {
     expect(canRecordBrewDay(brewDayHazy)).toBe(true);
     for (const patch of [{ initialBbl: "0" }, { initialBbl: "Infinity" }, { vesselId: "missing" }, { brewedOn: "" }, { recorded: true }]) expect(canRecordBrewDay({ ...brewDayHazy, ...patch })).toBe(false);
     const html = htmlOf(createElement(BrewDayView, { model: { ...brewDayHazy, recorded: true, initialBbl: "", vesselId: "", vesselName: undefined, lots: [], sheet: undefined, tapeHead: [] } }));
     expect(html).toContain("Not in a tank");
-    expect(html).toContain("Unavailable after the occupancy closes");
+    expect(html).toContain("Unavailable once the beer has left the tank");
     expect(html).not.toMatch(/>Record brew day</);
     expect(html).not.toContain("14.6");
   });
@@ -440,17 +458,18 @@ describe("Brew day view", () => {
     expect(form).toMatch(/from "@\/components\/mgr\/views\/brew-timeline"/);
     expect(form).toMatch(/<BrewTimelineView\b/);
     expect(page).toMatch(/<RecordBrewDayForm\b/);
-    expect(page).toMatch(/<RecordBrewTimelineForm\b/);
+    expect(page).toMatch(/<PlannedBatchForms\b/);
+    expect(src("app/(app)/batches/[id]/planned-batch-forms.tsx")).toMatch(/<RecordBrewTimelineForm\b/);
   });
 
   it("the live batch page sends a planned batch's Prep tab to PrepForm, which binds BrewPrepView to save_batch_pulls", () => {
     const page = src("app/(app)/batches/[id]/page.tsx");
     const prep = src("app/(app)/batches/[id]/prep-form.tsx");
-    expect(page).toMatch(/<PrepForm\b/);
+    expect(src("app/(app)/batches/[id]/planned-batch-forms.tsx")).toMatch(/<PrepForm\b/);
     expect(page).toMatch(/openBrewTab\(tab, plan\.pulls\.length > 0\)/);
     expect(prep).toMatch(/from "@\/components\/mgr\/views\/brew-prep"/);
     expect(prep).toMatch(/<BrewPrepView\b/);
-    expect(prep).toMatch(/run\("save_batch_pulls", \{ batchId, \.\.\.brewPullsPayload\(values\) \}/);
+    expect(prep).toMatch(/run\("save_batch_pulls", \{ batchId, \.\.\.brewPullsPayload\(model\) \}/);
     expect(prep).toMatch(/onPrint=\{\(\) => window\.print\(\)\}/);
   });
 
@@ -557,9 +576,6 @@ describe("Vessel detail view", () => {
     expect(html).not.toContain("Cellar map");
   });
 
-  it("a refused Add vessel names Add vessel (#1116)", () => {
-    expect(src("app/(app)/cellar/vessels/[id]/page.tsx")).toContain('requirePagePermission(ctx, id === "new" ? "upsert_vessel" : "list_vessels", id === "new" ? "Add vessel" : "Vessel detail")');
-  });
 
 
   it("live cellar shares its tiles and links to the vessel page", () => {
@@ -610,9 +626,11 @@ describe("Finished records keep their facts (#1480)", () => {
       { id: "b", on: "2026-12-17", vesselName: "BT2", kind: "transfer" as const, bbl: 0.5 },
       { id: "c", on: "2026-12-18", vesselName: "BT3", kind: "completion" as const, bbl: 17 },
     ];
-    const render = (baselineBbl: number) => htmlOf(createElement(BrewDayView, {
+    const view = (baselineBbl: number) => createElement(BrewDayView, {
       model: { ...brewDayHazy, recorded: true, lossHistory: { baselineBbl, losses } },
-    }));
+    });
+    const render = (baselineBbl: number) => htmlOf(view(baselineBbl));
+    expect(helpTexts(view(22))["cumulative yield"]).toBe("Yield is the share of the adjusted batch volume (22 bbl) left after each loss, including beer already packaged.");
     const history = render(22);
     expect(history).toMatch(/Dec 15, 2026[^]*?FV1[^]*?4\.5 bbl[^]*?79\.5%/);
     expect(history).toMatch(/Dec 17, 2026[^]*?BT2[^]*?0\.5 bbl[^]*?77\.3%/);
@@ -624,15 +642,13 @@ describe("Finished records keep their facts (#1480)", () => {
     expect(empty).toContain("No losses recorded.");
   });
 
-  it("a completed batch says when it completed and what it wrote off, not that cellar work continues", () => {
+  it("a completed batch says when it completed and what it wrote off", () => {
     const completed = htmlOf(createElement(BrewDayView, { model: { ...brewDayHazy, recorded: true, completion: { on: "Oct 26, 2026", writeOffBbl: 1.25, packagedBbl: 8.75 } } }));
     expect(completed).toMatch(/Completed<[^]*?Oct 26, 2026/);
     expect(completed).toMatch(/Packaged<[^]*?8.75 bbl/);
     expect(completed).toMatch(/Loss at completion<[^]*?1.25 bbl/);
-    expect(completed).not.toContain("Already brewed.");
     const belowThreshold = htmlOf(createElement(BrewDayView, { model: { ...brewDayHazy, recorded: true, completion: { on: "Oct 26, 2026", writeOffBbl: null, packagedBbl: 0 } } }));
     expect(belowThreshold).toMatch(/Loss at completion<[^]*?None/);
-    expect(htmlOf(createElement(BrewDayView, { model: { ...brewDayHazy, recorded: true } }))).toContain("Already brewed.");
   });
 
   it("the brew sheet names the recipe with its pinned version", () => {
@@ -947,19 +963,13 @@ const headed = (html: string, text: string) => {
   const id = new RegExp(`<label[^>]*id="([^"]+)"[^>]*>${text}</label>`).exec(html)?.[1];
   return Boolean(id) && new RegExp(`role="radiogroup"[^>]*aria-labelledby="${id}"|aria-labelledby="${id}"[^>]*role="radiogroup"`).test(html);
 };
-// A picker's help line is tied to it: the trigger's aria-describedby is the line's id.
-const described = (html: string, text: string) => {
-  const id = new RegExp(`<p[^>]*id="([^"]+)"[^>]*>${text}</p>`).exec(html)?.[1];
-  return Boolean(id) && html.includes(`aria-describedby="${id}"`);
-};
 
 describe("cellar sheets label every field (#1115)", () => {
-  it("transfer shows Barrels moving, explains From and To, and heads the remainder choice", () => {
+  it("transfer shows Barrels moving, explains To, and heads the remainder choice", () => {
     const html = htmlOf(createElement(CellarTransferView, { model: cellarTransferPils, footer: null }));
     expect(labelled(html, "Barrels moving")).toBe(true);
     expect(headed(html, "What happens to the remainder")).toBe(true);
-    expect(described(html, "The tank the beer leaves.")).toBe(true);
-    expect(described(html, "The tank the beer goes into. One that already holds beer is a blend.")).toBe(true);
+    expect(helpTexts(createElement(CellarTransferView, { model: cellarTransferPils, footer: null })).To).toBe("A tank that already holds beer makes a blend.");
   });
 
   it("addition shows Quantity and Title Case stage chips under a Stage heading", () => {

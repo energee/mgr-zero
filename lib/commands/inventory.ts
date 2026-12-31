@@ -45,11 +45,29 @@ defineCommand({
 });
 
 defineCommand({
-  name: "reverse_inventory_movement", description: "Reverse one standalone adjustment, loss, depletion, destruction, sample or festival removal with an exact linked opposite entry, which reports count on the day it is saved; compound movements and counts keep their correction owner",
+  name: "reverse_inventory_movement", description: "Reverse one standalone adjustment, loss, depletion, destruction, sample or festival removal with an exact linked opposite entry, which reports count on the day it is saved; compound movements and taproom counts keep their correction owner",
   compensation: "Cannot be undone; a reversal cannot be reversed, so enter the movement again with record_movement.",
   input: z.object({ movementId: z.string().uuid(), note: z.string().trim().min(1) }), roles: ["admin", "warehouse"],
   handler: (ctx, i, execution) => unwrap(ctx.db.rpc("reverse_inventory_movement", {
     p_brewery: ctx.breweryId, p_movement: i.movementId, p_note: i.note, p_request_id: execution.requestId,
+  })),
+});
+
+defineCommand({
+  name: "record_bin_count", description: "Record one count of the beer in a warehouse bin: whole packages per SKU and lot, posting an adjustment for each line that differs and nothing for one that matches; refuses all of it when stock changed since qtyBefore was read or is a part package, a counted beer (any of its packages) is on a started packaging run, in unreconciled tank packaging, on an open transfer (unless its route has not departed), or refused at a delivery and not yet returned, or the bin holds the taproom's beer (record_taproom_count)",
+  compensation: "Record a corrected count with record_bin_count and the same countedOn. A line counted today can instead be reversed with reverse_inventory_movement.",
+  input: z.object({
+    binId: z.string().uuid(), countedOn: z.string().date().optional().describe("The brewery-local day of the count; left out means today. An earlier day is refused for beer that moved since"),
+    lines: z.array(z.object({
+      skuId: z.string().uuid(), lotId: z.string().uuid().nullable().describe("The lot counted; null for stock recorded without one"),
+      qtyBefore: z.number().describe("The quantity get_bin_move_stock showed for this SKU and lot"),
+      qty: z.number().int().nonnegative().describe("Whole packages counted"),
+    })).min(1),
+  }),
+  roles: ["admin", "warehouse"],
+  handler: (ctx, i, execution) => unwrap(ctx.db.rpc("record_bin_count", {
+    p_brewery: ctx.breweryId, p_bin: i.binId, p_counted_on: i.countedOn ?? null, p_request_id: execution.requestId,
+    p_lines: i.lines.map(line => ({ sku_id: line.skuId, lot_id: line.lotId, qty_before: line.qtyBefore, qty: line.qty })),
   })),
 });
 
@@ -87,7 +105,7 @@ const readRoles = ["admin", "sales", "warehouse"] as const;
 
 type OnHandRow = { brewery_id: string; sku_id: string; location_id: string; qty: number };
 type BinOnHandRow = OnHandRow & { bin_id: string };
-type AtpRow = { brewery_id: string; sku_id: string; qty: number };
+type AtpRow = { brewery_id: string; sku_id: string; qty: number; on_tap: number };
 
 defineQuery({
   name: "get_on_hand", description: "Physical on-hand quantity per SKU and location. Pass skuId for one SKU; omit it for every SKU. Use it for where stock sits; use get_atp for what can still be promised, since on-hand ignores open allocations.",
@@ -143,10 +161,10 @@ defineQuery({
 });
 
 defineQuery({
-  name: "get_atp", description: "Available-to-promise per SKU: on-hand minus open allocations, across all locations. Pass skuId for one SKU; omit it for every SKU. Use it to answer whether an order can be filled; use get_on_hand for where stock sits by location.",
+  name: "get_atp", description: "Available-to-promise per SKU: on-hand minus open allocations and minus our own kegs on tap (on_tap), across all locations. Pass skuId for one SKU; omit it for every SKU. Use it to answer whether an order can be filled; use get_on_hand for where stock sits by location.",
   input: bySku, roles: [...readRoles],
   handler: (ctx, i) => completeRows<AtpRow>("Available stock", async (_, after) => {
-    let q = ctx.db.from("atp").select("brewery_id, sku_id, qty").eq("brewery_id", ctx.breweryId);
+    let q = ctx.db.from("atp").select("brewery_id, sku_id, qty, on_tap").eq("brewery_id", ctx.breweryId);
     let counted = ctx.db.from("atp").select("sku_id", { count: "exact", head: true }).eq("brewery_id", ctx.breweryId);
     if (i.skuId) q = q.eq("sku_id", i.skuId);
     if (i.skuId) counted = counted.eq("sku_id", i.skuId);
@@ -168,37 +186,37 @@ defineQuery({
   },
 });
 
-/** Resolve polymorphic movement references only to documents visible to this caller. */
+/** Resolve polymorphic movement references only to documents visible to this caller, each with the customer it is for, if any. */
 export async function movementReferences(ctx: Ctx, references: (string | null)[]) {
   const refs = [...new Set(references.filter((ref): ref is string => ref !== null))];
-  const labels = new Map<string, { ref_label: string; ref_kind: "order" | "run" | "transfer" | "invoice" | "delivery" | "count" }>();
+  const labels = new Map<string, { ref_label: string; ref_kind: "order" | "run" | "transfer" | "invoice" | "delivery" | "count"; customer?: string }>();
   if (!refs.length) return labels;
   const [orders, runs, transfers, invoices, deliveries, counts] = await Promise.all([
-    inChunks(refs, async chunk => (await unwrap(ctx.db.from("orders").select("id, order_no").eq("brewery_id", ctx.breweryId).in("id", chunk).limit(chunk.length))) ?? []),
+    inChunks(refs, async chunk => (await unwrap(ctx.db.from("orders").select("id, order_no, customers(name)").eq("brewery_id", ctx.breweryId).in("id", chunk).limit(chunk.length))) ?? []),
     inChunks(refs, async chunk => (await unwrap(ctx.db.from("packaging_runs").select("id, run_no").eq("brewery_id", ctx.breweryId).in("id", chunk).limit(chunk.length))) ?? []),
     inChunks(refs, async chunk => (await unwrap(ctx.db.from("stock_transfers").select("id, transfer_no").eq("brewery_id", ctx.breweryId).in("id", chunk).limit(chunk.length))) ?? []),
-    inChunks(refs, async chunk => (await unwrap(ctx.db.from("invoices").select("id, invoice_no").eq("brewery_id", ctx.breweryId).in("id", chunk).limit(chunk.length))) ?? []),
-    inChunks(refs, async chunk => (await unwrap(ctx.db.from("deliveries").select("id, shipments(orders(order_no))").eq("brewery_id", ctx.breweryId).in("id", chunk).limit(chunk.length))) ?? []),
+    inChunks(refs, async chunk => (await unwrap(ctx.db.from("invoices").select("id, invoice_no, customers(name)").eq("brewery_id", ctx.breweryId).in("id", chunk).limit(chunk.length))) ?? []),
+    inChunks(refs, async chunk => (await unwrap(ctx.db.from("deliveries").select("id, shipments(orders(order_no, customers(name)))").eq("brewery_id", ctx.breweryId).in("id", chunk).limit(chunk.length))) ?? []),
     inChunks(refs, async chunk => (await unwrap(ctx.db.from("taproom_counts").select("id, counted_on").eq("brewery_id", ctx.breweryId).in("id", chunk).limit(chunk.length))) ?? []),
   ]);
-  for (const row of orders) labels.set(row.id, { ref_label: docNo("ORD", row.order_no, "Order"), ref_kind: "order" });
+  for (const row of orders) labels.set(row.id, { ref_label: docNo("ORD", row.order_no, "Order"), ref_kind: "order", customer: row.customers?.name });
   for (const row of runs) labels.set(row.id, { ref_label: runNo(row.run_no), ref_kind: "run" });
   for (const row of transfers) labels.set(row.id, { ref_label: trfNo(row.transfer_no), ref_kind: "transfer" });
-  for (const row of invoices) labels.set(row.id, { ref_label: docNo("CM", row.invoice_no, "Credit memo"), ref_kind: "invoice" });
+  for (const row of invoices) labels.set(row.id, { ref_label: docNo("CM", row.invoice_no, "Credit memo"), ref_kind: "invoice", customer: row.customers?.name });
   for (const row of deliveries) {
     const order = row.shipments?.orders;
-    if (order) labels.set(row.id, { ref_label: `Refused delivery · ${docNo("ORD", order.order_no, "Order")}`, ref_kind: "delivery" });
+    if (order) labels.set(row.id, { ref_label: `Refused delivery · ${docNo("ORD", order.order_no, "Order")}`, ref_kind: "delivery", customer: order.customers?.name });
   }
   for (const row of counts) labels.set(row.id, { ref_label: `Count ${formatDate(row.counted_on)}`, ref_kind: "count" });
   return labels;
 }
 
 defineQuery({
-  name: "list_movements", description: "Immutable movements newest-first as { rows, nextCursor }, plus total for a numbered page, with location/bin/lot labels, resolved source document ref_label and ref_kind, and reversal links; type keeps one movement type; movementId selects an original and its exact compensation",
+  name: "list_movements", description: "Immutable movements newest-first as { rows, nextCursor }, plus total for a numbered page, with location (name and uses), bin and lot labels, resolved source document ref_label and ref_kind, and reversal links; type keeps one movement type; movementId selects an original and its exact compensation",
   input: numberedHistorySchema({ skuId: z.string().uuid().optional(), type: z.enum(Constants.public.Enums.movement_type).optional().describe("Keep only movements of this type"), movementId: z.string().uuid().optional() }),
   roles: [...readRoles],
   handler: async (ctx, i) => {
-    let q = ctx.db.from("inventory_movements").select("*, locations(name), bins(name), lots!inventory_movements_lot_fk(code)", { count: i.page === undefined ? undefined : "exact" }).eq("brewery_id", ctx.breweryId)
+    let q = ctx.db.from("inventory_movements").select("*, locations(name, uses), bins(name), lots!inventory_movements_lot_fk(code)", { count: i.page === undefined ? undefined : "exact" }).eq("brewery_id", ctx.breweryId)
       .limit(i.limit + 1);
     if (i.skuId) q = q.eq("sku_id", i.skuId);
     if (i.type) q = q.eq("type", i.type);
@@ -238,11 +256,12 @@ defineQuery({
 
 defineQuery({
   // Brewers read SKUs too: the packaging pages pick the SKU a run fills.
-  name: "list_skus", description: "SKUs with their brand (name and alias) and format, alphabetical; saleChannelId keeps only SKUs active and priced on that channel; packageType keeps only SKUs whose format is that package",
+  name: "list_skus", description: "SKUs with their brand (name and alias) and format, alphabetical; saleChannelId keeps only SKUs active and priced on that channel, each with its unit_price_cents there; packageType keeps only SKUs whose format is that package; brandId keeps only one brand's",
   input: z.object({
     saleChannelId: z.string().uuid().optional().describe("Keep only SKUs a wholesale order on this sale channel can price"),
     active: z.boolean().optional().describe("Keep only active or inactive SKUs when supplied"),
     packageType: z.enum(PACKAGE_TYPES).optional().describe("Keep only SKUs whose format packages this type"),
+    brandId: z.string().uuid().optional().describe("Keep only SKUs of this brand"),
   }), roles: STAFF_ROLES,
   handler: async (ctx, i) => {
     // `formats!inner` turns the format embed into a filter; the count joins the same way, or paging waits for rows the filter removed.
@@ -253,7 +272,7 @@ defineQuery({
         .eq("brewery_id", ctx.breweryId).order("id").limit(PAGE_SIZE);
       if (after) query = query.gt("id", after.id);
       let count = ctx.db.from("skus").select(i.packageType ? "id, formats!inner(package_type)" : "id", { count: "exact", head: true }).eq("brewery_id", ctx.breweryId);
-      for (const [column, value] of [["active", i.active], ["formats.package_type", i.packageType]] as const) {
+      for (const [column, value] of [["active", i.active], ["formats.package_type", i.packageType], ["brand_id", i.brandId]] as const) {
         if (value !== undefined) { query = query.eq(column, value); count = count.eq(column, value); }
       }
       const [result, counted] = await Promise.all([query, count]);
@@ -262,12 +281,13 @@ defineQuery({
     const sorted = rows.sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
     const channel = i.saleChannelId;
     if (!channel) return sorted;
-    // sku_prices is the same resolution create_order prices a line with.
-    const priced = await completeRows("SKU prices", start => ctx.db.from("sku_prices").select("sku_id", { count: "exact" })
+    // sku_prices is the same resolution create_order prices a line with. Row security on channel_prices, which it reads,
+    // admits only Admin, Sales and Pricing manager, so any other role gets an empty list and no price (tests/pricing.test.ts).
+    const priced = await completeRows("SKU prices", start => ctx.db.from("sku_prices").select("sku_id, unit_price_cents", { count: "exact" })
       .eq("brewery_id", ctx.breweryId).eq("sale_channel_id", channel).eq("active", true)
       .order("sku_id").range(start, start + PAGE_SIZE - 1));
-    const ids = new Set(priced.map(p => p.sku_id));
-    return sorted.filter(sku => ids.has(sku.id));
+    const prices = new Map(priced.map(p => [p.sku_id, p.unit_price_cents]));
+    return sorted.filter(sku => prices.has(sku.id)).map(sku => ({ ...sku, unit_price_cents: prices.get(sku.id) }));
   },
 });
 

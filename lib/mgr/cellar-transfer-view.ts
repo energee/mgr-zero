@@ -5,6 +5,10 @@ import { submitReason } from "./submit-reason";
 export type TransferOccupancy = { occupancy_id: string; vessel_id: string; vessel_name: string | null; batch_no: number | null; brand_name: string | null; bbl: number; has_transfer_out: boolean };
 export type TransferVessel = { id: string; name: string; capacity_bbl: number };
 
+type TransferSide = { vessel_name: string; batch_id: string; batch_no: number | null; brand_name: string | null };
+/** A list_batch_transfers row; `moved_on` is the brewery's day. */
+export type BatchTransfer = { id: string; moved_on: string; bbl: number; from: TransferSide; to: TransferSide };
+
 /** "Pils · B-0409": how every cellar picker names an occupancy. */
 export const occupancyIdentity = (o: Pick<TransferOccupancy, "brand_name" | "batch_no">) => [o.brand_name, o.batch_no == null ? null : batNo(o.batch_no)].filter(Boolean).join(" · ");
 
@@ -106,8 +110,8 @@ export function transferReason(model: CellarTransferViewModel): string | null {
   if (!model.on || model.on > model.today) missing.push("a transfer date no later than today");
   // record_cellar_transfer refuses a loss on an earlier day: the reports date a loss by when it was recorded.
   else if (model.on < model.today && preview.loss > 0) missing.push("no loss on a transfer dated before today");
-  if (!isNumber(model.volume) || preview.moving <= 0) missing.push("barrels moving above zero in decimal notation");
-  if (model.loss.trim() !== "" && (!isNumber(model.loss) || Number(model.loss) < 0)) missing.push("a loss of zero or more in decimal notation");
+  if (!isNumber(model.volume) || preview.moving <= 0) missing.push("barrels moving above zero");
+  if (model.loss.trim() !== "" && (!isNumber(model.loss) || Number(model.loss) < 0)) missing.push("a loss of zero or more");
   if (source && (Number(model.volume) + Number(model.loss) > source.bbl + 0.0005 || (preview.remainder !== undefined && preview.remainder < 0))) missing.push(`at most ${source.bbl} bbl moving and loss combined`);
   if (!missing.length && preview.remainder !== undefined && preview.remainder > 0 && preview.remainder !== model.keepBbl) {
     missing.push("a choice for the remainder");

@@ -15,13 +15,15 @@ invent stock, or touch the beer now in that tank.
   or after the empty date does not balance, names the barrels, and cannot be filed.
 - **A pending tank is resolved** one of three ways: record the packages, undo the
   release before the tank is reused, or record the whole balance as loss.
-- **More packages than the balance** need a separate, exact confirmation. It posts
-  a measurement on the day the tank emptied.
-- **Packages found after a loss** add a new run and lot. An offset dated to that
-  loss reduces it; the original loss stays in history.
+- **More packages than a pending tank's balance** need a separate, exact confirmation.
+  It posts a measurement on the day the tank emptied.
+- **Packages found after a loss** add a new run and lot, and cannot exceed what is
+  left of that loss. An offset dated to the loss reduces it; the original loss stays
+  in history.
 - **An unstarted plan** left on a tank emptied another way is not changed. Only a
   pending tank's linked run is closed by reconciliation.
-- **A remainder of 0.0005 bbl or less** is rounding and is not offered.
+- **After a loss, a remainder of 0.0005 bbl or less** is rounding and is not offered.
+  A pending tank is offered at any balance above zero.
 
 ## Out of scope
 

@@ -44,7 +44,7 @@ describe("staff draft editing", () => {
   });
   it("warns about a past requested ship date, as New order does", () => {
     const html = (today?: string) => renderToStaticMarkup(createElement(EditDraftOrderView, { model: { ...editDraftOrder, today } }));
-    expect(html("2026-10-13")).toContain("This requested ship date is in the past for your brewery.");
+    expect(html("2026-10-13")).toContain("This date is in the past. You can still save the order.");
     expect(html("2026-10-12")).not.toContain("in the past");
   });
   it.each(["create_order", "update_draft_order", "create_replenishment_order"])("%s refuses a SKU on two lines, in either letter case", name => {
@@ -53,6 +53,36 @@ describe("staff draft editing", () => {
     });
     expect(parse(orderId, "f0ad7816-04d4-4281-a788-4fe7c13c9212").success).toBe(true);
     expect(parse(orderId, orderId.toUpperCase()).error?.issues).toEqual([expect.objectContaining({ path: ["lines"], message: "Give each SKU one line" })]);
+  });
+  describe("price and stock while editing (#2875)", () => {
+    const skus = [{ id: "pils", label: "Pils - case", unitPriceCents: 4800 }, { id: "stout", label: "Stout - case", unitPriceCents: 3000 }];
+    const atp = [{ sku_id: "pils", qty: 2 }];
+    const draw = (model: Partial<typeof editDraftOrder> = {}, stock: typeof atp | undefined = atp) =>
+      renderToStaticMarkup(createElement(EditDraftOrderView, { model: { ...editDraftOrder, skus, ...model }, atp: stock }));
+    it("shows each beer's price and stock in New order's words, and the estimate under the lines", () => {
+      const html = draw();
+      expect(html).toContain("$48.00 each · 2 available across all locations");
+      expect(html).toContain("$30.00 each · 0 available across all locations");
+      expect(html).toMatch(/>Add line<[\s\S]*Items estimate[\s\S]*\$204\.00[\s\S]*>Fulfillment</);
+    });
+    it("never holds the save for a shortage", () => {
+      expect(draw()).not.toMatch(/<button[^>]*type="submit"[^>]*disabled/);
+    });
+    it("shows a transfer's stock without a price or an estimate", () => {
+      const html = draw({ kind: "taproom_transfer", skus: editDraftOrder.skus });
+      expect(html).toContain(">2 available across all locations<");
+      expect(html).not.toMatch(/\$|Items estimate/);
+    });
+    it("leaves the stock out until it loads", () => {
+      const html = renderToStaticMarkup(createElement(EditDraftOrderView, { model: { ...editDraftOrder, skus } }));
+      expect(html).toContain(">$48.00 each<");
+      expect(html).not.toContain("available across");
+    });
+    it("shows nothing for a beer the draft can no longer take, and no estimate that would leave it out", () => {
+      const html = draw({ skus: skus.slice(0, 1) });
+      expect(html.match(/ each · /g)).toHaveLength(1);
+      expect(html).not.toContain("Items estimate");
+    });
   });
   it("draws the saved Pickup flag as an on switch", () => {
     const html = renderToStaticMarkup(createElement(EditDraftOrderView, { model: { ...editDraftOrder, pickup: true } }));

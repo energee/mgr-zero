@@ -15,7 +15,7 @@ const allowlist: { file: string; match: string; reason: string }[] = [
 {"file":"create-brewery.tsx","match":"<input type=\"hidden\" name=\"requestId\" value={requestId} />","reason":"Hidden actor/request identity submitted by the creation form."},
 {"file":"create-brewery.tsx","match":"<input type=\"hidden\" name=\"actorId\" value={actorId} />","reason":"Hidden actor/request identity submitted by the creation form."},
 {"file":"route.tsx","match":"<input type=\"checkbox\" className=\"size-4 shrink-0 accent-primary\" aria-label={row.title} checked={selected} disabled={disabled || row.locked} onChange={event => change({ selection: toggleRouteStop(value.selection, row.key, event.target.checked) })} />","reason":"Checkbox selects a route stop; E.edit and E.pick edit string values."},
-{"file":"question-invoice.tsx","match":"<Textarea aria-label=\"What’s wrong with this invoice?\" maxLength={MAX_BODY} required value={onBody ? body : undefined} defaultValue={onBody ? undefined : body} onChange={event => onBody?.(event.target.value)} />","reason":"Multiline free-text invoice question."},
+{"file":"question-invoice.tsx","match":"<Textarea aria-label=\"Your question\" maxLength={MAX_BODY} required value={onBody ? body : undefined} defaultValue={onBody ? undefined : body} onChange={event => onBody?.(event.target.value)} />","reason":"Multiline free-text invoice question."},
 {"file":"weekly-count.tsx","match":"<Textarea id={`correction-reason-${state.countId}`} value={state.reason} disabled={locked} onChange={event => { const value = event.target.value; if (onReason) onReason(value); else setInternalState(current => updateCorrectionReason(current, value)); }} required />","reason":"Multiline free-text correction reason."},
 {"file":"ai-model-settings.tsx","match":"<ComboboxInput id=\"brewery-ai-model\" placeholder=\"Search models…\" aria-invalid={Boolean(error) || undefined}>","reason":"Searchable model picker includes provider and price descriptions."},
 ];
@@ -97,6 +97,12 @@ it("names each stepper button after its field, or the input's own aria-label", (
   const renamed = renderToStaticMarkup(E.edit("Amount", "1", "number", undefined, { "aria-label": "Water amount" }));
   expect(renamed).toContain('aria-label="Decrease Water amount"');
   expect(renamed).not.toMatch(/aria-label="(Decrease|Increase)"/);
+});
+
+it("takes one Tab per number field: −/+ stay tappable but are not Tab stops, because the arrow keys step the input", () => {
+  const html = renderToStaticMarkup(E.edit("Received", "2", "number", undefined, { onChange: () => {} }));
+  for (const verb of ["Decrease", "Increase"]) expect(html.match(new RegExp(`<button[^>]*aria-label="${verb} Received"[^>]*>`))?.[0]).toContain('tabindex="-1"');
+  expect(html.match(/<input[^>]*>/)?.[0]).not.toContain("tabindex");
 });
 
 // A dense sheet of short numbers (Recipe's process numbers) drops the −/+ buttons, never the input's rules.

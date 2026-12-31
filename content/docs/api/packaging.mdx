@@ -3,44 +3,103 @@ title: "Packaging"
 description: "Packaging runs, formats and their bills of material, repacks."
 ---
 
-A format is a packaging configuration: what a SKU is filled into and what that
-consumes. Its bill of material is replaced wholesale rather than patched line by
-line, so a partially edited BOM never exists.
+A format says what a SKU is filled into and what that consumes. Its bill of material is
+replaced as a whole, never line by line.
 
-A packaging run is scheduled, then closed with what it actually produced and
-consumed. Closing is the step that moves beer out of a vessel and finished goods
-into inventory. Before scheduling, `get_packaging_material_plan` previews
-material needs and stock shortages for unsaved output quantities.
+A packaging run is scheduled, then closed with what it actually produced and consumed. Only
+the close moves beer out of a vessel and finished goods into inventory. Planning reserves and
+moves nothing. Scheduling needs no source tank, and a past planned date or a plan larger than
+its source tank is allowed.
 
-Scheduling and replacing planned outputs require whole `qtyPlanned` values for
-formats whose `package_type` is `keg`. Other package types may retain fractional
-quantities of at most two decimals. This rule uses saved format metadata, not package names, and rejects
-fractions before storage rounding. Completed requests replay their original
-results before the new rule is checked; changed raw payloads still conflict.
-Scheduling needs no source tank, and a past planned date or a plan larger than
-its selected source remains legal. Planning does not reserve or move inventory.
+### Counts and volumes
 
-Closing a run requires confirmed material `actuals` and the `planRevision` returned by `get_packaging_close_plan`; a plan that changed since then is refused with `409 stale_plan`. Omit them only to replay an already completed pre-upgrade request with its original request ID. Used plus lost quantities debit explicit sources; unused is an observation. The close stores the reviewed BOM and actuals atomically with outputs and tank draw. `correct_packaging_material_record` appends exact material reversals and replacement actuals, without changing finished output or tank volume. Downstream finished-goods use, completed batches and dependent filed reports prevent correction.
+- Planned and actual quantities take at most two decimals; a finer one is refused, never rounded.
+  Keg counts must be whole. The rule reads the format's `package_type`, not its name.
+- `bblDrawn` must be nonnegative and finite. It is stored rounded to three decimals.
+- Output may exceed the draw by at most **0.0005 bbl**; more is refused with `400 bad_request`.
+  Tank availability uses the same tolerance. The batch balance treats a shortfall of up to
+  **0.0001 bbl** as package-size rounding, with zero residual and no gain or loss. Larger
+  shortfalls are refused. Baseline and packaged volume keep full precision.
+- `record_repack` requires positive, finite `parentQty` and `childQty`, each at most
+  9,999,999,999.99 with no more than two decimals. The child must equal the parent times the saved
+  composition exactly.
 
-Package counts on close, late and historical packaging take at most two decimals; a finer one is refused. Each new close requires nonnegative, finite `bblDrawn` and rounds it to three decimals for storage and comparison with the sum of frozen `production_in` movement barrels. The original input remains part of request identity: different raw draws conflict under the same request ID even if they round alike. Completed requests replay before this validation. Output exceeding draw by more than **0.0005 bbl** is refused with `400 bad_request`; equality and excess up to that tolerance are accepted. Tank availability uses the same tolerance, while the batch-total guard still rejects any negative residual. A rejection rolls back the entire close, including its request claim, lot, output quantities and movements, material records and consumption. Correct the draw or package counts before submitting again.
+A refusal rolls back the whole operation, including its request claim. Correct the input before
+submitting again. The raw input is the request's identity, so two draws that round alike still
+conflict under one `requestId`. Completed requests replay their original result before these
+checks.
 
-`correct_packaging_run_outputs` corrects a closed run without reopening it. First read `get_packaging_output_corrections`; pass its latest correction ID as `previousCorrectionId`, or null for the first correction. It atomically appends exact, frozen `production_in` reversals and replacement production, replaces the run's actual output pointers and barrels drawn, and records the reason, actor, previous quantities and replacement quantities. The lot, packaged date, planned outputs and material actuals stay unchanged. Supply only planned SKUs; omitted outputs become zero. Non-keg quantities take at most two decimals; a finer one is refused. History records the applied quantities for every planned SKU, sorted by SKU ID. Retain the original finished-goods location and bin if the run has produced stock; otherwise choose a valid location and bin. Whole-keg, finite nonnegative count and draw, tank availability, draw conservation and batch-total guards apply. Downstream finished-goods use, completed batches, dependent filed reports and stale revisions are refused. Stockless historical runs cannot use it. Identical requests replay exactly; changed raw input under the same request ID conflicts. Its production reversals retain the original packaged date and classification, so lot balances, completion and unfiled compliance read the corrected production rather than an inventory adjustment.
+### Close a run
 
-The corrected draw rounds to three decimals before storage. Its stored value cannot exceed the available source-tank volume after restoring this run's current draw; an input that rounds up beyond that volume is refused atomically. The original raw-input availability guard and request identity still apply, so sub-precision input remains valid when its stored draw fits.
+Closing requires confirmed material `actuals` and the `planRevision` from
+`get_packaging_close_plan`. A plan that changed since then is refused with `409 stale_plan`. Omit
+them only to replay a completed pre-upgrade request with its original request ID. Used plus lost
+quantities debit explicit sources; unused is an observation.
 
-A source occupancy ended by a cellar transfer cannot have its stored `bblDrawn` reduced. That would restore inaccessible beer into the ended tank stay. Correcting output quantities while retaining the draw remains allowed, subject to the other guards.
+### Correct a closed run
 
-`record_repack` requires positive, finite `parentQty` and `childQty`, each at most 9,999,999,999.99 with no more than two decimal places. The child must equal the parent times the saved composition exactly; neither leg is silently rounded. Rejections roll back stock, material movements and the request claim. Completed requests still replay their original result before these checks.
+`correct_packaging_material_record` reverses the material movements and records replacement
+actuals. Finished output and tank volume do not change.
 
-**Late counts (Admin or Brewer).** `release_tank_for_packaging` ends the exact occupancy on `emptiedOn` without counting its confirmed balance as loss or stock. `list_late_packaging_sources` lists pending stays. Pass `batchId` to include eligible ended stays and their separate recoverable losses. A pending stay's linked unfinished run is reserved for reconciliation; a recoverable loss never returns one, and recording against it leaves any unstarted plan on that stay unchanged. Recoverable remainders of 0.0005 bbl or less are rounding and are not listed. Batch completion and filings through the affected date are blocked until reconciliation.
+`correct_packaging_run_outputs` replaces the run's outputs and barrels drawn without reopening it.
+The production reversals and replacements keep the original packaged date and classification, so
+lot balances, completion and unfiled compliance read corrected production, not an inventory
+adjustment. The lot, packaged date, planned outputs and material actuals stay unchanged.
 
-Pass the original `occupancyId`, `brandId`, new package counts only, `packagedOn` and the selected `lossId` (when present) to `get_late_packaging_plan`. Pending stays require the empty day. Additional lots must fall within the original stay. A previous draw can supply packages only on its own day. Send the same inputs to `record_late_packaging` with the reviewed `reviewKey`, `actuals`, new lot, destination and reason. For a posted loss, also supply the reviewed `source.lossBbl` as `confirmLossBbl`. A stale review requires a fresh preview. Retry an unknown outcome with the original request ID and unchanged inputs.
+- Read `get_packaging_output_corrections` first. Pass its latest correction ID as
+  `previousCorrectionId`, or null for the first correction. A stale revision is refused.
+- Supply only planned SKUs. An omitted output becomes zero.
+- Keep the original finished-goods location and bin if the run has produced stock; otherwise
+  choose a valid location and bin.
+- The stored draw cannot exceed the tank's available volume after restoring this run's current
+  draw.
+- If a cellar transfer ended the source occupancy, `bblDrawn` cannot be reduced, because that
+  would put inaccessible beer back in the ended tank stay. You can still correct quantities while
+  keeping the draw.
+- Stockless historical runs and late runs cannot use it.
 
-If pending counts exceed the recorded tank balance, review the positive `gainBbl` and send that exact value as `confirmGainBbl` with the reason. The adjustment posts on the empty date in the same transaction as the packages. This does not allow exceeding a previously recorded loss.
+Downstream finished-goods use, a completed batch or a dependent filed report prevents either
+correction.
 
-With no packages, call `resolve_pending_packaging` with the pending `occupancyId`, `emptiedOn`, exact `confirmInTankBbl`, `reason` and `emptyTankAction`. Use `restore` only for a mistaken release before reuse, or `loss` to post the entire balance as loss. Neither creates a lot or stock.
+### Late counts
 
-The entry adds a lot and stock, not a replacement for prior outputs. It preserves later occupants, closed batches, original losses, other loss allocations and filed periods. An offset against a loss carries that loss’s reporting date. Finished stock uses the packaging day. Late-run outputs cannot be replaced through `correct_packaging_run_outputs`.
+These operations are for Admin or Brewer. `release_tank_for_packaging` ends the exact occupancy
+on `emptiedOn` without counting its confirmed balance as loss or stock. Batch completion and
+filings through the affected date are blocked until the counts are reconciled.
+
+1. **Find the stay.** `list_late_packaging_sources` lists pending stays. Pass `batchId` to include
+   eligible ended stays and their separate recoverable losses. A pending stay's linked unfinished
+   run is reserved for reconciliation. A recoverable loss never returns one, and recording against
+   it leaves any unstarted plan on that stay unchanged. Recoverable remainders of 0.0005 bbl or
+   less are rounding and are not listed.
+2. **Preview.** Send `get_late_packaging_plan` the original `occupancyId`, `brandId`, new package
+   counts only, `packagedOn` and the selected `lossId` (when present). Pending stays require the
+   empty day. Additional lots must fall within the original stay. A previous draw can supply
+   packages only on its own day.
+3. **Record.** Send the same inputs to `record_late_packaging` with the reviewed `reviewKey`,
+   `actuals`, new lot, destination and reason. A stale review requires a fresh preview.
+   - For a posted loss, also send the reviewed `source.lossBbl` as `confirmLossBbl`.
+   - If pending counts exceed the recorded tank balance, review the positive `gainBbl` and send
+     that exact value as `confirmGainBbl`. The adjustment posts on the empty date with the
+     packages. This does not let counts exceed a previously recorded loss.
+4. **Or resolve with no packages.** Call `resolve_pending_packaging` with the pending
+   `occupancyId`, `emptiedOn`, exact `confirmInTankBbl`, `reason` and `emptyTankAction`. Use
+   `restore` only for a mistaken release before the tank is reused, or `loss` to post the entire
+   balance as loss.
+
+A late record adds a lot and stock. It does not replace prior outputs, and it preserves later
+occupants, closed batches, original losses, other loss allocations and filed periods. An offset
+against a loss carries that loss's reporting date. Finished stock uses the packaging day.
+
+**Cancelling a run started by mistake (Admin, Brewer or Warehouse).** Call `cancel_packaging_run` with the `runId` of an open run. Use it instead of closing the run at zero: a close always writes a lot, and an empty lot still shows in lot lists, search and ingredient recall. Find the run with `list_packaging_runs`, which lists unfinished runs.
+
+The run must have nothing recorded on it. Recorded work is a count, barrels drawn, material use, a tank adjustment, a lot, or an output with an actual quantity. A tank that is awaiting counts also blocks the cancel. Each refusal is `400 bad_request` with the reason as `error.message`, and nothing is written. A run that is already cancelled is refused the same way.
+
+On success the response `data` is the run with its cancellation time set. Its start time is unchanged, so a run started by mistake still shows that it was started. It leaves `list_packaging_runs` and is listed by `list_packaging_history`. The cancel writes no stock and moves no beer.
+
+`reschedule_packaging_run` refuses a started run with the same `400 bad_request`, so a started run can only be closed or cancelled.
+
+A retry with the same `requestId` and `runId` returns the original result and writes nothing again. Reusing the `requestId` with a different `runId` is `409 conflict`. A role outside Admin, Brewer or Warehouse gets `403 permission_denied`.
 
 {/* ops:packaging */}
 
@@ -133,7 +192,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `command` · admin, sales
 
-Create a packaged format and its atomic child quantities together; volume is always derived, never stored on the parent
+Create a packaged format and its atomic child quantities together; volume and units_per_case always come from the children
 
 | Field | Type | Required |
 | --- | --- | --- |
@@ -152,7 +211,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `command` · admin, sales
 
-Delete an unused format and its own contents and materials; refuse formats referenced by SKUs, other packages, prices or history. Sales may delete an unused pour; packaged formats stay admin.
+Delete an unused format and its own contents and materials; refuse formats referenced by SKUs, other packages, prices or history. Deleting a pour requires Admin or both Sales and Pricing Manager. Only Admin can delete packaged formats.
 
 | Field | Type | Required |
 | --- | --- | --- |
@@ -169,7 +228,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `query` · admin, sales, warehouse
 
-One format with its components, packaging BOM, atomic child options, and material names and base units
+One format with its components, packaging BOM, atomic child options, material names and base units, and whether any active SKU uses it (hasActiveSku)
 
 | Field | Type | Required |
 | --- | --- | --- |
@@ -275,7 +334,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `query` · admin, brewer, warehouse
 
-One packaging run with planned and recorded actual outputs (each with its SKU's barrels per unit, null when the format has no volume) and its committed lot identity and packaging dates. counts_correctable is false when correct_packaging_run_outputs would always refuse the run; finished_bin is the bin its stock went to, null when it made none
+One packaging run with planned and recorded actual outputs, committed lot and packaging dates. Each output has the current bbl_per_unit and the actual bbl frozen on its stock movement. Historical outputs without a movement use the current format volume. Unknown volumes and unrecorded actuals have null bbl. counts_correctable is false when correct_packaging_run_outputs would always refuse the run, and materials_correctable when correct_packaging_material_record would; finished_bin is the bin its stock went to, null when it made none
 
 | Field | Type | Required |
 | --- | --- | --- |
@@ -305,7 +364,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 ## list_formats [#list_formats]
 
-`query` · admin, sales, warehouse, taproom
+`query` · admin, sales, warehouse, taproom, pricing_manager
 
 Formats alphabetical; brandId filters pours on that brand's price group
 
@@ -359,7 +418,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `query` · admin, brewer, warehouse
 
-One page of closed or cancelled packaging runs, newest created first, with brand, source tank and the plan by package unit (case, keg, or each) with its barrels. A closed run adds its actual output by the same units
+One page of closed or cancelled packaging runs, newest created first, with brand, source tank and the plan by package unit (case, keg, or each) with its barrels. A closed run adds its actual output by the same units and packaged_on, the day it was packaged. packaged_on is null for a cancelled run and one that made no stock
 
 | Field | Type | Required |
 | --- | --- | --- |
@@ -378,7 +437,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `query` · admin, brewer, warehouse
 
-Unfinished packaging runs by planned date, soonest first, with brand, source tank, the plan by package unit (case, keg, or each) with its barrels, and the materials the plan is short of, leaving out a brand's label (list_label_needs has those). Use list_packaging_history for closed or cancelled runs.
+Unfinished packaging runs by planned date, soonest first, with brand, source tank, the plan by package unit (case, keg, or each) with its barrels, and the materials the plan is short of after earlier planned runs take theirs, leaving out a brand's label (list_label_needs has those). Use list_packaging_history for closed or cancelled runs.
 
 Takes no input.
 
@@ -518,7 +577,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `command` · admin, sales
 
-Replace a composed format's atomic packaged children. Once the format is in use, preserve its volume; do not clear a derived volume.
+Replace a composed format's atomic packaged children. Once the format is in use, preserve its volume and units_per_case; do not clear a derived volume. units_per_case is recalculated from the children, and is null while any child has none.
 
 | Field | Type | Required |
 | --- | --- | --- |
@@ -615,7 +674,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `command` · admin, sales
 
-Create or edit a format: packaged (holds stock; atomic ones carry bbl_per_unit) or poured (priceGroupId and ounces from 0.0001 to 999.9999 required; no package facts, never stock). A format in use keeps its basis: one used by a SKU, component or BOM stays packaged; one used by a POS mapping, menu or sale stays poured. The same use also fixes its bblPerUnit, unitsPerCase and ounces; a rename still saves. palletFit and palletFitMixed (advisory, packaged only) are Admin only: omit to keep, null to clear
+Create or edit a format: packaged (holds stock; atomic ones carry bbl_per_unit) or poured (priceGroupId and ounces from 0.0001 to 999.9999 required; no package facts, never stock). Creating, editing or converting a pour requires Admin or both Sales and Pricing Manager. A format in use keeps its basis: one used by a SKU, component or BOM stays packaged; one used by a POS mapping, menu or sale stays poured. The same use also fixes its bblPerUnit, unitsPerCase and ounces; a rename still saves. palletFit and palletFitMixed (advisory, packaged only) are Admin only: omit to keep, null to clear
 
 | Field | Type | Required |
 | --- | --- | --- |

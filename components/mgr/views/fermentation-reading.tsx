@@ -6,7 +6,8 @@ import { gravityPlaceholder, gravityUnitShort, type GravityUnit } from "@/lib/mg
 import { E } from "@/components/mgr/e";
 import { READING_BOUNDS, readingRecoveryActions } from "@/lib/composer/offline-policy";
 import { batNo } from "@/lib/mgr/doc-no";
-import { readingValidation } from "@/lib/mgr/fermentation-reading-view";
+import { gravityUnitHint, readingValidation } from "@/lib/mgr/fermentation-reading-view";
+import { stopEnterSubmit } from "@/components/mgr/irreversible-submit";
 import { SubmitButton } from "@/components/mgr/submit-button";
 import { formatDateTime } from "@/lib/date-format";
 
@@ -42,15 +43,12 @@ export function MeasurementFields({ values, unit, errors, prior, sheet = false, 
 }) {
   const field = (name: Measurement) => ({ readOnly: !onChange, error: errors[name], onChange: onChange && ((value: string) => onChange(name, value)) });
   return <>
-    {/* Each prior value is its field's placeholder: a reference, never a typed value (#1508).
+    {/* Prior values stay placeholders until entered; Temperature can also step from its prior value.
         Focus Temperature when the sheet opens for input. */}
-    {E.edit(`Temperature (°F)${sheet ? "" : " · optional"}`, values.tempF, "number", undefined, { ...field("tempF"), id: "fr-temp", autoFocus: sheet && Boolean(onChange), required: sheet, ...READING_BOUNDS.tempF, placeholder: prior?.tempF && `Prior ${prior.tempF}`, error: values.tempF ? errors.tempF : undefined })}
-    <div className="flex flex-col gap-2">
-      {/* A phone's decimal keypad has no minus key, and a negative °P is valid, so °P gets the full keyboard. */}
-      {E.edit(`Gravity (${gravityUnitShort(unit)}) · optional`, values.gravity, "text", undefined, { ...field("gravity"), id: "fr-gravity", inputMode: unit === "plato" ? undefined : "decimal", placeholder: prior?.gravity ? `Prior ${prior.gravity}` : gravityPlaceholder(unit) })}
-      {unit === "plato" && <p className="text-xs text-muted-foreground">Negative °P is valid for fermented beer; SG cannot be negative.</p>}
-    </div>
-    {E.edit("pH · optional", values.ph, "number", undefined, { ...field("ph"), id: "fr-ph", ...READING_BOUNDS.ph, placeholder: prior?.ph && `Prior ${prior.ph}` })}
+    {E.edit(`Temperature (°F)${sheet ? "" : " · optional"}`, values.tempF, "number", undefined, { ...field("tempF"), id: "fr-temp", autoFocus: sheet && Boolean(onChange), required: sheet, ...READING_BOUNDS.tempF, placeholder: prior?.tempF && `Prior ${prior.tempF}`, startingValue: prior?.tempF ? Number(prior.tempF) : null, error: values.tempF ? errors.tempF : undefined })}
+    {/* A phone's decimal keypad has no minus key, and a negative °P is valid, so °P gets the full keyboard. */}
+    {E.edit(`Gravity (${gravityUnitShort(unit)}) · optional`, values.gravity, "text", undefined, { ...field("gravity"), id: "fr-gravity", inputMode: unit === "plato" ? undefined : "decimal", placeholder: prior?.gravity ? `Prior ${prior.gravity}` : gravityPlaceholder(unit), help: unit === "plato" ? "Fermented beer can read below 0 °P." : undefined, note: gravityUnitHint(values.gravity, unit) })}
+    {E.edit("pH · optional", values.ph, "number", undefined, { ...field("ph"), compact: true, id: "fr-ph", ...READING_BOUNDS.ph, placeholder: prior?.ph && `Prior ${prior.ph}` })}
   </>;
 }
 
@@ -63,6 +61,7 @@ export function FermentationReadingView({
   prior,
   priorAt,
   overdueSince,
+  timeError,
   locked = false,
   busy = false,
   error,
@@ -78,6 +77,8 @@ export function FermentationReadingView({
   prior?: Partial<Pick<FermentationReadingValues, "tempF" | "gravity" | "ph">>;
   priorAt?: string;
   overdueSince?: string | null;
+  /** Why the tank takes no reading at this time (readingTimeError). */
+  timeError?: string;
   locked?: boolean;
   busy?: boolean;
   error?: string | null;
@@ -85,30 +86,28 @@ export function FermentationReadingView({
   onChange?: (field: keyof FermentationReadingValues, value: string) => void;
   onSubmit?: FormEventHandler<HTMLFormElement>;
 }) {
-  const { errors } = readingValidation(values, unit);
+  const { errors } = readingValidation(values, unit, timeError);
   const field = (name: keyof FermentationReadingValues) => ({
     readOnly: !onChange,
     onChange: onChange ? (value: string) => onChange(name, value) : undefined,
   });
   return (
-    <form id={formId} onSubmit={onSubmit} className="flex flex-col gap-4">
+    <form id={formId} onKeyDown={stopEnterSubmit} onSubmit={onSubmit} className="flex flex-col gap-4">
       <p className="text-sm">
         <span className="font-medium">{identity.vessel}</span>
         {identity.batch && <span className="text-muted-foreground"> · {identity.batch}</span>}
       </p>
-      {overdueSince ? E.note(`Reading overdue since ${overdueSince}`, "alert") : overdueSince === null ? E.info("No reading overdue.") : null}
+      {overdueSince && E.note(`Reading overdue since ${overdueSince}`, "alert")}
       {priorAt && E.fld("Last reading", priorAt)}
       <fieldset disabled={locked || busy} className="flex flex-col gap-4">
-        {/* The time defaults to now, so it stays folded until someone changes it (#1508). */}
-        <details className="flex flex-col gap-2">
+        {/* The time defaults to now, so it stays folded until someone changes it (#1508). A refused time opens the fold;
+            nothing closes it again, so it never folds away while someone types in it. */}
+        <details ref={fold => { if (fold && errors.observedAt) fold.open = true; }} className="flex flex-col gap-2">
           <summary className="text-sm">Observed {values.observedAt ? formatDateTime(`${values.observedAt}Z`, "UTC") : "now"} · Change</summary>
-          {E.edit(`Observed at (${timeZone})`, values.observedAt, "datetime-local", undefined, { ...field("observedAt"), id: "fr-observed", step: "1", required: true })}
+          {E.edit(`Observed at (${timeZone})`, values.observedAt, "datetime-local", undefined, { ...field("observedAt"), id: "fr-observed", step: "1", required: true, error: errors.observedAt })}
         </details>
         <MeasurementFields sheet values={values} unit={unit} errors={errors} prior={prior} onChange={onChange} />
-        <p className="text-sm text-muted-foreground">Enter only values taken now; blanks are not rewritten.</p>
-        <div className="flex flex-col gap-2">
-          {E.edit("Note · optional", values.note, "text", undefined, { ...field("note"), id: "fr-note" })}
-        </div>
+        {E.edit("Note · optional", values.note, "text", undefined, { ...field("note"), id: "fr-note" })}
       </fieldset>
       {notice && <p role="status" className="text-sm text-muted-foreground">{notice}</p>}
       <CommandFormMessage error={error} />
@@ -122,18 +121,19 @@ export const READING_PIN = "md:flex-wrap md:[&>p]:order-first md:[&>p]:basis-ful
 
 /** `next` adds Save and next tank, a second submit named "next" that saves and opens the next occupied tank's reading
  *  in the Cellar map's tile order (#1508); the caller passes it only when such a tank exists. */
-export function FermentationReadingActionsView({ formId, values, unit, recovery, roles, busy = false, next = false, onFix, onDiscard }: {
+export function FermentationReadingActionsView({ formId, values, unit, timeError, recovery, roles, busy = false, next = false, onFix, onDiscard }: {
   formId: string;
   values: FermentationReadingValues;
   recovery?: FermentationReadingRecovery;
   roles?: readonly StaffRole[];
   busy?: boolean;
   unit: GravityUnit;
+  timeError?: string;
   next?: boolean;
   onFix?: () => void;
   onDiscard?: () => void;
 }) {
-  const reason = readingValidation(values, unit).reason;
+  const reason = readingValidation(values, unit, timeError).reason;
   const actions = recovery && readingRecoveryActions(recovery.state, roles);
   return recovery ? <>
     {actions?.retryable && <Button form={formId} type="submit" variant="outline" disabled={busy}>{busy ? "Retrying…" : "Retry exact reading"}</Button>}

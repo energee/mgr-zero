@@ -423,6 +423,29 @@ it("authorizes the draft projection by tenant and Taproom role and aggregates be
   expect((await f.ctx.db.rpc("get_taproom_draft_projection", { p_brewery: f.brewery.id, p_location: warehouse.id })).error).not.toBeNull();
 });
 
+it("reports the same comparison whether or not a count answered 0 for a bucket already at zero", async () => {
+  const f = await fixture();
+  const prior = await count(f, -14);
+  const latest = await count(f, -7, prior);
+  await coverage(f);
+  reconcile(f, (await sale(f, -10)).id);
+  const before = await report(f), draftBefore = await draft(f);
+  const other = await seedCatalog(f.brewery.id, { product: "Gone", packageType: "keg", bblPerUnit: .5 });
+  const drained = await ins("bins", { brewery_id: f.brewery.id, location_id: f.location.id, name: "Drained" });
+  // Counts saved before zero buckets were left out hold lines like these.
+  for (const [bin_id, sku_id] of [[drained.id, f.cat.skuId], [f.location.binId, other.skuId]])
+    await ins("taproom_count_lines", { brewery_id: f.brewery.id, count_id: latest, location_id: f.location.id, bin_id, sku_id, qty_before: 0, qty_counted: 0 });
+
+  const after = await report(f), draftAfter = await draft(f);
+  expect(after.periods).toEqual(before.periods);
+  expect(before.rows).toMatchObject([{ brand_id: f.cat.brandId, actual_bbl: 2, expected_bbl: 3, variance_bbl: 1 }]);
+  expect(after.rows.filter(row => row.brand_id === f.cat.brandId)).toEqual(before.rows);
+  // A beer with nothing in stock and nothing sold was a row of zeros.
+  expect(after.rows.filter(row => row.brand_id !== f.cat.brandId)).toMatchObject([{ actual_bbl: 0, expected_bbl: 0, variance_bbl: 0 }]);
+  const facts = ({ prior_count, starts_at, expected_bbl, rows }: DraftProjection) => ({ prior_count, starts_at, expected_bbl, rows });
+  expect(facts(draftAfter)).toEqual(facts(draftBefore));
+});
+
 it("#814 separates destroyed brand volume from comparable sold actual", async () => {
   const f = await fixture();
   const baseline = await count(f, -14, null, 0);

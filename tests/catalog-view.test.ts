@@ -7,6 +7,7 @@ import { createElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import { E } from "../components/mgr/e";
+import { helpTexts } from "./help-texts";
 import { BrandView } from "../components/mgr/views/brand";
 import { CatalogView } from "../components/mgr/views/catalog";
 import { FormatView } from "../components/mgr/views/format";
@@ -56,6 +57,21 @@ describe("Catalog view", () => {
     // Price groups names only the groups: no channel count (#965).
     expect(model.priceGroups).toBe("8 groups");
     expect(model.backHref).toBeUndefined();
+  });
+
+  it("shows a price group only when every active package is priced on some channel", () => {
+    const { brand, priceGroups, sells } = brandHazy;
+    const [first, ...rest] = brand.skus;
+    const row = { ...brand, colas: [] };
+    const prices = sells!.prices.filter(p => p.format_id !== first!.format_id);
+    const brands = [row, { ...row, id: "inactive", skus: [{ ...first!, active: false }, ...rest] },
+      { ...row, id: "no-group", price_group_id: null }];
+    const grid = [...prices, { ...sells!.prices[0]!, price_group_id: "other", format_id: first!.format_id }];
+    const model = toCatalogViewProps({ brands, priceGroups, prices: grid });
+    expect(model.brands.map(b => b.priceGroup)).toEqual([null, "3", null]);
+    expect(toCatalogViewProps({ brands, priceGroups, prices: sells!.prices }).brands[0]?.priceGroup).toBe("3");
+    const warehouse = htmlOf(createElement(CatalogView, { model: toCatalogViewProps({ brands, priceGroups }) }));
+    expect(warehouse).not.toMatch(/>Price group<|>Unpriced</);
   });
 
   it("says Not set for a missing style or ABV, and keeps a real zero ABV and zero SKUs", () => {
@@ -167,9 +183,9 @@ describe("Catalog view", () => {
 
   it("draws brands as whole-linked table rows with the alias under Brand", () => {
     const [first, ...rest] = catalogBrands.brands;
-    const model = toCatalogViewProps({ ...catalogBrands, brands: [{ ...first!, alias: "Field Notes #14" }, ...rest] });
+    const model = toCatalogViewProps({ ...catalogBrands, prices: [], brands: [{ ...first!, alias: "Field Notes #14" }, ...rest] });
     const html = htmlOf(createElement(CatalogView, { model, links: { brands: true, priceGroups: true, waterProfiles: true } }));
-    expect([...html.matchAll(/<th\b[^>]*>(.*?)<\/th>/g)].map((m) => m[1].replace(/<[^>]*>/g, ""))).toEqual(["Brand", "Style", "ABV", "SKUs", "COLA"]);
+    expect([...html.matchAll(/<th\b[^>]*>(.*?)<\/th>/g)].map((m) => m[1].replace(/<[^>]*>/g, ""))).toEqual(["Brand", "Style", "ABV", "SKUs", "Price group", "COLA"]);
     // One link per brand in the desktop table, then one in the phone list; each
     // opens the brand in a sheet over the list, keeping the list's search. The
     // positioned link covers the record without adding another focus target.
@@ -182,7 +198,7 @@ describe("Catalog view", () => {
     const records = html.split(/data-slot="item"(?=[\s>])/).slice(1).filter((chunk) => /^[^>]*role="listitem"/.test(chunk));
     expect(records).toHaveLength(model.brands.length);
     for (const record of records) {
-      expect([...record.matchAll(/<dt\b[^>]*>(.*?)<\/dt>/g)].map((m) => m[1])).toEqual(["Style", "ABV", "SKUs", "COLA"]);
+      expect([...record.matchAll(/<dt\b[^>]*>(.*?)<\/dt>/g)].map((m) => m[1])).toEqual(["Style", "ABV", "SKUs", "Price group", "COLA"]);
     }
   });
 
@@ -193,10 +209,9 @@ describe("Catalog view", () => {
     const html = renderToStaticMarkup(createElement(BrandView, { model }));
     expect(html).toContain("Alias");
     expect(html).toContain("Field Notes #14");
-    // What the alias is for stays visible while typing (#1131).
+    // What the alias is for stays one tap away while typing (#1131).
     expect(html).not.toContain('placeholder="Staff only"');
-    expect(html).toMatch(/<input[^>]*aria-describedby="brand-alias-help"/);
-    expect(html).toMatch(/id="brand-alias-help"[^>]*>An informal name, such as a series number\. Search finds it; buyers see it under the brand name in the portal\./);
+    expect(html).toContain('aria-label="About Alias"');
   });
 
   // #965: inventory and live draw the same Water profiles row, with no invented count.
@@ -368,7 +383,7 @@ describe("Catalog view", () => {
     }));
     expect(html).toContain(brandOf(SKU_HAZY));
     expect(html).toMatch(/Price groups/);
-    expect(html).toMatch(/Water profiles/);
+    expect(html).not.toMatch(/Water profiles/);
     expect(html).not.toMatch(/\sdata-tap[\s>=]/);
     expect(html).not.toContain('aria-label="Open"');
     // Sort headers stay buttons; the brand name is no longer one.
@@ -507,7 +522,7 @@ describe("Brand view", () => {
       linkRows: true,
     }));
     expect(html).not.toMatch(/>Save brand</);
-    expect(html).toMatch(/href="\/pricing"/);
+    expect(html).toContain(`href="/pricing?group=${brandHazy.brand.price_group_id}"`);
   });
 
   it("live Sells as: switches follow the model, details come from the slot, and sellsDisabled locks them", () => {
@@ -546,6 +561,22 @@ describe("Brand view", () => {
     ]);
   });
 
+  it("links only switched-on price gaps, and clears the warning with the last missing price", () => {
+    const sells = brandHazy.sells!;
+    const [first] = brandHazy.brand.skus;
+    const missing = { ...sells, prices: sells.prices.filter(p => p.format_id !== first!.format_id) };
+    const model = toBrandViewProps({ ...brandHazy, sells: missing });
+    expect(model.badges).toContainEqual({ key: "unpriced", label: "1 of 3 packages unpriced", tone: "w", href: "#sells-as" });
+    const links = (linkRows: boolean) => htmlOf(createElement(BrandView, { model, linkRows, pricingHref: "/pricing" })).match(/href="\/pricing"[^>]*>Unpriced</g) ?? [];
+    expect(links(true)).toHaveLength(1);
+    expect(links(false)).toHaveLength(0);
+    const paused = toBrandViewProps({ ...brandHazy, sells: missing, brand: { ...brandHazy.brand,
+      skus: brandHazy.brand.skus.map(s => ({ ...s, active: s.id !== first!.id })),
+    } });
+    expect(paused.badges.map(b => b.key)).not.toContain("unpriced");
+    expect(toBrandViewProps(brandHazy).badges.map(b => b.key)).not.toContain("unpriced");
+  });
+
   it("badges the saved price group and category, not the typed ones", () => {
     const typed = { ...brandHazy.brand, price_group_id: null, category: "Seasonal" };
     expect(toBrandViewProps({ ...brandHazy, brand: typed, saved: brandHazy.brand }).badges.map((b) => b.label)).toEqual(["3", "Core", "3 active packages · 1 pour"]);
@@ -572,18 +603,21 @@ describe("Brand view", () => {
     expect(facts).toMatch(/>Category</);
     expect(facts).not.toMatch(/<h2/);
     expect(form).not.toMatch(/>Selling</);
-    // Save stays in view under both columns; the no-delete note ends the page above it.
+    // Save stays in view under both columns; that a brand cannot be deleted is behind the title's ⓘ (record-lifecycle-view).
     expect(form).not.toMatch(/>Save brand</);
     const footer = html.indexOf("data-brand-footer");
     expect(footer).toBeGreaterThan(sells);
     expect(html.slice(footer)).toMatch(/>Save brand</);
-    expect(html.slice(sells, footer)).toMatch(/Brands cannot be deleted or archived/);
+    expect(html).not.toMatch(/cannot be deleted/);
   });
 
   it("keeps guidance quiet: no alert boxes on a saved brand", () => {
     const html = htmlOf(createElement(BrandView, { model: toBrandViewProps(brandHazy) }));
     expect(html).not.toContain('data-slot="alert"');
-    expect(html).toMatch(/Switch on a packaged format to create a SKU for this brand/);
+    expect(helpTexts(createElement(BrandView, { model: toBrandViewProps(brandHazy) }))).toMatchObject({
+      "Sells as": "Switching on a packaged format creates this brand’s SKU for it. A format alone is not a SKU. On the portal means buyers on a sale channel with a price see it there, even with none in stock. To take it off, switch off Orderable from stock in Edit SKU and withdraw any open release.",
+      pours: "Pours are servings from the tap, not SKUs. Every brand on this price group shares them.",
+    });
   });
 
   it("draws each Sells as format on one line, and Description as a multi-line box", () => {
@@ -607,7 +641,7 @@ describe("SKU view", () => {
     expect(model.formatOptions).toEqual(["½ bbl keg", "⅙ bbl keg", "case · 24×16 oz"]);
     expect(model.active).toBe(true);
     expect(model.upc).toBe("00810123450127");
-    expect(model.volumeInfo).toMatch(/from the Format/);
+    expect(model.volumeInfo).toMatch(/from the format/);
   });
 
   it("reads a saved fractional batch share as a percentage, with blank meaning unset", () => {
@@ -634,25 +668,28 @@ describe("SKU view", () => {
     const saved = htmlOf(createElement(SkuView, { model: toSkuViewProps(skuHazyHalf) }));
     expect(saved).toContain('aria-label="Batch package share (%)"');
     expect(saved).toContain('max="100"');
-    expect(saved).toContain("Clear to stop projecting");
-    // The field error states the range, so the standing note does not repeat it (#1518).
-    expect(saved).not.toContain("Use more than 0%");
+    // The field error states the range, so the ⓘ does not repeat it (#1518).
+    expect(helpTexts(createElement(SkuView, { model: toSkuViewProps(skuHazyHalf) }))["Batch package share (%)"]).not.toContain("more than 0%");
     const creation = htmlOf(createElement(SkuView, { model: toSkuViewProps({ formats: skuHazyHalf.formats }) }));
     expect(creation).not.toContain('aria-label="Batch package share (%)"');
     expect(creation).not.toContain("Edit the SKU after creation");
   });
 
-  // Edit SKU help is a short description under its field, not a standing note (#1518).
-  it("describes share, format and keg pool under their fields, with no standing notes", () => {
-    const keg = htmlOf(createElement(SkuView, { model: toSkuViewProps(skuHazyHalf) }));
+  // Edit SKU help is an ⓘ beside its field, not a standing note (#1518).
+  it("explains share, format and keg pool behind an ⓘ; only a pool change's effect on orders stays on the page", () => {
+    const model = toSkuViewProps(skuHazyHalf);
+    // Edit SKU, as the sheet draws it: the format is fixed.
+    const edit = createElement(SkuView, { model, locked: true });
+    expect(helpTexts(edit)).toMatchObject({
+      Format: model.volumeInfo,
+      "Batch package share (%)": "All of a brand's SKU shares together may not exceed 100%. Clear it to stop projecting packaging materials for this SKU.",
+      "Keg pool": "Wholesale orders charge this pool's deposit per keg; None charges no deposit.",
+    });
+    const keg = htmlOf(edit);
     expect(keg).not.toContain('role="note"');
-    expect(keg).toMatch(/aria-describedby="sku-format-help"/);
-    expect(keg).toMatch(/id="sku-format-help"[^>]*>Volume and packaging come from the Format/);
-    expect(keg).toMatch(/aria-describedby="sku-batch-share-help"/);
-    expect(keg).toMatch(/id="sku-batch-share-help"[^>]*>All SKU shares for a brand together may not exceed 100%/);
-    expect(keg).toMatch(/id="sku-keg-pool-help"[^>]*>Wholesale orders charge this pool&#x27;s deposit per keg/);
+    expect(keg.match(/data-slot="field-description"[^>]*>[^<]*/g)).toEqual([expect.stringContaining("Orders not yet shipped use the new pool")]);
     const caseSku = htmlOf(createElement(SkuView, { model: { ...toSkuViewProps(skuHazyHalf), showKegPool: false } }));
-    expect(caseSku).not.toContain("deposit per keg");
+    expect(caseSku).not.toContain("Keg pool");
   });
 
   it("renders Save SKU, Active, and the UPC", () => {
@@ -784,6 +821,12 @@ describe("SKU list view", () => {
 });
 
 describe("Formats view", () => {
+  it("shows stored can and bottle cases in gallons while sorting on the actual barrel volume", () => {
+    const formats = ["can", "bottle"].map(package_type => ({ id: package_type, name: package_type,
+      basis: "packaged" as const, package_type, bbl_per_unit: "0.05806452" }));
+    const { rows } = toFormatsViewProps({ formats });
+    expect(rows.map(r => [r.cells[1], r.sort[1]])).toEqual([["1.8 gal", 0.05806452], ["1.8 gal", 0.05806452]]);
+  });
   it("shows the resolved volume and contents without treating a composed format as atomic", () => {
     const formats = [
       { id: "can", name: "16 oz can", basis: "packaged" as const, package_type: "can", bbl_per_unit: 16 / 3968 },
@@ -859,11 +902,23 @@ describe("Format view", () => {
     expect(html).not.toMatch(/→/);
   });
 
+  it("does not link New format, itself a sheet on Catalog, to a page that adds a smaller package", () => {
+    const html = htmlOf(createElement(FormatView, { model: { ...toFormatViewProps(formatCan), composed: true }, canCompose: true }));
+    expect(html).toContain("No eligible smaller packages exist yet. Create a package format, then return here.");
+    expect(html).not.toContain("<a ");
+  });
+
   it("offers Pallet fit only to Admin, with what it means", () => {
     expect(htmlOf(createElement(FormatView, { model: toFormatViewProps(formatCan) }))).not.toMatch(/Pallet fit/);
     const html = htmlOf(createElement(FormatView, { model: toFormatViewProps(formatCan), canSetPalletFit: true }));
     expect(html).toMatch(/Pallet fit/);
-    expect(html).toContain("How many of this package fill one layer or pallet the way you load. Leave blank to skip. Advisory only.");
+    expect(helpTexts(createElement(FormatView, { model: toFormatViewProps(formatCan), canSetPalletFit: true }))["Pallet fit"]).toBe("How many of this package fill one layer or pallet the way you load. Advisory only.");
+    const keg = toFormatViewProps({ format: { id: "half", name: "Half keg", basis: "packaged", package_type: "keg", keg_size: "half_bbl", bbl_per_unit: "0.5" } });
+    expect(helpTexts(createElement(FormatView, { model: keg, canSetPalletFit: true }))).toMatchObject({
+      "Fit when mixed": "How many fill a layer shared with another keg size, such as 6 half kegs beside sixtels. Blank uses the pallet fit.",
+      "Packaging weight (lb)": `What the empty package adds: a keg shell, or the cans and cardboard. The beer in it weighs about ${keg.beerLb} lb.`,
+      "Height (in)": "How tall one keg stands, or one case sits in a layer. Blank counts no height.",
+    });
   });
 
   it("shows Save format on the format form", () => {
@@ -932,6 +987,7 @@ describe("Package BOM view", () => {
     const page = readFileSync("app/(app)/catalog/formats/[id]/page.tsx", "utf8");
     expect(page).toMatch(/from "@\/components\/mgr\/views\/package-bom"/);
     expect(page).toMatch(/<PackageBomView\b/);
+    expect(page).toContain("Smaller packages inside this one, such as six four-packs in a case. Change them in Edit format.");
   });
 });
 

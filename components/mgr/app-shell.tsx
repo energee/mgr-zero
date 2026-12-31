@@ -43,16 +43,18 @@ export type AppShellProps = {
 
 export function AppShell({ brand, items, headerRight, banner, composer, sidebarOpen, children }: AppShellProps) {
   const pathname = usePathname();
-  // Locations is a Settings page at its own address, so it keeps Settings lit and More open.
-  const navPath = isUnder(pathname, "/locations") ? "/settings" : pathname;
+  // Locations is at its own address, so it lights the page that links to it: Settings, or Beer without Settings.
+  const hasSettings = items.some((tab) => tab.children?.some((child) => child.href === "/settings"));
+  const locationsParent = hasSettings ? "/settings" : "/beer";
+  const navPath = isUnder(pathname, "/locations") ? locationsParent : pathname;
   // Matched against every staff entry, not only this role's: Sales can read a
   // transfer without a link to it, and Work should still open with Sales' links.
   const current = activeTab([...items, ...STAFF_NAV], navPath)?.label;
   const guideHref = guideHrefFor(pathname);
   const brandMark = (
-    <span className="flex items-center gap-2 truncate">
+    <span className="flex min-w-0 items-center gap-2">
       <MgrIcon size={16} className="shrink-0" />
-      {brand}
+      <span className="truncate">{brand}</span>
     </span>
   );
   return (
@@ -74,7 +76,7 @@ export function AppShell({ brand, items, headerRight, banner, composer, sidebarO
                 {items.map((tab) => {
                   const leaf = !tab.children?.length;
                   const isCurrent = tab.label === current;
-                  const tabActive = isCurrent && (leaf || isUnder(pathname, tab.href));
+                  const tabActive = isCurrent && (leaf || isUnder(navPath, tab.href));
                   const child = activeChild(tab, navPath);
                   // The collapsed rail hides sub-items, so on a child page (Settings under More) the
                   // tab itself wears the active fill there; expanded, the lit sub-item is enough.
@@ -109,7 +111,7 @@ export function AppShell({ brand, items, headerRight, banner, composer, sidebarO
           <div className="flex min-w-0 items-center gap-2 text-sm font-medium">
             {composer && <span className="max-w-48 truncate text-xs text-muted-foreground md:hidden">{brandMark}</span>}
             <ShellSidebarTrigger />
-            {composer ?? <span className="md:hidden">{brandMark}</span>}
+            {composer ?? <span className="min-w-0 md:hidden">{brandMark}</span>}
           </div>
           <span className="flex shrink-0 items-center gap-1">
             {/* Opens the guide section for this page (#1741); absent where the map has no entry. */}
@@ -124,8 +126,11 @@ export function AppShell({ brand, items, headerRight, banner, composer, sidebarO
         {banner}
         {/* SidebarInset is already the <main> landmark; only page content scrolls.
             --page-bleed repeats the desk gutter (md:px-8) so page tables and
-            list rows can run edge to edge (app/globals.css). */}
-        <div id="main" tabIndex={-1} data-mgr-page-scroll="" className="flex min-h-0 min-w-0 flex-1 flex-col gap-3 overflow-y-auto p-4 outline-none md:px-8 md:py-6 md:[--page-bleed:2rem] print:overflow-visible">{children}</div>
+            list rows can run edge to edge (app/globals.css). relative keeps a
+            field's hidden native control inside the scroll: placed against
+            SidebarInset it stretches that clipped frame, and a jump to the
+            control then moves the header off screen (#2469). */}
+        <div id="main" tabIndex={-1} data-mgr-page-scroll="" className="relative flex min-h-0 min-w-0 flex-1 flex-col gap-3 overflow-y-auto p-4 outline-none md:px-8 md:py-6 md:[--page-bleed:2rem] print:overflow-visible">{children}</div>
         <PhoneNavigation items={items} active={current} className="md:hidden" />
       </SidebarInset>
     </SidebarProvider>

@@ -16,13 +16,18 @@ export function TransferDetailView({
       {E.fld("From", model.from)}
       {E.fld("To", model.to)}
       {E.fld("Status", model.status)}
+      {E.fld("Created", model.created)}
+      {model.receivedOn && E.fld("Received", model.receivedOn)}
       {model.note ? E.fld("Note", model.note) : null}
       {model.cancelReason ? E.fld("Cancel reason", model.cancelReason) : null}
       {model.lines.map((line) => (
         <div key={line.key}>{E.row(line.title, line.detail, line.qty, model.received ? "ok" : "")}</div>
       ))}
       {model.received
-        ? E.info("Received: the paired movements are on the ledger. No invoice: this is an internal move.")
+        ? <>
+          {E.info("Received: the paired movements are on the ledger. No invoice: this is an internal move.")}
+          {model.receivedShort && E.note("Received short. What was not received never left the source bin's record. If it is not there, record the loss.")}
+        </>
         : model.nextVerb
           ? (
             <>

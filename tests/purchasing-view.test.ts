@@ -9,6 +9,7 @@ import { ContractView } from "../components/mgr/views/contract";
 import { ContractsView } from "../components/mgr/views/contracts";
 import { CycleCountView, CycleCountFooter } from "../components/mgr/views/cycle-count";
 import { E } from "../components/mgr/e";
+import { helpTexts } from "./help-texts";
 import { NONE } from "../components/ui/select";
 import { MaterialView } from "../components/mgr/views/material";
 import { MaterialsOnHandView } from "../components/mgr/views/materials-on-hand";
@@ -27,7 +28,7 @@ import {
 import { contractRowView, toContractsViewProps } from "../lib/mgr/contracts-view";
 import { toMaterialsOnHandViewProps, toMaterialsScopes } from "../lib/mgr/materials-on-hand-view";
 import { poDetailStatus, poListStatus, purchaseOrderNext, purchaseOrderRow, toPurchaseOrdersViewProps } from "../lib/mgr/purchase-orders-view";
-import { poLineDetail, poLineQty, poLineTitle, receiptLineBalance } from "../lib/mgr/receive-po-view";
+import { poLineDetail, poLineTitle, poLineTotal, poTotal, receiptLineBalance } from "../lib/mgr/receive-po-view";
 import { receiptBillPresentation, receiptBillRequest, toPostedReceiptViewProps, type ReceiptSnapshot } from "../lib/mgr/receipt-view";
 import { toVendorsViewProps } from "../lib/mgr/vendors-view";
 import { contractSubmitReason } from "../lib/mgr/contract-view";
@@ -36,6 +37,7 @@ import { dollarsInput, optionalMoneyError, per1000, per1000Hint, PRICE_DECIMALS,
 import { getCommandDefinition } from "../lib/commands/registry";
 import "../lib/commands/all";
 import { CLOSURE_FORM_ID, cropYearFromLotCode, receiveReason } from "../lib/mgr/receive-po-view";
+import { CROP_YEAR_CASES } from "./crop-year-cases";
 import { lotOptionLabel } from "../lib/mgr/cellar-addition-view";
 import { beginRecovery, discardRecovery } from "../lib/commands/recovery";
 
@@ -87,7 +89,7 @@ describe("Purchase orders", () => {
       { key: "done", title: "PO-0002 · Hop Co", detail: "Received", href: "/purchase-orders/done" },
     ];
     const linked = htmlOf(createElement(PurchaseOrderRows, { rows }));
-    expect(linked).toMatch(/>Mark sent</);
+    expect(linked).toContain('Mark sent<span class="sr-only"> PO-0001 · Hop Co</span>');
     expect(linked).toContain("PO-0002 · Hop Co");
     expect(linked).toContain('href="/purchase-orders/draft"');
     expect(linked).toContain('href="/purchase-orders/done"');
@@ -131,8 +133,37 @@ describe("Purchase orders", () => {
     const line = { qty_ordered: 10, qty_received: 8, qty_open: 0, expected_lot_code: null, material: { purchase_uom: "lb" } };
     expect(poLineDetail(line)).toBe("ordered 10 lb · received 8 lb · still due 0 lb");
     expect(poLineDetail({ ...line, expected_lot_code: "L-1" })).toBe("ordered 10 lb · received 8 lb · still due 0 lb · PO lot L-1");
-    expect(poLineQty(10, line.material)).toBe("10 lb");
-    expect(poLineQty(10, null)).toBe("10");
+    expect(poLineDetail({ ...line, material: null }, true)).toBe("ordered 10");
+  });
+
+  it("an order says what each line costs and what it totals, as the New PO form did (#2466)", () => {
+    const unreceived = { qty_received: 0, expected_lot_code: null };
+    const hops = { ...unreceived, qty_ordered: 12, qty_open: 12, unit_cost_cents: 1450, material: { purchase_uom: "lb" } };
+    const malt = { ...unreceived, qty_ordered: 2750, qty_open: 2750, unit_cost_cents: 60, material: { purchase_uom: "lb" } };
+    const unpriced = { ...malt, unit_cost_cents: null };
+    // Nothing has been received on a draft, so its line gives only what is ordered.
+    expect(poLineDetail(hops, true)).toBe("ordered 12 lb · $14.50/lb");
+    expect(poLineDetail(hops)).toBe("ordered 12 lb · received 0 lb · still due 12 lb · $14.50/lb");
+    expect([hops, malt, unpriced].map(poLineTotal)).toEqual(["$174.00", "$1,650.00", "No unit cost"]);
+    expect(poTotal([hops, malt])).toBe("$1,824.00");
+    expect(poTotal([hops, unpriced])).toBe("Not known: 1 line has no unit cost");
+    expect(poTotal([unpriced, unpriced])).toBe("Not known: 2 lines have no unit cost");
+  });
+
+  it("a draft shows its total, expected date and line totals before Mark sent; receiving shows only the total (#2466)", () => {
+    const line = { key: "hops", title: "Citra", detail: "ordered 12 lb · $14.50/lb", qty: "12 lb", total: "$174.00" };
+    const draft = htmlOf(createElement(ReceivePoView, { controls: receiptControls(), model: { ...draftPoCanSource, total: "$1,824.00", expected: "Oct 31, 2026", lines: [line] } }));
+    const markSent = draft.indexOf(">Mark sent<");
+    for (const text of ["PO total", "$1,824.00", "Oct 31, 2026", "$14.50/lb", "$174.00"]) {
+      expect(draft, text).toContain(text);
+      expect(draft.indexOf(text), text).toBeLessThan(markSent);
+    }
+    expect(draft).not.toContain(">12 lb<");
+    expect(htmlOf(createElement(ReceivePoView, { controls: receiptControls(), model: { ...receivePoSent, total: "$1,824.00" } }))).toContain("$1,824.00");
+    const page = src("app/(app)/purchase-orders/[id]/page.tsx");
+    expect(page).toContain("total: poTotal(po.lines)");
+    // A sent order's status already names its expected date.
+    expect(page).toContain('expected: po.status === "draft" && po.expected_on ? formatDate(po.expected_on) : undefined');
   });
 
   it("shows exactly what remains after partial, zero and excess receipt counts", () => {
@@ -145,7 +176,10 @@ describe("Purchase orders", () => {
     const model = { ...receivePoSent, lines: [{ key: "hops", title: "Cascade", detail: "", qty: "15", ordered: 80, received: 20, due: 60, unit: "lb", lot: "" }] };
     const html = htmlOf(createElement(ReceivePoView, { controls: receiptControls(), model }));
     expect(html).toContain("45 lb remaining after this receipt");
-    expect(html).toContain("Previously received");
+    expect(html.split('aria-label="Receipt preview"')[1]).toContain("Warehouse / Shelf");
+    expect(html).toContain("80 lb ordered, 20 received, 60 due");
+    expect(html).not.toContain("Previously received");
+    expect(html).not.toContain(">Ordered<");
     expect(html).toContain("Received this time (lb)");
     // app/globals.css adds "(required)" to a required field's label, so the label does not say it too.
     expect(html).toContain(">Lot code<");
@@ -154,6 +188,14 @@ describe("Purchase orders", () => {
     expect(receiveReason(model)).toContain("a lot code for Cascade");
   });
 
+  it("does not add empty flex-gap rows to an ordinary multi-line receipt preview", () => {
+    const lines = Array.from({ length: 20 }, (_, index) => ({
+      key: String(index), title: `Material ${index}`, detail: "", qty: "1", ordered: 1, received: 0, due: 1, unit: "lb",
+    }));
+    const html = htmlOf(createElement(ReceivePoView, { controls: receiptControls(), model: { ...receivePoSent, lines } }));
+    const preview = html.split('aria-label="Receipt preview"')[1].split("</aside>")[0];
+    expect(preview).not.toContain("<div></div>");
+  });
   it("keeps the PO lot visible when the package has a different code", () => {
     const model = { ...receivePoSent, lines: [{ key: "hops", title: "Cascade", detail: "", qty: "15", ordered: 60, received: 0, due: 60, unit: "lb", expectedLot: "PO-A", lot: "BOX-B" }] };
     const html = htmlOf(createElement(ReceivePoView, { controls: receiptControls(), model }));
@@ -169,7 +211,7 @@ describe("Purchase orders", () => {
     expect(receiveReason(model)).toContain("at most four decimal places for Cascade");
     expect(receiveReason({ ...correctReceiptPo, lines: [line] })).toContain("at most four decimal places for Cascade");
     const html = htmlOf(createElement(ReceivePoView, { controls: receiptControls(), model }));
-    expect(html).toContain("Check count");
+    expect(receiveReason(model)).not.toBeNull();
     expect(html).not.toContain("Remaining after receipt");
   });
 
@@ -330,7 +372,7 @@ describe("Purchase orders", () => {
   it("draft receiving keeps counts read-only and only offers the send attestation", () => {
     const html = htmlOf(createElement(ReceivePoView, { controls: receiptControls(), model: { ...receivePoSent, state: "draft" } }));
     expect(html).toContain("Mark sent");
-    expect(html).toContain("nothing is emailed");
+    expect(html).toContain("MGR does not email the vendor.");
     expect(html).not.toContain("Receive purchase order");
     expect(html).not.toContain('type="number"');
     const receiving = htmlOf(createElement(ReceivePoView, { controls: receiptControls(), model: { title: "Actual PO", lines: [{ key: "line-id", title: "Actual material", detail: "expected 4", qty: "5.5", lot: "" }] } }));
@@ -357,6 +399,28 @@ describe("Purchase orders", () => {
     expect(noted).toContain("Add an email address on the vendor to email this order.");
     expect(noted).not.toContain("mailto:");
     expect(src("app/(app)/purchase-orders/[id]/page.tsx")).toContain("email: draftEmail(po)");
+  });
+
+  it("a long vendor name shortens inside its field and wraps on the Email button, so a phone never slides sideways (#2819)", () => {
+    const form = htmlOf(createElement(NewPoView, { controls: draftControls(), model: newPoDraft }));
+    expect(form).toMatch(/<div data-slot="field-group" class="[^"]*\bgrid-cols-1 [^"]*md:grid-cols-\[minmax\(0,2fr\)_minmax\(0,1fr\)\]/);
+    // Received into and Bin sit in the same kind of grid, and a location's name can be as long.
+    const receive = htmlOf(createElement(ReceivePoView, { controls: receiptControls(), model: receivePoSent }));
+    expect(receive).toMatch(/<div class="grid grid-cols-1 [^"]*sm:grid-cols-2">(?:(?!<div class="grid).)*Received into/);
+    const email = { label: "Email Northern Hop and Grain Cooperative of the Upper Valley", href: "mailto:orders@hops.example" };
+    const draft = htmlOf(createElement(ReceivePoView, { controls: receiptControls(), model: { ...draftPoCanSource, email } }));
+    const button = draft.match(/<a [^>]*href="mailto:orders@hops\.example"[^>]*>/)?.[0];
+    expect(button).toMatch(/class="[^"]*\bmax-w-full\b/);
+    expect(button).toContain("whitespace-normal");
+    expect(button).not.toContain("whitespace-nowrap");
+  });
+
+  it("a sent order keeps its Email link by the status, above the receipt it is waiting for", () => {
+    const sent = htmlOf(createElement(ReceivePoView, { controls: receiptControls(), model: { ...receivePoSent, status: "Marked sent", email: { label: "Email Can Co", href: "mailto:orders@can.example?subject=PO" } } }));
+    expect(sent.match(/>Email Can Co<\/a>/g)).toHaveLength(1);
+    expect(sent.indexOf(">Marked sent<")).toBeLessThan(sent.indexOf(">Email Can Co</a>"));
+    expect(sent.indexOf(">Email Can Co</a>")).toBeLessThan(sent.indexOf("Received into"));
+    expect(sent).not.toContain("How it went out");
   });
 
   it("#1584 a draft puts Mark sent before Cancel, which folds behind a disclosure", () => {
@@ -390,10 +454,12 @@ it("posted receipt uses counted quantities, captured lot references and current 
   const snapshot = {
     id: "po-id", po_no: 42, status: "partially_received",
     lines: [{ id: "line-id", qty_open: 1, material: { name: "Actual material", purchase_uom: "box", purchase_uom_factor: 10, base_uom: "kg" } }],
-    receipts: [{ id: "receipt-id", received_on: "2026-09-12", receipt_lines: [{ po_line_id: "line-id", qty_counted: 3, variance: -1, lot_id: "actual-lot-id", material_name: "Actual material", purchase_uom: "box", purchase_uom_factor: 10, base_uom: "kg" }] }],
+    receipts: [{ id: "receipt-id", received_on: "2026-09-12", locations: { name: "Warehouse" }, bins: { name: "Dry" },
+      receipt_lines: [{ po_line_id: "line-id", qty_counted: 3, variance: -1, lot_id: "actual-lot-id", material_name: "Actual material", purchase_uom: "box", purchase_uom_factor: 10, base_uom: "kg" }] }],
   };
   const model = toPostedReceiptViewProps(snapshot, "receipt-id")!;
   expect(model.title).toContain("PO-0042");
+  expect(htmlOf(createElement(ReceiptView, { model }))).toContain("Warehouse / Dry");
   expect(model.title).toContain("Sep 12, 2026");
   expect(model.status).toBe("partially received");
   expect(model.stillOwed).toBe("1 box Actual material");
@@ -406,6 +472,50 @@ it("posted receipt uses counted quantities, captured lot references and current 
   expect(toPostedReceiptViewProps({ ...snapshot, lines: [{ ...snapshot.lines[0], qty_open: 0 }] }, "receipt-id")!.stillOwed).toBe("Nothing owed");
 });
 
+it("allows long posted-receipt lot details to wrap instead of squeezing out the material name", () => {
+  const details = "Lot YCH-24117 · best by Jun 30, 2027 · as expected";
+  const markup = htmlOf(createElement(ReceiptView, {
+    model: { ...receiptPoPartial, tape: [["+10 lb Citra hops · receipt", details]] },
+  }));
+  expect(markup).toContain("+10 lb Citra hops · receipt");
+  expect(markup).toContain(details);
+  const valueSpan = markup.match(/<span([^>]*)>Lot YCH-24117 · best by Jun 30, 2027 · as expected<\/span>/);
+  expect(valueSpan).not.toBeNull();
+  expect(valueSpan![1]).not.toMatch(/whitespace-nowrap|shrink-0/);
+});
+
+it("posted receipt prices the frozen purchase count, names an ordered-price change and excludes missing costs", () => {
+  const receiptLine = { po_line_id: "hops", qty_counted: 2, variance: 0, material_name: "Hops", purchase_uom: "box", base_uom: "lb", purchase_uom_factor: 10 };
+  const snapshot = {
+    id: "po", po_no: 7, status: "received",
+    lines: [{ id: "hops", qty_open: 0, unit_cost_cents: 1450, material: { name: "Renamed hops", purchase_uom: "box", purchase_uom_factor: 10, base_uom: "lb" } }],
+    receipts: [{ id: "receipt", received_on: "2026-12-29", receipt_lines: [
+      { ...receiptLine, purchase_unit_cost_cents: 1525 },
+      { ...receiptLine, po_line_id: "free", purchase_unit_cost_cents: 0 },
+      { ...receiptLine, po_line_id: "unpriced", purchase_unit_cost_cents: null },
+      { ...receiptLine, po_line_id: "labels", qty_counted: 3120, purchase_uom: "each", purchase_unit_cost_cents: 8.25 },
+    ] }],
+  };
+  const model = toPostedReceiptViewProps(snapshot, "receipt")!;
+  expect(model.tape[0][1]).toContain("$15.25/box · line total $30.50 · ordered at $14.50/box");
+  expect(model.tape[1][1]).toContain("$0.00/box · line total $0.00");
+  expect(model.tape[2][1]).not.toContain("$");
+  expect(model.tape[3][1]).toContain("$0.0825/each · line total $257.40");
+  expect(model.total).toBe("$287.90 · excludes 1 line with no unit cost");
+  const html = htmlOf(createElement(ReceiptView, { model }));
+  expect(html).toContain("Receipt total");
+  expect(html).toContain("$287.90");
+  const unknown = toPostedReceiptViewProps({ ...snapshot, receipts: [{ ...snapshot.receipts[0], receipt_lines: [snapshot.receipts[0].receipt_lines[2]] }] }, "receipt")!;
+  expect(unknown.total).toBe("Not known: 1 line has no unit cost");
+  const rounding = toPostedReceiptViewProps({
+    ...snapshot, receipts: [{ ...snapshot.receipts[0], receipt_lines: [
+      { ...receiptLine, qty_counted: 1.15, purchase_unit_cost_cents: 50 },
+      { ...receiptLine, qty_counted: 0, purchase_unit_cost_cents: 1525 },
+    ] }],
+  }, "receipt")!;
+  expect(rounding.total).toBe("$0.58");
+  expect(rounding.tape[1][1]).toContain("line total $0.00");
+});
 it("posted receipt converts sacks to pounds exactly, without float error", () => {
   const sack = { material_name: "Pale malt", purchase_uom: "sack", base_uom: "lb", variance: 0 };
   const snapshot = {
@@ -440,9 +550,21 @@ describe("receipt Bill presentation", () => {
     expect(bill.mappingHref).toBeUndefined();
     const html = htmlOf(createElement(ReceiptView, { model: { ...receiptPoPartial, bill }, onPostBill: async () => true }));
     expect(html).toContain("Posting result unknown");
+    // The receipt's own note is drawn only when there is one.
+    const notes = (info: string) => htmlOf(createElement(ReceiptView, { model: { ...receiptPoPartial, info } })).match(/role="note"/g)?.length ?? 0;
+    expect(notes("Quantities were corrected.")).toBe(notes("") + 1);
     expect(html).toContain("Retry exact Bill");
-    expect(html).toContain("original provider request ID");
+    expect(html).toContain("sends the same Bill only if it is missing");
     expect(html).toContain('aria-haspopup="dialog"');
+  });
+
+  it("says before posting how a Bill is worked out, and that it is paid and corrected in QuickBooks", () => {
+    const bill = receiptBillPresentation(receipt, admin);
+    expect(bill.action).toBe("post");
+    const note = vi.spyOn(E, "note");
+    htmlOf(createElement(ReceiptView, { model: { ...receiptPoPartial, bill }, onPostBill: async () => true }));
+    expect(note.mock.calls.flat()).toContain("Creates one Bill for this receipt, at each line's unit cost × counted quantity. Pay it and make later corrections in QuickBooks.");
+    note.mockRestore();
   });
 
   it("makes a rejected Bill an explicit corrected attempt against the latest receipt, not an unknown retry", () => {
@@ -489,9 +611,10 @@ describe("receipt Bill presentation", () => {
     const bill = receiptBillPresentation({ ...receipt, qbo_bill_status: "pushed", qbo_bill_id: "731", qbo_bill_receipt_id: "original" }, admin);
     expect(bill.action).toBeUndefined();
     expect(bill.receiptId).toBe("original");
-    const html = htmlOf(createElement(ReceiptView, { model: { ...receiptPoPartial, bill } }));
+    const view = createElement(ReceiptView, { model: { ...receiptPoPartial, bill } });
+    const html = htmlOf(view);
     expect(html).toContain("Bill posted, adjust in QuickBooks");
-    expect(html).toContain("Bill payments are managed only in QuickBooks");
+    expect(helpTexts(view)["QuickBooks Bill"]).toBe("Pay the Bill in QuickBooks. MGR does not record or sync Bill payments.");
     expect(html).not.toContain("Post Bill to QuickBooks");
     expect(html).toContain("Correct receipt");
   });
@@ -562,9 +685,8 @@ describe("Materials", () => {
     expect(html).toContain("Preview count");
     expect(html).toContain("disabled");
     expect(html).not.toContain("Record count");
-    // One unit: the field's suffix names it, so the label does not repeat it.
-    expect(html).toMatch(/<label[^>]*>Counted<\/label>/);
-    expect(html).not.toContain("Counted (kg)");
+    expect(html).toMatch(/<input[^>]*aria-label="Actual material"/);
+    expect(html).toContain("kg");
     // The material name is read-only, not a navigation link.
     expect(html).not.toMatch(/<a[^>]*>Actual material</);
     // Preview count is filled, never an outlined button.
@@ -616,13 +738,16 @@ describe("Materials", () => {
   it("MaterialView names each unit field and explains them in plain words", () => {
     const pick = vi.spyOn(E, "pick");
     const edit = vi.spyOn(E, "edit");
+    const help = vi.spyOn(E, "help");
     const html = htmlOf(createElement(MaterialView, { model: materialCitra }));
     expect(pick).toHaveBeenCalledWith("Base unit", "lb", expect.anything(), expect.anything());
     expect(pick).toHaveBeenCalledWith("Purchase unit", "each", expect.anything(), expect.anything());
     expect(edit).toHaveBeenCalledWith("Base units per purchase unit", "44", "number", undefined, expect.anything());
+    expect(help).toHaveBeenCalledWith(expect.stringContaining("For hops in 44 lb boxes: base unit lb, purchase unit each, 44 base units per purchase unit, sold by Box."), "About Base unit");
+    expect(help.mock.calls.join(" ")).not.toMatch(/schema/i);
     pick.mockRestore();
     edit.mockRestore();
-    expect(html).toContain("For hops bought in 44 lb boxes, set Base unit to lb, Purchase unit to each, Base units per purchase unit to 44, and Sold by to Box, so a recipe can read 23 boxes.");
+    help.mockRestore();
     expect(html).not.toMatch(/schema/i);
   });
 
@@ -706,7 +831,7 @@ describe("Materials", () => {
       expect(call[1]).toBe(NONE);
       expect(call[2]).toEqual([{ value: NONE, label: "None" }, ...words]);
       // One row: the pack size, then the word for it.
-      const row = html.slice(html.indexOf("Base units per purchase unit"), html.indexOf("Base unit is what recipes"));
+      const row = html.slice(html.indexOf("Base units per purchase unit"), html.indexOf("Price per purchase unit"));
       expect(row).toMatch(/<label[^>]*>Sold by<\/label>/);
       expect(html).not.toContain("can be changed but not cleared");
       expect(html).not.toContain("23 bags");
@@ -791,7 +916,7 @@ describe("Vendors", () => {
     const html = htmlOf(createElement(VendorView, { model: vendorEdit }));
     expect(html).toMatch(/>Save vendor</);
     expect(html).toMatch(/Phone/);
-    expect(html).toContain("When Planning lists a material short and it resolves to this vendor, its buy-by date is the needed-by date less this many business days (Monday to Friday). Received orders show a separate observed average, in calendar days.");
+    expect(helpTexts(createElement(VendorView, { model: vendorEdit }))["Lead time (business days)"]).toBe("Planning's buy-by date is the needed-by date less this many business days (Monday to Friday).");
   });
 
   it("the live vendor form mounts the shared controlled body", () => {
@@ -810,14 +935,19 @@ describe("Vendors", () => {
 
   // #1586: the Vendors list and the vendor page build a contract row once.
   it("contractRowView names the vendor only when given one, and only then offers Edit", () => {
-    const c = { id: "c", contract_no: "CITRA-2026", material_name: "Citra", qty_committed: 1000, qty_received: 262.5, qty_on_order: 100, qty_available: 637.5 };
+    const c = { id: "c", contract_no: "CITRA-2026", material_name: "Citra", purchase_uom: "lb", unit_cost_cents: 1450, ends_on: "2026-12-31", qty_committed: 1000, qty_received: 262.5, qty_on_order: 100, qty_available: 637.5 };
     expect(contractRowView(c, "Fictional Hop Supply")).toEqual({
-      key: "c", title: "Fictional Hop Supply · CITRA-2026", detail: "1,000 committed · 262.5 received · 100 on order · 637.5 available", verb: "Edit", warning: false,
+      key: "c", title: "Fictional Hop Supply · Citra · CITRA-2026", detail: "1,000 lb committed · 262.5 lb received · 100 lb on order · 637.5 lb available · $14.50/lb · ends Dec 31, 2026", verb: "Edit", warning: false,
     });
-    expect(contractRowView({ ...c, contract_no: null })).toEqual({
-      key: "c", title: "Citra", detail: "1,000 committed · 262.5 received · 100 on order · 637.5 available", verb: undefined, warning: false,
+    expect(contractRowView({ ...c, contract_no: null, unit_cost_cents: null, ends_on: null })).toEqual({
+      key: "c", title: "Citra", detail: "1,000 lb committed · 262.5 lb received · 100 lb on order · 637.5 lb available", verb: undefined, warning: false,
     });
     expect(contractRowView({ ...c, contract_no: null, material_name: null, qty_available: 0 }, "Fictional Hop Supply")).toMatchObject({ title: "Fictional Hop Supply · contract", warning: true });
+  });
+
+  it("names contract balances and unit price by the purchase pack word", () => {
+    const row = contractRowView({ id: "boxes", material_name: "Citra", contract_no: "HOP-10", purchase_uom: "each", pack_name: "box", unit_cost_cents: 63800, qty_committed: 10, qty_received: 2, qty_on_order: 3, qty_available: 5 });
+    expect(row.detail).toBe("10 boxes committed · 2 boxes received · 3 boxes on order · 5 boxes available · $638.00/box");
   });
 
   it("ContractsView draws no Edit for a row without a verb", () => {
@@ -825,6 +955,12 @@ describe("Vendors", () => {
     const html = htmlOf(createElement(ContractsView, { model, header: E.group("Contracts") }));
     expect(html).toContain("Citra");
     expect(html).not.toContain("<button");
+  });
+
+  it("names the selected contract material's purchase unit", () => {
+    const html = htmlOf(createElement(ContractView, { model: { ...contractEdit, purchaseUom: "lb" } }));
+    expect(html).toContain("In lb.");
+    expect(html).not.toContain("In purchase units.");
   });
 
   it("contract editing offers Save and Delete, while creation omits Delete", () => {
@@ -1058,8 +1194,8 @@ it("receipt history uses frozen units and names and exposes explicit revision li
   const model = toPostedReceiptViewProps(snapshot, "old", "/purchase-orders/po")!;
   expect(model.tape[0][0]).toBe("+15 lb Original malt · receipt");
   expect(model.tape[0][1]).toContain("MALT-A · best by Jan 1, 2027");
-  expect(model.info).toMatch(/^Received Sep 20, 2026\./);
-  expect(model.info).toContain("superseded");
+  expect(model.title).toContain("receipt Sep 20, 2026");
+  expect(model.info).toBe("A newer correction replaced this receipt.");
 });
 
 // Labels are priced per thousand, so a purchase price may carry four decimals of a cent (8.25 cents).
@@ -1143,24 +1279,15 @@ describe("a purchase price with a fraction of a cent", () => {
 describe("past PO Expected date (#1489)", () => {
   const html = (expected: string) => htmlOf(createElement(NewPoView, { controls: draftControls(), model: { ...newPoDraft, expected, today: "2026-10-23" } }));
   it("warns before the brewery's today without blocking Save draft", () => {
-    expect(html("2026-10-03")).toContain("This expected date is in the past for your brewery. You can still save the PO.");
+    expect(html("2026-10-03")).toContain("This date is in the past. You can still save the PO.");
     expect(html("2026-10-24")).not.toContain("in the past");
     expect(html("")).not.toContain("in the past");
   });
 });
 
 describe("a lot's crop year", () => {
-  it("is read off a hop lot code that carries a two-digit year after its prefix", () => {
-    expect(cropYearFromLotCode("NL26-M123-RWA")).toBe("2026");
-    expect(cropYearFromLotCode("NL25-15HK-NSN")).toBe("2025");
-    expect(cropYearFromLotCode("EH26-115T-ESXy")).toBe("2026");
-    expect(cropYearFromLotCode("MTE26-259-0520")).toBe("2026");
-  });
-  it("is left blank for a code without one, so nothing is guessed", () => {
-    expect(cropYearFromLotCode("AUGA-1402")).toBe("");
-    expect(cropYearFromLotCode("CM-26-4288")).toBe("");
-    expect(cropYearFromLotCode("L-0790")).toBe("");
-    expect(cropYearFromLotCode("")).toBe("");
+  it("is read off a hop lot code that carries a two-digit year after its prefix, and left blank for any other", () => {
+    for (const { code, year } of CROP_YEAR_CASES) expect(cropYearFromLotCode(code), code).toBe(year);
   });
   it("is named beside the lot code in the lot picker when known", () => {
     expect(lotOptionLabel({ lot_code: "AUGA-1402", crop_year: 2025, qty: 44 }, "lb")).toBe("AUGA-1402 · 2025 crop · 44 lb");
@@ -1189,7 +1316,7 @@ describe("Label prices and label lines", () => {
     expect(poLineDetail({ ...line, unit_cost_cents: null })).toBe("ordered 3264 each · received 0 each · still due 3264 each");
     const malt = { ...line, unit_cost_cents: 7.5, material: { name: "Pale malt", purchase_uom: "lb", label_for: null } };
     expect(poLineTitle(malt)).toBe("Pale malt");
-    expect(poLineDetail(malt)).toBe("ordered 3264 lb · received 0 lb · still due 3264 lb");
+    expect(poLineDetail(malt)).toBe("ordered 3264 lb · received 0 lb · still due 3264 lb · $0.0750/lb");
     expect(poLineTitle({ id: "l2", material: null })).toBe("Line l2");
   });
 

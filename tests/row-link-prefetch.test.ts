@@ -44,6 +44,11 @@ describe("rowLinkPrefetch", () => {
     expect(links.filter(line => !line.includes("prefetch={rowLinkPrefetch("))).toEqual([]);
   });
 
+  // A bare <Link> around E.nav skips the rule, so each customer row in view read its customer.
+  it.each(["components/mgr/views/keg-fleet.tsx", "app/(app)/kegs/customers/[customerId]/page.tsx"])("%s leaves its row links to E.nav", (file) => {
+    expect(readFileSync(file, "utf8")).not.toContain("<Link");
+  });
+
   it("E.link opens a page in place and leaves a jump on the same page to the browser", () => {
     expect(E.link("Batch", `/batches/${ID}`)).toMatchObject({ type: Link, props: { href: `/batches/${ID}`, prefetch: false } });
     for (const jump of [E.link("Enter a lot code", "#receipt-1-lot"), E.link("Edit pours")]) expect(jump.type).toBe("a");

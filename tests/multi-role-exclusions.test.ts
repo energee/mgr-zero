@@ -18,13 +18,25 @@ import BeerPage from "../app/(app)/beer/page";
 import LocationsPage from "../app/(app)/locations/page";
 import ChatPreferencesPage from "../app/(app)/settings/chat/preferences/page";
 import TaproomPage from "../app/(app)/taproom/page";
+import TapBoardPage from "../app/(app)/taproom/board/page";
+import ReplenishmentPage from "../app/(app)/replenishment/page";
+import TransfersPage from "../app/(app)/transfers/page";
 import InvoiceDetailPage from "../app/(app)/invoices/[id]/page";
+import { RefreshOnReturn } from "../components/mgr/refresh-on-return";
 import { SearchSheet } from "../components/mgr/search-palette";
 import type * as PageQuery from "../lib/mgr/page-query";
 
 const pageState = vi.hoisted(() => ({
   roles: ["taproom"] as StaffRole[],
   calls: [] as string[],
+  quickBooks: { connected: false, state: "disconnected", realmLabel: null as string | null },
+  unsent: 0,
+  failing: [] as string[],
+  taps: [] as { sku_id: string; sku_name: string }[],
+  skus: [] as { id: string; name: string; active: boolean; format_volume: { bbl_per_unit: number } }[],
+  stock: [] as { skuId: string; qty: number | string }[],
+  priorCount: null as { id: string; counted_on: string } | null,
+  receiptLines: null as Record<string, unknown>[] | null,
 }));
 vi.mock("@/lib/brewery", () => ({
   getActiveBrewery: async () => ({ id: "brewery", name: "Brewery", roles: pageState.roles, timeZone: "America/New_York", gravityUnit: "plato", myGravityUnit: null }),
@@ -38,38 +50,47 @@ vi.mock("@/lib/auth/request-context", () => ({
 }));
 vi.mock("@/lib/mgr/sidebar-state", () => ({ sidebarOpenFromCookie: async () => true }));
 vi.mock("@/app/(auth)/actions", () => ({ switchBrewery: async () => undefined }));
-vi.mock("@/lib/mgr/page-query", async importOriginal => ({
-  ...(await importOriginal<typeof PageQuery>()),
-  runPageQuery: async (name: string) => {
+vi.mock("@/lib/mgr/page-query", async importOriginal => {
+  const runPageQuery = async (name: string, input?: { taproomLocationId?: string }) => {
     pageState.calls.push(name);
     switch (name) {
       case "get_today": return [];
-      case "get_beer_overview": return { fgShortages: 0, taproomBelowPar: 0, openTaps: 0, openOccupancies: 0, kegsOut: 0 };
-      case "list_open_taps": return [];
+      case "get_beer_overview": return input?.taproomLocationId ? { taproomStock: pageState.stock } : { fgShortages: 0, taproomBelowPar: 0, openTaps: 0, openOccupancies: 0, kegsOut: 0 };
+      case "list_open_taps": return pageState.taps;
+      case "list_tap_history": return [];
+      case "list_skus": return pageState.skus;
+      case "list_bins": return [{ id: "dry", name: "Dry", for_taproom: false }, { id: "bin", name: "Cold", for_taproom: true }];
       case "get_taproom_variance": return { as_of: "2026-10-16T12:00:00Z", reason: null, rows: [], periods: [] };
       case "list_locations": return [{ id: "tap", name: "Taproom", uses: ["taproom"] }];
       case "get_notification_preferences": return { preferences: [], quietStart: null, quietEnd: null, timezone: "America/New_York", link: null, installationActive: false, breweryQuietHours: null };
-      case "get_taproom_count_snapshot": return { revision: "revision" };
+      case "get_taproom_count_snapshot": return { revision: "revision", counted_on: "2026-10-16", prior_count: pageState.priorCount, lines: [] };
       case "get_taproom_print_labels": return [{ bin_id: "bin", sku_id: "sku", lot_id: "lot", lot_code: "LOT-797" }];
       case "get_taproom_draft_projection": return null;
       case "list_taproom_counts": return [];
       case "get_taproom_count": return {
         id: "count", root_id: "count", location_id: "tap", counted_on: "2026-10-16", counted_by: "actor", created_at: "2026-10-16T12:00:00Z", correction_eligible: false,
-        lines: [{ id: "line", bin_id: "bin", sku_id: "sku", lot_id: "lot", lot_code: "LOT-797", qty_before: 3, qty_counted: 3, movement_id: null, bbl: null }],
+        lines: pageState.receiptLines ?? [{ id: "line", bin_id: "bin", sku_id: "sku", lot_id: "lot", lot_code: "LOT-797", qty_before: 3, qty_counted: 3, movement_id: null, bbl: null }],
       };
       case "get_invoice": return {
-        invoice: { id: "invoice", kind: "invoice", invoice_no: 797, issued_on: "2026-10-16", due_on: null, paid_at: null, qbo_sync_status: "pending", qbo_remote_state: "live", customers: null },
+        invoice: { id: "invoice", kind: "invoice", invoice_no: 797, issued_on: "2026-10-16", due_on: null, paid_at: null, qbo_sync_status: "pending", qbo_remote_state: "live", breweries: { name: "Demo", invoice_address: null }, customers: null },
         lines: [], payments: [], hasPendingPush: false, wasPushedToQbo: false, localPaidCents: 0, localCreditCents: 0, quickbooksLink: null,
       };
       case "list_invoice_questions": return [];
       case "list_agent_proposals": return [];
-      case "get_qbo_connection": return { connected: false, state: "disconnected", realmLabel: null };
+      case "get_qbo_connection": return pageState.quickBooks;
+      case "list_invoices": return { rows: [], nextCursor: null, total: pageState.unsent };
+      case "get_first_run_state": return { hasLocation: true, hasBrand: true };
       default: throw new Error(`Unexpected page query: ${name}`);
     }
-  },
-}));
+  };
+  return {
+    ...(await importOriginal<typeof PageQuery>()),
+    runPageQuery,
+    optionalPageQuery: async (name: string) => pageState.failing.includes(name) ? undefined : runPageQuery(name),
+  };
+});
 
-beforeEach(() => { pageState.roles = ["taproom"]; pageState.calls = []; });
+beforeEach(() => { Object.assign(pageState, { roles: ["taproom"], calls: [], taps: [], skus: [], stock: [], priorCount: null, receiptLines: null, failing: [], unsent: 0, quickBooks: { connected: false, state: "disconnected", realmLabel: null } }); });
 
 function includesElement(value: unknown, type: unknown): boolean {
   if (Array.isArray(value)) return value.some(child => includesElement(child, type));
@@ -79,10 +100,37 @@ function includesElement(value: unknown, type: unknown): boolean {
 }
 
 describe("live page exclusion decisions", () => {
+  it("orders saved count packages like the worksheet while retaining printed lot row numbers and effective quantities", async () => {
+    const line = (id: string, name: string, brandId: string, brandName: string, counted: number, movementType = "depletion") => ({
+      id, sku_id: id, sku_name: name, brand_id: brandId, brand_name: brandName,
+      bin_id: "bin", bin_name: "Cold", lot_id: "lot", lot_code: "PRIVATE-LOT",
+      qty_before: 12, qty_counted: counted, excess_counted: null, movement_id: `movement-${id}`,
+      movement_type: movementType, bbl: -.38709676,
+    });
+    // Renaming a beer does not rename its old SKU, while a new package may use the new name.
+    pageState.receiptLines = [
+      line("lion-keg", "Lion · Keg", "lion", "Lion", 8),
+      line("masai-keg", "Masai Giraffe · Sixtel", "masai", "Masai Giraffe", 10, "destruction"),
+      line("masai-case", "Animal #31 · Case", "masai", "Masai Giraffe", 8),
+    ];
+    const params = { searchParams: Promise.resolve({ location: "tap", count: "count" }) };
+    const receipt = (await TaproomPage(params)).props.model.receipt;
+    expect(receipt.lines.map((row: { key: string }) => row.key)).toEqual(["lion-keg", "masai-case", "masai-keg"]);
+    expect(receipt.lines[1]).toMatchObject({ detail: "Worksheet row 3", recorded: 12, counted: 8, result: "4 sold · 0.39 bbl" });
+    expect(receipt.lines[2]).toMatchObject({ detail: "Worksheet row 2", result: "2 destroyed · 0.39 bbl" });
+    pageState.receiptLines[2] = { ...pageState.receiptLines[2], qty_counted: 11, bbl: -.09677419 };
+    expect((await TaproomPage(params)).props.model.receipt.lines[1]).toMatchObject({ counted: 11, result: "1 sold · 0.10 bbl" });
+  });
+
   it("mounts Search only when another held role permits it", async () => {
     expect(includesElement(await AppLayout({ children: null }), SearchSheet)).toBe(false);
     pageState.roles = ["taproom", "brewer"];
     expect(includesElement(await AppLayout({ children: null }), SearchSheet)).toBe(true);
+  });
+
+  it("refuses Taproom on Replenishment and Transfers by their menu names (#2525)", async () => {
+    await expect(ReplenishmentPage({ searchParams: Promise.resolve({}) })).rejects.toMatchObject({ digest: expect.stringContaining("/denied?for=Replenishment&") });
+    await expect(TransfersPage({ searchParams: Promise.resolve({}) })).rejects.toMatchObject({ digest: expect.stringContaining("/denied?for=Transfers&") });
   });
 
   it("chooses taproom Today only for taproom-only staff", async () => {
@@ -92,6 +140,43 @@ describe("live page exclusion decisions", () => {
     pageState.roles = ["taproom", "brewer"]; pageState.calls = [];
     await TodayPage({ searchParams: Promise.resolve({}) });
     expect(pageState.calls).toEqual(["get_today", "list_agent_proposals"]);
+  });
+
+  const todayHtml = async (roles: StaffRole[]) => {
+    pageState.roles = roles;
+    return renderToStaticMarkup((await TodayPage({ searchParams: Promise.resolve({}) })).props.children[0]);
+  };
+
+  it("counts the invoices waiting for QuickBooks on Today for Sales, and only while there are some", async () => {
+    pageState.quickBooks = { connected: true, state: "connected", realmLabel: "Books" };
+    expect(await todayHtml(["sales"])).not.toContain("not sent to QuickBooks");
+    pageState.unsent = 3;
+    const html = await todayHtml(["sales"]);
+    expect(html).toContain("3 invoices not sent to QuickBooks");
+    expect(html).toContain('href="/invoices?status=unsent"');
+    expect(html).toContain("No tasks due in your queue");
+    pageState.quickBooks = { connected: false, state: "disconnected", realmLabel: null };
+    expect(await todayHtml(["sales"])).not.toContain("not sent to QuickBooks");
+  });
+
+  it.each(["get_qbo_connection", "list_invoices"])("still shows Today when %s fails", async name => {
+    Object.assign(pageState, { failing: [name], unsent: 3, quickBooks: { connected: true, state: "connected", realmLabel: "Books" } });
+    const html = await todayHtml(["sales"]);
+    expect(html).toContain("No tasks due in your queue");
+    expect(html).not.toContain("not sent to QuickBooks");
+  });
+
+  it("says on Today that QuickBooks needs reconnecting, and links only an Admin to it", async () => {
+    pageState.quickBooks = { connected: false, state: "recovery_required", realmLabel: "Books" };
+    pageState.unsent = 3;
+    const sales = await todayHtml(["sales"]);
+    expect(sales).toContain("QuickBooks needs reconnecting");
+    expect(sales).not.toContain('href="/settings/accounting"');
+    expect(sales).not.toContain("not sent to QuickBooks");
+    const admin = await todayHtml(["admin"]);
+    expect(admin).toContain("Reconnect QuickBooks");
+    expect(admin).toContain('href="/settings/accounting"');
+    expect(await todayHtml(["warehouse", "brewer"])).not.toContain("QuickBooks");
   });
 
   it("passes quiet-hours permission through the live preferences adapter", async () => {
@@ -136,8 +221,45 @@ describe("live page exclusion decisions", () => {
     expect(pageState.calls).toContain("get_taproom_count");
     for (const draftRead of ["get_taproom_count_snapshot", "get_taproom_print_labels", "get_taproom_draft_projection"]) expect(pageState.calls).not.toContain(draftRead);
     pageState.calls = [];
-    await TaproomPage({ searchParams: Promise.resolve({ location: "tap" }) });
+    const worksheet = await TaproomPage({ searchParams: Promise.resolve({ location: "tap" }) });
     expect(pageState.calls).toContain("get_taproom_count_snapshot");
+    // Someone back from asking Warehouse about an over-count sees the corrected stock.
+    expect(includesElement(worksheet.props.draft, RefreshOnReturn)).toBe(true);
+  });
+
+  it("names our kegs on tap above today's worksheet, and not once today is counted", async () => {
+    const params = { searchParams: Promise.resolve({ location: "tap" }) };
+    pageState.taps = [{ sku_id: "sku", sku_name: "Porter" }];
+    expect((await TaproomPage(params)).props.model.onTap).toEqual(["1 Porter"]);
+    pageState.priorCount = { id: "count", counted_on: "2026-10-16" };
+    expect((await TaproomPage(params)).props.model.onTap).toBeUndefined();
+  });
+
+  it("offers Move stock on both taproom pages only to a role that may move it", async () => {
+    const params = { searchParams: Promise.resolve({ location: "tap" }) };
+    for (const [role, href] of [["taproom", undefined], ["warehouse", "/locations/tap?moveStock=1"]] as const) {
+      pageState.roles = [role];
+      expect((await TaproomPage(params)).props.model.moveStockHref, role).toBe(href);
+      expect((await TapBoardPage(params)).props.navigation.moveStockHref, role).toBe(href);
+    }
+  });
+
+  it("tells the tap board the name of the location's taproom bin", async () => {
+    const page = await TapBoardPage({ searchParams: Promise.resolve({ location: "tap" }) });
+    expect(page.props.navigation.taproomBin).toBe("Cold");
+  });
+
+  it("uses whole-location stock and retains zero-stock and inactive swap choices", async () => {
+    pageState.skus = [
+      { id: "porter", name: "Porter", active: true, format_volume: { bbl_per_unit: .5 } },
+      { id: "stout", name: "Stout", active: false, format_volume: { bbl_per_unit: .25 } },
+    ];
+    pageState.stock = [{ skuId: "porter", qty: "5" }];
+    const page = await TapBoardPage({ searchParams: Promise.resolve({ location: "tap" }) });
+    expect(page.props.skus).toEqual([
+      { id: "porter", name: "Porter", nominalBbl: .5, active: true, here: 5 },
+      { id: "stout", name: "Stout", nominalBbl: .25, active: false, here: 0 },
+    ]);
   });
 
   it("reads invoice questions with the actual registry's union permission", async () => {

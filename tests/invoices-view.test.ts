@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
+import { helpTexts } from "./help-texts";
 import { InvoicesView } from "../components/mgr/views/invoices";
 import { QboStaffInvoiceLinkView } from "../components/mgr/views/accounting";
 import { invoiceStatusOptions, toInvoiceListRow, type InvoiceListRecord } from "../lib/mgr/invoices-view";
@@ -84,6 +85,10 @@ it("preserves unknown push outcomes and exact-request recovery while disconnecte
   expect(disconnected.balance.cents).toBeNull();
   expect(disconnected.payment).not.toBe("Paid");
   expect(toInvoiceListRow(pending, ["warehouse"], false, "UTC").accounting).not.toMatch(/retry|request/i);
+  // A push that sent nothing says so to every role.
+  for (const role of ["warehouse", "sales", "admin"] as const) {
+    expect(toInvoiceListRow({ ...pending, qbo_push_never_sent: true }, [role], role !== "warehouse", "UTC").accounting).toMatch(/^nothing was sent to QuickBooks · /);
+  }
 });
 
 it("offers an existing verified QuickBooks link to the union of Admin and Sales roles", () => {
@@ -251,7 +256,7 @@ it("#1135 shows the sync only while QuickBooks is connected, and writes the emai
     sync: createElement("span", null, "live sync"),
   }));
   expect(draw(true)).toContain("live sync");
-  expect(draw(true)).not.toContain("Payment status may be stale until QuickBooks is reconnected");
+  expect(draw(true)).not.toContain("Payment status may be stale");
   const admin = draw(false);
   expect(admin).not.toContain("live sync");
   expect(admin).toContain('href="/settings/accounting"');
@@ -300,14 +305,23 @@ describe("#1516 the register leads with its invoices", () => {
     expect(off.indexOf('href="/settings/accounting"')).toBeGreaterThan(off.indexOf("INV-1042"));
   });
 
-  it("offers All invoices, Unpaid and Not sent to QuickBooks, linked live and inert in the inventory", () => {
+  it("offers the register filters, linked live and inert in the inventory", () => {
     expect(invoiceStatusOptions(true)).toEqual([
       { value: "all", label: "All invoices", href: "/invoices" },
       { value: "unpaid", label: "Unpaid", href: "/invoices?status=unpaid" },
+      { value: "overdue", label: "Overdue", href: "/invoices?status=overdue" },
       { value: "unsent", label: "Not sent to QuickBooks", href: "/invoices?status=unsent" },
     ]);
     expect(invoiceStatusOptions(false).every(option => option.href === undefined)).toBe(true);
     expect(draw()).toContain("All invoices");
+  });
+
+  it("reports the whole filter total, or explicitly says it is unknown", () => {
+    expect(draw({ status: "overdue", owed: { cents: 284900, invoices: 9 } })).toContain("$2,849.00 owed · 9 invoices");
+    const unknown = draw({ status: "unpaid", owed: { cents: null, invoices: 2 } });
+    expect(unknown).toContain("Total owed unknown · 2 invoices");
+    expect(unknown).not.toContain("$0.00 owed");
+    expect(draw({ status: "overdue", rows: [], customer: { name: "Ridgeline" } })).toContain("No overdue invoices for Ridgeline");
   });
 
   it("says no unpaid invoices when the filter leaves none", () => {
@@ -346,20 +360,27 @@ describe("Record payment from the register (#1506)", () => {
   it("keeps manual collection beside the balance without calling disconnected sync a payment requirement", () => {
     const row = toInvoiceListRow({ ...ledger, local_paid_cents: 0 }, ["sales"], false, "UTC");
     expect(row.payment).toBe("Unpaid");
-    expect(row.accounting).toBe("Not synced to QuickBooks");
-    const html = renderToStaticMarkup(createElement(InvoicesView, {
+    expect(row.accounting).toBeNull();
+    const view = createElement(InvoicesView, {
       rows: [row], connection: { connected: false, configured: false, detail: "Not connected", canConnect: true },
-    }));
-    expect(html).toContain("Manual payments available in MGR");
+    });
+    const html = renderToStaticMarkup(view);
+    expect(helpTexts(view)["this page"]).toBe("A payment you record here stays in MGR. It is not sent to QuickBooks.");
     expect(html).not.toMatch(/>Connect</);
     expect(html).not.toContain("QuickBooks connection required");
-    expect(html).toMatch(/<td[^>]*>(?:(?!<\/td>)[\s\S])*\$1,040\.00(?:(?!<\/td>)[\s\S])*Record payment(?:(?!<\/td>)[\s\S])*Manual payment in MGR(?:(?!<\/td>)[\s\S])*<\/td>/);
+    expect(html).toMatch(/<td[^>]*>(?:(?!<\/td>)[\s\S])*\$1,040\.00(?:(?!<\/td>)[\s\S])*Record payment(?:(?!<\/td>)[\s\S])*<\/td>/);
   });
 
   it("the live register mounts the invoice page's form for a viewer who may record payments", () => {
     const page = readFileSync("app/(app)/invoices/page.tsx", "utf8");
     expect(page).toMatch(/recordPayment=\{canRun\(ctx, "record_invoice_payment"\)/);
     expect(page).toMatch(/<RecordPaymentForm invoiceId=\{row\.id\} balanceCents=\{row\.paymentBalanceCents!\}/);
+  });
+
+  it("the form's title names the invoice, and its customer when it opens from the register (#2725)", () => {
+    expect(readFileSync("app/(app)/invoices/[id]/payment-form.tsx", "utf8")).toContain("title={`Record payment · ${invoiceLabel}`}");
+    expect(readFileSync("app/(app)/invoices/page.tsx", "utf8")).toContain("invoiceLabel={`${row.document.number} · ${row.customer}`}");
+    expect(readFileSync("app/(app)/invoices/[id]/page.tsx", "utf8")).toMatch(/<RecordPaymentForm [^>]*invoiceLabel=\{model\.title\}/);
   });
 
   it("Record payment starts with the balance due (#1506)", () => {

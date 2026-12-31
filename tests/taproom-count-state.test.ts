@@ -15,7 +15,10 @@ import {
   projectionMatchesCountDraft,
   projectionExpectedText,
   replaceCountProjection,
+  readKeptCount,
   replaceCountSnapshot,
+  restoreCount,
+  saveKeptCount,
   updateCorrectionQuantity,
   updateCorrectionReason,
   updateCountQuantity,
@@ -250,7 +253,7 @@ describe("taproom count controlled state", () => {
     expect(updateCountQuantity(state, state.draft.lines[0].key, "0")).toBe(state);
   });
 
-  it("makes stale state explicit and starts a blank recount from a fresh revision", () => {
+  it("makes stale state explicit and blanks a recount whose recorded stock all changed", () => {
     let state = countDraftFromSnapshot(snapshot, null);
     for (const line of state.draft.lines) state = updateCountQuantity(state, line.key, "0");
     state = beginCountAttempt(state, "00000000-0000-4000-8000-000000000006");
@@ -265,9 +268,81 @@ describe("taproom count controlled state", () => {
 
     const fresh = { ...snapshot, revision: "revision-two", lines: snapshot.lines.map((line) => ({ ...line, qty_before: 3 })) };
     state = replaceCountSnapshot(state, fresh);
-    expect(state.attempt).toEqual({ kind: "idle" });
+    expect(state).toMatchObject({ attempt: { kind: "idle" }, cleared: true });
     expect(state.draft.revision).toBe("revision-two");
     expect(state.draft.lines.map((line) => line.quantity)).toEqual(["", ""]);
+  });
+
+  it("says counts were cleared when a corrected last count clears them by way of the stale state", () => {
+    const corrected = { ...snapshot, prior_count: { ...snapshot.prior_count, id: "corrected" } };
+    const blank = countDraftFromSnapshot(snapshot, { prior_count: snapshot.prior_count });
+    const typed = updateCountQuantity(blank, blank.draft.lines[0].key, "3");
+    const stale = replaceCountSnapshot(typed, corrected);
+    expect(stale.attempt.kind).toBe("stale");
+    const refreshed = replaceCountSnapshot(stale, corrected, { prior_count: corrected.prior_count });
+    expect(refreshed).toMatchObject({ attempt: { kind: "idle" }, cleared: true });
+    expect(updateCountQuantity(refreshed, refreshed.draft.lines[0].key, "3").cleared).toBe(false);
+  });
+
+  it("stops saying counts were cleared once the blanked bucket leaves the worksheet", () => {
+    let state = countDraftFromSnapshot(snapshot, { prior_count: snapshot.prior_count });
+    for (const { key } of state.draft.lines) state = updateCountQuantity(state, key, "1");
+    const [changed, ...others] = snapshot.lines;
+    state = replaceCountSnapshot(state, { ...snapshot, revision: "two", lines: [{ ...changed, qty_before: changed.qty_before - 1 }, ...others] });
+    expect(state.cleared).toBe(true);
+    state = replaceCountSnapshot(state, { ...snapshot, revision: "three", lines: others });
+    expect(state.draft.lines.map(line => line.quantity)).toEqual(others.map(() => "1"));
+    expect(state.cleared).toBe(false);
+  });
+
+  it("says nothing when the only counted bucket lost has left the worksheet", () => {
+    const blank = countDraftFromSnapshot(snapshot, { prior_count: snapshot.prior_count });
+    const typed = updateCountQuantity(blank, blank.draft.lines[0].key, "3");
+    expect(replaceCountSnapshot(typed, { ...snapshot, revision: "two", lines: snapshot.lines.slice(1) }).cleared).toBe(false);
+  });
+
+  it("keeps every entry whose bucket and recorded stock are unchanged when stock changes, and blanks the others", () => {
+    let state = countDraftFromSnapshot(snapshot, null);
+    const [tracked, untracked] = state.draft.lines.map(line => line.key);
+    state = updateCountDisposition(updateCountQuantity(state, tracked, "3"), tracked, "destroyed");
+    state = updateCountQuantity(state, untracked, "2");
+    const moved = { ...snapshot, revision: "revision-two", lines: [
+      { ...snapshot.lines[0], bin_id: "new-bin", qty_before: 1 }, snapshot.lines[0], { ...snapshot.lines[1], qty_before: 3 },
+    ] };
+    state = replaceCountSnapshot(failCountAttempt(state, "stale", "Stock changed"), moved);
+    expect(state).toMatchObject({ attempt: { kind: "idle" }, cleared: true });
+    expect(state.draft.revision).toBe("revision-two");
+    expect(state.draft.lines.map(({ quantity, disposition }) => [quantity, disposition])).toEqual([["", "sold"], ["3", "destroyed"], ["", "sold"]]);
+    expect(countSubmitReason(state)).toBe("Still needed: a count for 2 of 3 buckets.");
+  });
+
+  it.each([
+    ["a newer saved count", { prior_count: { id: "newer", counted_on: "2026-09-07" } }],
+    ["a new brewery day", { counted_on: "2026-09-09" }],
+  ])("keeps no entry across %s, because the count starts from something else", (_name, change) => {
+    const state = updateCountQuantity(countDraftFromSnapshot(snapshot, null), countDraftFromSnapshot(snapshot, null).draft.lines[0].key, "3");
+    expect(replaceCountSnapshot(state, { ...snapshot, ...change }).draft.lines.map(line => line.quantity)).toEqual(["", ""]);
+  });
+
+  it("gives back a count kept in the tab, under the same rule", () => {
+    const tab = new Map<string, string>();
+    const storage = { getItem: (key: string) => tab.get(key) ?? null, setItem: (key: string, value: string) => { tab.set(key, value); } };
+    const blank = countDraftFromSnapshot(snapshot, null);
+    expect(readKeptCount(storage, "count")).toBeNull();
+    saveKeptCount(storage, "count", updateCountQuantity(blank, blank.draft.lines[0].key, "3").draft);
+    const kept = readKeptCount(storage, "count")!;
+    expect(restoreCount(blank, kept).draft.lines.map(line => line.quantity)).toEqual(["3", ""]);
+    const drained = countDraftFromSnapshot({ ...snapshot, lines: [{ ...snapshot.lines[0], qty_before: 3 }] }, null);
+    expect(restoreCount(drained, kept).draft.lines.map(line => line.quantity)).toEqual([""]);
+  });
+
+  it("submits the physical excess without offsetting another bucket's sales", () => {
+    let state = countDraftFromSnapshot(snapshot, null);
+    state = updateCountQuantity(state, state.draft.lines[0].key, "6");
+    state = updateCountQuantity(state, state.draft.lines[1].key, "1");
+    expect(countSubmitReason(state)).toBeNull();
+    expect(countBrandComparison(state)).toMatchObject([{ complete: true, actualBbl: .5 }]);
+    expect(beginCountAttempt(state, "request").attempt).toMatchObject({ payload: { lines: [{ qtyCounted: 6 }, { qtyCounted: 1 }] } });
   });
 
   it("preserves the captured prior count through aligned projection refresh and rejects a newer baseline", () => {
@@ -287,7 +362,7 @@ describe("taproom count controlled state", () => {
     expect(state.draft.lines[0].quantity).toBe("3");
   });
 
-  it.each(["", "-1", "1.5", "1e1", "5", "9007199254740992"])("#1117 projects the existing payload boundary for %j into field and submit errors", (quantity) => {
+  it.each(["", "-1", "1.5", "1e1", "9007199254740992"])("#1117 projects the existing payload boundary for %j into field and submit errors", (quantity) => {
     let state = countDraftFromSnapshot(snapshot, null);
     for (const line of state.draft.lines) state = updateCountQuantity(state, line.key, String(line.qtyBefore));
     state = updateCountQuantity(state, state.draft.lines[0].key, quantity);
@@ -301,7 +376,7 @@ describe("taproom count controlled state", () => {
     let state = countDraftFromSnapshot(snapshot, null);
     state = updateCountQuantity(state, state.draft.lines[0].key, "0");
     state = updateCountQuantity(state, state.draft.lines[1].key, "2");
-    expect(state.draft.lines.map(countQuantityError)).toEqual([undefined, undefined]);
+    expect(state.draft.lines.map(line => countQuantityError(line))).toEqual([undefined, undefined]);
     expect(countSubmitReason(state)).toBeNull();
     expect(beginCountAttempt(state, "request").attempt).toMatchObject({ kind: "submitting", payload: { lines: [{ qtyCounted: 0 }, { qtyCounted: 2 }] } });
     const empty = countDraftFromSnapshot({ ...snapshot, lines: [] }, null);
@@ -324,14 +399,12 @@ describe("taproom count controlled state", () => {
     expect(beginCountAttempt(mutated, "replacement").attempt).toEqual(submitting.attempt);
   });
 
-  it("requires every bucket explicitly and refuses fractions and overcounts before a request exists", () => {
+  it("requires every bucket explicitly and refuses fractions before a request exists", () => {
     let state = countDraftFromSnapshot(snapshot, null);
     state = updateCountQuantity(state, state.draft.lines[0].key, "4");
     expect(() => beginCountAttempt(state, crypto.randomUUID())).toThrow(/every displayed bucket/);
     state = updateCountQuantity(state, state.draft.lines[1].key, "1.5");
     expect(() => beginCountAttempt(state, crypto.randomUUID())).toThrow(/whole packaged units/);
-    state = updateCountQuantity(state, state.draft.lines[1].key, "3");
-    expect(() => beginCountAttempt(state, crypto.randomUUID())).toThrow(/exceeds recorded stock/);
   });
 
   it("keeps unavailable expected consumption blank while preserving a proven zero", () => {
@@ -390,6 +463,7 @@ it("names a bucket by its package under a brand heading, and in full when the SK
 
 it("says what a saved count found in plain words", () => {
   expect(countOutcome({ observations: 12, depleted_units: 0, destroyed_units: 0 })).toBe("12 counted · all matched");
+  expect(countOutcome({ observations: 1, depleted_units: 0, destroyed_units: 0, excess_units: 2 })).toBe("1 counted · 2 more than recorded");
   expect(countOutcome({ observations: 12, depleted_units: 3, destroyed_units: 1 })).toBe("12 counted · 3 sold · 1 destroyed");
   expect(countOutcome({ observations: 0, depleted_units: 0, destroyed_units: 0 })).toBe("0 counted");
 });
@@ -407,7 +481,7 @@ it("the submit reason counts the buckets still to enter, and clears when all are
   expect(countSubmitReason(state)).toBe("Still needed: a count for 3 of 3 buckets.");
   state = updateCountQuantity(state, state.draft.lines[0].key, "3");
   state = updateCountQuantity(state, state.draft.lines[1].key, "9");
-  expect(countSubmitReason(state)).toBe("Still needed: a count for 2 of 3 buckets.");
-  state = updateCountQuantity(updateCountQuantity(state, state.draft.lines[1].key, "0"), state.draft.lines[2].key, "1");
+  expect(countSubmitReason(state)).toBe("Still needed: a count for 1 of 3 buckets.");
+  state = updateCountQuantity(state, state.draft.lines[2].key, "1");
   expect(countSubmitReason(state)).toBeNull();
 });

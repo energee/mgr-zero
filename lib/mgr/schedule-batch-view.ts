@@ -42,7 +42,7 @@ export function scheduleBatchReason({ date, plannedBbl }: { date: string; planne
 /** Planning in the past is legal; distinguish intent from a recorded brew day. */
 export function pastPlanWarning(date: string, today?: string): string | undefined {
   if (!isPastDay(date, today)) return undefined;
-  return "This planned date is in the past for your brewery. You can save this plan; it does not record a brew day or change Brewed on.";
+  return "This date is in the past. Saving a plan does not record a brew day.";
 }
 
 /** The brand New batch holds after a recipe pick: the one already chosen, else the recipe's own (#1508). */

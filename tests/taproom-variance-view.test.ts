@@ -62,11 +62,11 @@ it("#1118 a window holding only a first count lists it under Count periods, not 
   expect(html).toContain("First count, so there is nothing to compare against · coverage");
 });
 
-it("#1118 omits unsupported trend advice and presents reading help as neutral info", () => {
+it("#1118 omits unsupported trend advice and keeps reading help behind the title's ⓘ", () => {
   const html = renderToStaticMarkup(createElement(TaproomVarianceView, { model: taproomVariance }));
   expect(html).not.toContain("Not available yet.");
   expect(html).not.toContain("A brand short every week");
-  expect(html).toContain("A dash means a value is unavailable");
+  expect(html).toMatch(/<\/h1><button[^>]*aria-label="About this page"/);
   expect(html).not.toContain("bg-warning");
 });
 

@@ -5,7 +5,8 @@
 import type { ScopeOption } from "@/components/mgr/scope-pick";
 import { formatDate } from "@/lib/date-format";
 import type { EmptyState } from "./empty-state";
-import { docNo } from "./doc-no";
+import { docNo, orderParty } from "./doc-no";
+import { lineLabel, type BrandedSku } from "./brand-lines";
 import { sentenceCase } from "./labels";
 import { nextAction, ORDER_FILTERS, shownState, type ActionTone, type DeliveryOutcome, type OrderFilter, type OrderStatus } from "./order-status";
 
@@ -13,8 +14,10 @@ export type OrdersListRowView = {
   key: string;
   /** docNo: "ORD-0231", or "Order" before a number exists. */
   orderNo: string;
-  /** null when the order has no customer join (a transfer). */
-  customer: string | null;
+  /** The customer, or the taproom a transfer goes to (orderParty). */
+  customer: string;
+  /** Largest beer line and the number of others, only in the customer register. */
+  beer?: string;
   /** The requested calendar day, formatted; null when none was requested. */
   shipDate: string | null;
   status: OrderStatus;
@@ -57,8 +60,10 @@ export type OrdersListSnapshot = {
     kind?: string;
     pickup?: boolean;
     customers: { name: string } | null;
+    to_location?: { name: string } | null;
     /** One shipment per order and one stop per shipment, but the composite keys make PostgREST return arrays. */
     shipments?: { deliveries: { outcome: DeliveryOutcome | null }[] }[];
+    order_lines?: { qty_ordered: number; skus: BrandedSku }[];
   }[];
 };
 
@@ -84,10 +89,22 @@ export function toOrdersListViewProps({ roles, status, customer, customerId, lin
     customer: customer ? { name: customer, clearHref: link(ordersHref(undefined, status)) } : undefined,
     rows: orders.map((o) => {
       const { verb, tone, href } = nextAction(o.status, o.needs_restock, o.id, roles, o.kind === "taproom_transfer");
+      let beer: string | undefined;
+      if (customer) {
+        const lines = o.order_lines ?? [];
+        const largest = lines.reduce<(typeof lines)[number] | undefined>((best, line) => {
+          if (!best || line.qty_ordered > best.qty_ordered) return line;
+          if (line.qty_ordered === best.qty_ordered && lineLabel(line.skus).name.localeCompare(lineLabel(best.skus).name) < 0) return line;
+          return best;
+        }, undefined);
+        beer = largest ? `${largest.qty_ordered} × ${lineLabel(largest.skus).name}` : "No beer lines";
+        if (lines.length > 1) beer += `, +${lines.length - 1} more`;
+      }
       return {
         key: o.id,
         orderNo: docNo("ORD", o.order_no, "Order"),
-        customer: o.customers?.name ?? null,
+        customer: orderParty(o),
+        beer,
         shipDate: o.requested_ship_date ? formatDate(o.requested_ship_date) : null,
         status: o.status,
         statusLabel: shownState(o.status, o.needs_restock, o.shipments?.[0]?.deliveries[0]?.outcome ?? null, Boolean(o.pickup), o.kind).label,

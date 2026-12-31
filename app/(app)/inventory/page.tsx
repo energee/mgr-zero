@@ -35,7 +35,7 @@ type Location = { id: string; name: string; uses: string[] };
 type Bin = { id: string; location_id: string; name: string };
 type SaleChannel = { id: string; name: string; tax_treatment: string; system_code: string | null };
 type BinOnHandRow = { sku_id: string; location_id: string; bin_id: string; qty: string };
-type AtpRow = { sku_id: string; qty: string };
+type AtpRow = { sku_id: string; qty: string; on_tap: string };
 type Movement = { compensates_id: string | null; bin_id: string; bbl: string; dest_state: string | null; sale_channel_id: string | null; ref: string | null; ref_kind: string | null; ref_label: string | null; lots: { code: string } | null; id: string; created_at: string; occurred_on: string; type: string; qty: string; sku_id: string; location_id: string; note: string | null };
 
 type InventorySearch = { page?: string | string[]; limit?: string | string[]; movementType?: string; recordMovement?: string; movementHandoff?: string; skuId?: string; locationId?: string; binId?: string; lotId?: string; qty?: string; type?: string; saleChannelId?: string; destState?: string; note?: string };
@@ -87,6 +87,7 @@ export default async function InventoryPage({ searchParams }: { searchParams: Pr
       movements={{
         rows: movements.map(m => ({
           key: m.id,
+          href: `/inventory/${m.sku_id}?movement=${m.id}`,
           title: `${Number(m.qty) > 0 ? "+" : ""}${m.qty} ${skuLabel(skuById.get(m.sku_id) ?? { name: "—" })}`,
           detail: `${movementTypeLabel(m)} · ${locationName(m.location_id)} · ${bins.find(b => b.id === m.bin_id)?.name ?? "—"}${m.lots?.code ? ` · ${m.lots.code}` : ""} · ${movementBbl(m.bbl)}${m.dest_state ? ` · ${m.dest_state}` : ""}${m.sale_channel_id ? ` · ${channels.find(c => c.id === m.sale_channel_id)?.name ?? "—"}` : ""}${countsOn(m, brewery.timeZone)}${m.note ? ` · ${m.note}` : ""}`,
           day: formatDayHeader(m.created_at, brewery.timeZone),

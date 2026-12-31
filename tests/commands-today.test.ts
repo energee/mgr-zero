@@ -274,7 +274,7 @@ it("shows pending packaging and ingredient turns only to production roles, not t
   expect(scanned.rows).toEqual([]);
 });
 
-it("lists a packaging run once its planned day has passed, for production roles, until it closes", async () => {
+it("lists planned brews and open runs from the start of their brewery day for production roles only", async () => {
   const tenant = await makeBrewery();
   const [owner, production, salesOnly, warehouseOnly, otherTenant] = await Promise.all([
     makeStaffCtx(tenant.id, "admin"), makeStaffCtx(tenant.id, "brewer"),
@@ -283,7 +283,10 @@ it("lists a packaging run once its planned day has passed, for production roles,
   ]);
   const { brandId } = await seedCatalog(tenant.id);
   const vessel = await ins("vessels", { brewery_id: tenant.id, name: "FV1", kind: "fermenter", capacity_bbl: 15 });
-  const batch = await ins("batches", { brewery_id: tenant.id, intended_brand_id: brandId, planned_on: "2026-09-01", planned_bbl: 10, created_by: owner.userId });
+  const brew = (row = {}) => ins("batches", { brewery_id: tenant.id, planned_on: "2026-09-05", planned_bbl: 10, created_by: owner.userId, ...row });
+  const planned = await brew();
+  await brew({ cancelled_at: "2026-09-03T14:00:00Z" });
+  const batch = await brew({ intended_brand_id: brandId, planned_on: "2026-09-01", brewed_on: "2026-09-01" });
   const occupancy = await ins("vessel_occupancies", { brewery_id: tenant.id, vessel_id: vessel.id, batch_id: batch.id, started_at: "2026-09-04T00:00:00Z" });
   const plan = (row = {}) => ins("packaging_runs", { brewery_id: tenant.id, brand_id: brandId, planned_on: "2026-09-05", created_by: owner.userId, ...row });
   const waiting = await plan();
@@ -292,12 +295,20 @@ it("lists a packaging run once its planned day has passed, for production roles,
   await plan({ cancelled_at: "2026-09-05T14:00:00Z" });
   const runs = async (ctx: CommandCtx, now: string) => (await today(ctx, now)).filter((i) => i.reason === "packaging_overdue");
 
-  // New York: Sep 5 ends at 04:00Z on Sep 6. A run is not late on its own planned day.
-  expect(await runs(production, "2026-09-06T03:59:00Z")).toEqual([]);
+  const brews = async (ctx: CommandCtx, now: string) => (await today(ctx, now)).filter((i) => i.reason === "brew_due");
+  const before = "2026-09-05T03:59:59Z";
+  expect(await runs(production, before)).toEqual([]);
+  expect(await brews(production, before)).toEqual([]);
   const late = "2026-09-06T04:00:00Z";
   for (const actor of [owner, production]) {
+    for (const now of ["2026-09-05T04:00:00Z", late]) {
+      expect(await brews(actor, now)).toMatchObject([{
+        subjectType: "batch", subjectId: planned.id, href: `/batches/${planned.id}`,
+        safeLabel: expect.stringMatching(/^B-\d+ · No brand yet$/), dueAt: "2026-09-05T04:00:00+00:00",
+      }]);
+      expect((await runs(actor, now)).map((i) => i.subjectId).sort()).toEqual([waiting.id, started.id].sort());
+    }
     const rows = await runs(actor, late);
-    expect(rows.map((i) => i.subjectId).sort()).toEqual([waiting.id, started.id].sort());
     expect(rows.find((i) => i.subjectId === waiting.id)).toMatchObject({
       subjectType: "packaging_run", href: `/packaging/${waiting.id}`, detail: "planned Sep 5, 2026 · not started",
       safeLabel: expect.stringMatching(/^RUN-\d{4} · /), dueAt: "2026-09-05T04:00:00+00:00", recipientRoles: ["admin", "brewer"],
@@ -305,13 +316,27 @@ it("lists a packaging run once its planned day has passed, for production roles,
     });
     expect(rows.find((i) => i.subjectId === started.id)?.detail).toBe("planned Sep 5, 2026 · started, not closed");
   }
-  for (const actor of [salesOnly, warehouseOnly, otherTenant]) expect(await runs(actor, late)).toEqual([]);
-  expect(await runCommand("list_work", {}, production)).toContainEqual(expect.objectContaining({ kind: "runs", id: waiting.id, href: `/packaging/${waiting.id}`, verb: "View run" }));
-  // Slack's scan and the read an older app version makes never carry the reason.
-  expect((await sql.query("select * from public.scan_chat_today_candidates($1, $2) where reason = 'packaging_overdue'", [tenant.id, late])).rows).toEqual([]);
+  for (const actor of [salesOnly, warehouseOnly, otherTenant]) {
+    expect(await runs(actor, late)).toEqual([]);
+    expect(await brews(actor, late)).toEqual([]);
+  }
+  expect(await runCommand("list_work", {}, production)).toEqual(expect.arrayContaining([
+    expect.objectContaining({ kind: "runs", id: waiting.id, href: `/packaging/${waiting.id}`, verb: "View run" }),
+    expect.objectContaining({ kind: "batches", id: planned.id, batchId: planned.id, href: `/batches/${planned.id}`, verb: "View batch" }),
+  ]));
+  // During a migration-first rollout or rollback, the old app can render only late runs.
+  const legacy = (now: string) => production.db.rpc("get_late_work_items", { p_brewery: tenant.id, p_now: now });
+  expect((await legacy("2026-09-05T04:00:00Z")).data).toEqual([]);
+  expect((await legacy(late)).data).toMatchObject([
+    { reason: "packaging_overdue", subject_id: waiting.id },
+    { reason: "packaging_overdue", subject_id: started.id },
+  ]);
+  // Slack's scan and the shared reader never carry production plans.
+  expect((await sql.query("select * from public.scan_chat_today_candidates($1, $2) where reason in ('packaging_overdue', 'brew_due')", [tenant.id, late])).rows).toEqual([]);
   expect((await production.db.rpc("get_today_items", { p_brewery: tenant.id, p_now: late })).data?.map((row) => (row as { reason: string }).reason)).not.toContain("packaging_overdue");
   // Another brewery's staff get nothing from the read itself.
   expect((await otherTenant.db.rpc("get_late_work_items", { p_brewery: tenant.id, p_now: late })).data).toEqual([]);
+  expect((await otherTenant.db.rpc("get_due_work_items", { p_brewery: tenant.id, p_now: late })).data).toEqual([]);
 
   // Once its tank is released to reconciliation, the pending packaging row stands for the run.
   await sql.query("update vessel_occupancies set ended_at = $2, packaging_pending_on = '2026-09-06' where id = $1", [occupancy.id, late]);
@@ -325,7 +350,7 @@ describe("today candidates (shared projection) and internal scan", () => {
   async function overdueOccupancy(vesselName: string, kind = "fermenter") {
     const vessel = await ins("vessels", { brewery_id: b.id, name: vesselName, kind, capacity_bbl: 15 });
     const brand = await ins("brands", { brewery_id: b.id, name: `Hazy ${vesselName}` });
-    const batch = await ins("batches", { brewery_id: b.id, intended_brand_id: brand.id, planned_on: "2026-09-01", planned_bbl: 15, created_by: adminCtx.userId });
+    const batch = await ins("batches", { brewery_id: b.id, intended_brand_id: brand.id, planned_on: "2026-09-01", brewed_on: "2026-09-01", planned_bbl: 15, created_by: adminCtx.userId });
     const occupancy = await ins("vessel_occupancies", { brewery_id: b.id, vessel_id: vessel.id, batch_id: batch.id, started_at: "2026-09-04T00:00:00Z" });
     await ins("fermentation_readings", { brewery_id: b.id, batch_id: batch.id, occupancy_id: occupancy.id, at: "2026-09-04T06:00:00Z", created_by: adminCtx.userId });
     return occupancy.id;
@@ -333,7 +358,7 @@ describe("today candidates (shared projection) and internal scan", () => {
 
   it("finds an overdue tank beyond the first 1,000 tasks without widening access", async () => {
     const occupancyId = await overdueOccupancy("FV-LATE");
-    await overdueOccupancy("FV-OTHER");
+    const otherOccupancyId = await overdueOccupancy("FV-OTHER");
     const { rows } = await sql.query<{ id: string }>(`insert into public.orders
       (brewery_id, status, customer_id, ship_to_id, from_location_id, sale_channel_id, created_by, requested_ship_date)
       select $1, 'submitted', $2, $3, $4, (select sale_channel_id from public.customers where id = $2), $5, '2026-09-01'
@@ -344,6 +369,10 @@ describe("today candidates (shared projection) and internal scan", () => {
         expect.objectContaining({ reason: "fermentation_reading_overdue", subjectId: occupancyId }),
       ]);
       expect(await runCommand("get_today", input, sales)).toEqual([]);
+      const allReadings = await runCommand("get_today", { now: input.now, readingsOnly: true }, adminCtx) as TodayItem[];
+      expect(allReadings.map(item => item.subjectId)).toEqual(expect.arrayContaining([occupancyId, otherOccupancyId]));
+      expect(allReadings.every(item => item.reason === "fermentation_reading_overdue")).toBe(true);
+      expect(await runCommand("get_today", { now: input.now, readingsOnly: true }, sales)).toEqual([]);
       expect(await runCommand("get_today", { ...input, now: "2026-09-05T05:59:00Z" }, brewer)).toEqual([]);
     } finally {
       await sql.query("delete from public.orders where brewery_id = $1 and id = any($2::uuid[])", [b.id, rows.map(row => row.id)]);
@@ -357,6 +386,8 @@ describe("today candidates (shared projection) and internal scan", () => {
     const readings = (await today(brewer, now)).filter((i) => i.reason === "fermentation_reading_overdue").map((i) => i.subjectId);
     expect(readings).toContain(barrel);
     expect(readings).not.toContain(brite);
+    const scoped = await runCommand("get_today", { now, readingsOnly: true }, brewer) as TodayItem[];
+    expect(new Set(scoped.map(item => item.subjectId))).toEqual(new Set(readings));
     expect(await runCommand("get_today", { now, occupancyId: brite }, brewer)).toEqual([]);
     const scanned = (await sql.query("select subject_id from public.scan_chat_today_candidates($1, $2)", [b.id, now])).rows.map((r) => r.subject_id);
     expect(scanned).toContain(barrel);

@@ -2,19 +2,22 @@
 
 // Customer detail shares inline account and trading-term edits. Live supplies
 // persisted values, permission, command callbacks, and authorized activity slots.
+// The save (Save customer, or Save sale channel for a role that may change only
+// that) is pinned to the bottom of the page or sheet (SaveBar).
 import { useState, useId, type ReactNode } from "react";
 import { CommandFormMessage } from "@/components/mgr/command-form";
 import { PAYMENT_TERMS } from "@/lib/mgr/enums";
 import { COUNTRY_OPTIONS, CUSTOMER_TYPE_OPTIONS, PAYMENT_TERM_LABEL, sentenceCase } from "@/lib/mgr/labels";
 import { TAX_TREATMENTS } from "@/lib/mgr/tax-treatments";
 import { E, type FieldControls } from "@/components/mgr/e";
-import { FieldDescription } from "@/components/ui/field";
 import { UsStateField } from "@/components/mgr/us-state-field";
 import { CUSTOMER_ALIAS_HELP, customerNameError, customerStateReason, RELEASE_DELAY_HELP, RELEASE_SHARE_HELP, releaseDelayError, releaseShareError, type CustomerEditValues, type CustomerViewModel } from "@/lib/mgr/customer-view";
+import { unsavedMark } from "@/lib/mgr/order-sheet";
 import { submitReason } from "@/lib/mgr/submit-reason";
 import { useTouchedLines } from "@/lib/mgr/touched-lines";
 import { DeleteCustomerControl } from "./delete-customer";
 import { DeleteSection } from "./confirm-delete";
+import { SaveBar } from "./brew-prep";
 import { RevokePortalUserControl } from "./revoke-portal-user";
 
 const TERMS_OPTIONS = PAYMENT_TERMS.map(value => ({ value, label: PAYMENT_TERM_LABEL[value] }));
@@ -22,21 +25,17 @@ const TAX_OPTIONS = [{ value: "", label: "Inherit sale channel" }, ...TAX_TREATM
 
 /** Shared by the new-customer dialog and inline customer detail. */
 export function CustomerSaleChannelField({ value, channels, controls }: { value: string; channels: { id: string; name: string }[]; controls: FieldControls }): ReactNode {
-  const helpId = controls.id ? `${controls.id}-help` : undefined;
   return E.pick("Sale channel", value, channels.map(channel => ({ value: channel.id, label: channel.name === "DTC" ? "Direct to consumer (DTC)" : channel.name })), {
     ...controls,
     required: true,
-    "aria-describedby": helpId,
-    description: <FieldDescription id={helpId}>The sale channel sets prices and the default tax treatment. An Export channel does not override a customer’s tax treatment.</FieldDescription>,
+    help: "Sets prices and the default tax treatment. An Export channel does not override a customer’s own tax treatment.",
   });
 }
 
 export function CustomerTaxTreatmentField({ value, controls }: { value: string; controls: FieldControls }): ReactNode {
-  const helpId = controls.id ? `${controls.id}-help` : undefined;
   return E.pick("Tax treatment", value, TAX_OPTIONS, {
     ...controls,
-    "aria-describedby": helpId,
-    description: <FieldDescription id={helpId}>Inherit the channel default or override it for this customer. Export tax treatment means shipment outside the US without payment of tax.</FieldDescription>,
+    help: "Inherit the channel default, or override it for this customer. Export means shipped outside the US without payment of tax.",
   });
 }
 
@@ -47,13 +46,9 @@ export function CustomerAccountFields({ values, controls }: {
   values: CustomerAccountValues;
   controls: Record<keyof CustomerAccountValues, FieldControls>;
 }) {
-  const aliasHelpId = controls.alias.id ? `${controls.alias.id}-help` : undefined;
   return <>
     {E.edit("Customer name", values.name, "text", undefined, { ...controls.name, required: true })}
-    <div className="flex min-w-0 flex-col gap-2">
-      {E.edit("Alias", values.alias, "text", undefined, { ...controls.alias, "aria-describedby": aliasHelpId })}
-      <FieldDescription id={aliasHelpId}>{CUSTOMER_ALIAS_HELP}</FieldDescription>
-    </div>
+    {E.edit("Alias", values.alias, "text", undefined, { ...controls.alias, help: CUSTOMER_ALIAS_HELP })}
     {E.pick("Type", values.type, CUSTOMER_TYPE_OPTIONS, controls.type)}
     {E.pick("Country", values.country, COUNTRY_OPTIONS, { ...controls.country, required: true })}
     {values.country === "US"
@@ -92,20 +87,21 @@ export type CustomerDetailSlot = {
 
 export function CustomerView({
   model,
-  footer,
   detail,
   deleteAction,
-  canWrite = true, busy = false, error = null, onSave, onNameBlur, nameNote,
+  canWrite = true, canPrice = canWrite, busy = false, error = null, onSave, onSaveSaleChannel, onNameBlur, nameNote,
 }: {
   model: CustomerViewModel;
-  footer?: ReactNode;
   /** Live activity and access controls around the shared edit fields. */
   detail?: CustomerDetailSlot;
   deleteAction?: ReactNode;
   canWrite?: boolean;
+  canPrice?: boolean;
   busy?: boolean;
   error?: string | null;
-  onSave?: (values: CustomerEditValues) => void;
+  /** Both saves resolve true once saved: the fields then have nothing unsaved. A refused one leaves them unsaved. */
+  onSave?: (values: CustomerEditValues) => Promise<boolean>;
+  onSaveSaleChannel?: (saleChannelId: string) => Promise<boolean>;
   /** Leaving Customer name, with the typed name; the live page checks for a near-duplicate then. */
   onNameBlur?: (name: string) => void;
   /** The near-duplicate warning under Customer name. */
@@ -113,6 +109,7 @@ export function CustomerView({
 }) {
   const formId = useId();
   const [values, setValues] = useState(model.editValues);
+  const [saved, setSaved] = useState(values);
   const touched = useTouchedLines(!onSave);
   const nameError = customerNameError(values.name);
   const controls = (key: keyof CustomerEditValues) => ({ id: `${formId}-${key}`, form: formId, disabled: !canWrite || busy, onChange: (value: string) => setValues(current => ({ ...current, [key]: value })) });
@@ -120,12 +117,22 @@ export function CustomerView({
   const stateReason = customerStateReason(values);
   const delayError = releaseDelayError(values.releaseDelayDays ?? "0");
   const shareError = releaseShareError(values.releaseSharePct ?? "");
+  const saveReason = canWrite ? submitReason([...(nameError ? ["a name"] : []), ...(stateReason ? ["a state"] : []), ...(delayError ? ["a release delay of 0 to 60 days"] : []), ...(shareError ? ["a release share above 0 up to 100, or none"] : [])]) : undefined;
   return (
-    <div className="@container flex min-w-0 flex-col gap-6">
-      <header className="min-w-0 [overflow-wrap:anywhere]">
+    // data-unsaved: the customer sheet asks before it closes over a change (order-sheet-link.tsx).
+    <div data-unsaved={unsavedMark(values, saved, busy)} className="@container flex min-w-0 flex-col gap-6">
+      <header className="min-w-0 [overflow-wrap:anywhere] print:[&_:is(a,button)]:hidden">
         {E.back("Customers", model.name, undefined, model.backHref)}
       </header>
-      <div className="grid items-start gap-6 @min-[48rem]:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
+      {(!detail || detail.ordersHref || detail.newOrderHref || model.openBalance || detail.kegHref) && <section aria-label="Customer activity" className="flex flex-col gap-3">
+        {E.group("Customer activity")}
+        {(!detail || detail.ordersHref) && E.nav("Orders", detail ? "Orders for this customer" : model.orders, "", undefined, detail?.ordersHref)}
+        {!detail || detail.newOrderHref ? E.nav("New order", "Start an order for this customer", "", undefined, detail?.newOrderHref) : null}
+        {model.openBalance && E.nav("Open balance", model.openBalance, "", undefined, detail?.invoicesHref)}
+        {!detail || detail.kegHref ? E.nav("Customer keg balance", detail ? "Kegs out and deposits held" : model.kegBalance, "", undefined, detail?.kegHref) : null}
+      </section>}
+      {/* scroll-mb: a control reached with Tab stops above the save bar, not under it. */}
+      <div className="grid items-start gap-6 **:scroll-mb-20 @min-[48rem]:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
         <div className="flex min-w-0 flex-col gap-6">
           <section aria-label="Account details" className="flex flex-col gap-3">
             {E.group("Account details")}
@@ -158,7 +165,6 @@ export function CustomerView({
                 ? ("portalUsers" in detail ? detail.portalUsers : null)
                 : E.act("Invite")}
             </div>
-            <p className="text-sm text-muted-foreground">Buyer access to orders and invoices.</p>
             {model.portalUsers.length || model.invitations.length ? <div className="flex flex-col gap-3">
               {model.portalUsers.map(u => <div key={u.key}>
                 {E.row(u.email, "", detail ? detail.revokePortalUser?.[u.key] : <RevokePortalUserControl name={u.email} />)}
@@ -173,37 +179,26 @@ export function CustomerView({
           <section aria-label="Trading terms" className="flex flex-col gap-3">
             {E.group("Trading terms")}
             <div className="flex flex-col gap-4">
-              <CustomerSaleChannelField value={values.saleChannelId} channels={model.channelOptions} controls={controls("saleChannelId")} />
+              <CustomerSaleChannelField value={values.saleChannelId} channels={model.channelOptions} controls={{ ...controls("saleChannelId"), disabled: !canPrice || busy }} />
               <CustomerPaymentTermsField value={values.paymentTerms} controls={controls("paymentTerms")} />
               <CustomerTaxTreatmentField value={values.taxTreatment} controls={controls("taxTreatment")} />
-              <div className="flex min-w-0 flex-col gap-2">
-                {E.edit("Release delay (days)", values.releaseDelayDays ?? "0", "number", undefined, { ...controls("releaseDelayDays"), "aria-describedby": `${formId}-release-delay-help`, min: 0, max: 60, step: 1, onBlur: () => touched.touch(1), error: touched.shown(1) ? releaseDelayError(values.releaseDelayDays ?? "0") : undefined })}
-                <FieldDescription id={`${formId}-release-delay-help`}>{RELEASE_DELAY_HELP}</FieldDescription>
-              </div>
-              <div className="flex min-w-0 flex-col gap-2">
-                {E.edit("Release share (%)", values.releaseSharePct ?? "", "number", undefined, { ...controls("releaseSharePct"), "aria-describedby": `${formId}-release-share-help`, min: 0.01, max: 100, step: 0.01, onBlur: () => touched.touch(2), error: touched.shown(2) ? shareError : undefined })}
-                <FieldDescription id={`${formId}-release-share-help`}>{RELEASE_SHARE_HELP}</FieldDescription>
-              </div>
+              {E.edit("Release delay (days)", values.releaseDelayDays ?? "0", "number", undefined, { ...controls("releaseDelayDays"), help: RELEASE_DELAY_HELP, min: 0, max: 60, step: 1, onBlur: () => touched.touch(1), error: touched.shown(1) ? releaseDelayError(values.releaseDelayDays ?? "0") : undefined })}
+              {E.edit("Release share (%)", values.releaseSharePct ?? "", "number", undefined, { ...controls("releaseSharePct"), help: RELEASE_SHARE_HELP, min: 0.01, max: 100, step: 0.01, onBlur: () => touched.touch(2), error: touched.shown(2) ? shareError : undefined })}
             </div>
-          </section>
-          <section aria-label="Customer activity" className="flex flex-col gap-3">
-            {E.group("Customer activity")}
-            {E.nav("Orders", detail ? "Orders for this customer" : model.orders, "", undefined, detail?.ordersHref)}
-            {!detail || detail.newOrderHref ? E.nav("New order", "Start an order for this customer", "", undefined, detail?.newOrderHref) : null}
-            {model.openBalance && E.nav("Open balance", model.openBalance, "", undefined, detail?.invoicesHref)}
-            {!detail || detail.kegHref ? E.nav("Customer keg balance", detail ? "Kegs out and deposits held" : model.kegBalance, "", undefined, detail?.kegHref) : null}
           </section>
         </div>
       </div>
-      <form id={formId} onSubmit={event => {
+      {/* contents: the bar sticks within the whole record, not within a form as tall as itself. */}
+      <form id={formId} className="contents" onSubmit={async event => {
         event.preventDefault();
         touched.touch(0);
         touched.touch(1);
         touched.touch(2);
-        if (canWrite && !busy && !nameError && !stateReason && !delayError && !shareError) onSave?.(values);
+        if (busy || (canWrite && (nameError || stateReason || delayError || shareError))) return;
+        const done = canWrite ? await onSave?.(values) : canPrice && await onSaveSaleChannel?.(values.saleChannelId);
+        if (done) setSaved(values);
       }}>
-        <CommandFormMessage error={error} />
-        {footer !== undefined ? footer : canWrite ? <div className="flex justify-end">{E.submit("Save customer", { submitting: busy, reason: submitReason([...(nameError ? ["a name"] : []), ...(stateReason ? ["a state"] : []), ...(delayError ? ["a release delay of 0 to 60 days"] : []), ...(shareError ? ["a release share above 0 up to 100, or none"] : [])]) })}</div> : null}
+        {canWrite || canPrice ? <SaveBar><CommandFormMessage error={error} />{E.submit(canWrite ? "Save customer" : "Save sale channel", { submitting: busy, reason: saveReason })}</SaveBar> : null}
       </form>
       {removal && <DeleteSection title="Delete customer" rule="Only unused accounts can be deleted. Customer history stays protected.">{removal}</DeleteSection>}
     </div>

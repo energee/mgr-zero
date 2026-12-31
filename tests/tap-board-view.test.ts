@@ -9,9 +9,11 @@ import { openTapBoardSheet, editTapBoardSheet, beginTapBoardAttempt, fillLabel, 
 import { TapBoard } from "../app/(app)/taproom/board/tap-board";
 import type { CommandFailureDetail } from "../lib/commands/client";
 import { tapBoard, tapBoardSkus, kickKeg, swapKeg } from "./fixtures/taproom";
+import { helpTexts } from "./help-texts";
 
 // Runs the live tap board's own submit without a DOM: while `active`, its state lives in `values`.
-const live = vi.hoisted(() => ({ active: false, cursor: 0, values: [] as unknown[], run: vi.fn(), load: vi.fn() }));
+const live = vi.hoisted(() => ({ active: false, cursor: 0, values: [] as unknown[], run: vi.fn(), load: vi.fn(), warning: vi.fn() }));
+vi.mock("sonner", () => ({ toast: { warning: live.warning } }));
 vi.mock("react", async original => {
   const react = await original<typeof React>();
   function slot(initial: unknown) {
@@ -34,13 +36,19 @@ vi.mock("../components/mgr/command-form", async original => ({
   ...await original<object>(), CommandForm: ({ open, children }: { open?: boolean; children: React.ReactNode }) => open ? children : null,
 }));
 vi.mock("../lib/commands/client", async original => ({ ...await original<object>(), command: live.load }));
+function drawBoard(initial = tapBoard.snapshot) {
+  live.active = true;
+  live.cursor = 0;
+  try { return TapBoard({ breweryId: "brewery", locationId: "taproom", initial, skus: tapBoardSkus, timeZone: "America/New_York", navigation: { locations: [], location: "taproom" } }); }
+  finally { live.active = false; }
+}
 
 it("shares guest requirements and coarse fill controls without inventing own SKU volume", () => {
   const state = openTapBoardSheet({ open: [], history: [] }, "tap", null, "actual-location");
   const sheet = { ...state.sheet!, fields: { ...state.sheet!.fields, identity: "guest" as const } };
   const html = renderToStaticMarkup(createElement(TapKegView, { sheet, skus: [], timeZone: "America/New_York" }));
-  expect(html).toContain("Guest keg label");
-  expect(html).toContain("Guest nominal bbl");
+  expect(html).toContain("Guest beer");
+  expect(html).toContain("Keg size");
   expect(html).toContain("Opening fill");
   expect(html).toMatch(/maxlength="200"/i);
   expect(html).not.toContain("0.5 bbl");
@@ -48,8 +56,8 @@ it("shares guest requirements and coarse fill controls without inventing own SKU
 
 it("retains both keg actions without nesting buttons or inventing yield bars", () => {
   const html = renderToStaticMarkup(createElement(TapBoardView, { state: tapBoard, skus: tapBoardSkus, timeZone: "America/New_York", navigation: { locations: [{ value: "taproom", label: "Taproom" }], location: "taproom" } }));
-  expect(html.match(/>Swap<\/button>/g)).toHaveLength(tapBoard.snapshot.open.length);
-  expect(html.match(/>Kick<\/button>/g)).toHaveLength(tapBoard.snapshot.open.length);
+  expect(html.match(/>Swap</g)).toHaveLength(tapBoard.snapshot.open.length);
+  expect(html.match(/>Kick</g)).toHaveLength(tapBoard.snapshot.open.length);
   expect(html).not.toMatch(/<button[^>]*>(?:(?!<\/button>)[\s\S])*<button/);
   expect(html).not.toContain('style="width:');
   expect(html).toContain("no guest yield");
@@ -87,11 +95,106 @@ it("announces the post-save board refresh and marks the tap list busy (#1383)", 
 
 it("keeps the outgoing captured SKU selectable for an atomic same-SKU swap", () => {
   const pick = vi.spyOn(E, "pick");
-  const html = renderToStaticMarkup(createElement(TapKegView, { sheet: swapKeg, skus: [], timeZone: "America/New_York" }));
-  expect(pick).toHaveBeenCalledWith("Packaged keg SKU", swapKeg.interval!.sku_id, expect.arrayContaining([expect.objectContaining({ value: swapKeg.interval!.sku_id })]), expect.anything());
-  expect(pick).toHaveBeenCalledWith("Identity", "same", expect.arrayContaining([{ value: "same", label: "Same own SKU", disabled: false }]), expect.anything());
+  const html = renderToStaticMarkup(createElement(TapKegView, { sheet: swapKeg, skus: [{ id: swapKeg.interval!.sku_id!, name: swapKeg.interval!.sku_name!, nominalBbl: swapKeg.interval!.nominal_bbl, active: false, here: 3 }], timeZone: "America/New_York" }));
+  expect(pick).toHaveBeenCalledWith("Beer", swapKeg.interval!.sku_id, expect.arrayContaining([expect.objectContaining({ value: swapKeg.interval!.sku_id })]), expect.anything());
+  expect(pick).toHaveBeenCalledWith("Whose keg", "own", [{ value: "own", label: "Ours" }, { value: "guest", label: "Guest" }], expect.anything());
+  expect(html).not.toContain("Same own SKU");
   pick.mockRestore();
   expect(html).toContain('data-variant="irreversible"');
+});
+
+it("puts zero-stock beer last, keeps it selectable, and labels every choice with this taproom's count", () => {
+  const pick = vi.spyOn(E, "pick");
+  const sheet = openTapBoardSheet({ open: [], history: [] }, "tap", null, "taproom").sheet!;
+  renderToStaticMarkup(createElement(TapKegView, { sheet, skus: [
+    { id: "zero", name: "A stout", nominalBbl: .5, here: 0, active: true },
+    { id: "stocked", name: "Z porter", nominalBbl: .25, here: 5, active: true },
+  ], timeZone: "America/New_York" }));
+  const beer = pick.mock.calls.find(([label]) => label === "Beer")!;
+  pick.mockRestore();
+  expect(beer[2]).toEqual([
+    { value: "stocked", label: "Z porter · 0.25 bbl · 5 here" },
+    { value: "zero", label: "A stout · 0.5 bbl · 0 here" },
+  ]);
+});
+
+it.each([kickKeg, swapKeg])("offers Tapped by mistake on both closing sheets", sheet => {
+  const pick = vi.spyOn(E, "pick");
+  renderToStaticMarkup(createElement(TapKegView, { sheet, skus: [], timeZone: "America/New_York" }));
+  expect(pick.mock.calls.find(([label]) => label === "Reason")![2]).toContain("Tapped by mistake");
+  pick.mockRestore();
+});
+
+it("excludes inactive beers from a new tap and from other beers' swaps", () => {
+  const pick = vi.spyOn(E, "pick");
+  const inactive = { id: "inactive", name: "Old stout", nominalBbl: .5, here: 2, active: false };
+  const fresh = openTapBoardSheet({ open: [], history: [] }, "tap", null, "taproom").sheet!;
+  for (const sheet of [fresh, swapKeg]) {
+    renderToStaticMarkup(createElement(TapKegView, { sheet, skus: [inactive], timeZone: "America/New_York" }));
+    expect(pick.mock.calls.find(([label]) => label === "Beer")![2]).toEqual([]);
+    pick.mockClear();
+  }
+  pick.mockRestore();
+});
+
+it("reveals Size (bbl) only for a custom size and keeps standard sizes selectable", () => {
+  const state = openTapBoardSheet({ open: [], history: [] }, "tap", null, "taproom");
+  const render = (guestNominalBbl: string) => renderToStaticMarkup(createElement(TapKegView, {
+    sheet: { ...state.sheet!, fields: { ...state.sheet!.fields, identity: "guest", guestNominalBbl } },
+    skus: [], timeZone: "America/New_York",
+  }));
+  expect(render("0.4")).toContain("Size (bbl)");
+  expect(render("0.25")).not.toContain("Size (bbl)");
+});
+
+it("another reason clears Remaining, so a pulled keg is not recorded as sold", () => {
+  const pick = vi.spyOn(E, "pick"), onEdit = vi.fn();
+  renderToStaticMarkup(createElement(TapKegView, { sheet: kickKeg, skus: [], timeZone: "America/New_York", onEdit }));
+  const reason = pick.mock.calls.find(([label]) => label === "Reason")!;
+  pick.mockRestore();
+  reason[3]!.onChange!("Flavor change");
+  expect(onEdit).toHaveBeenCalledExactlyOnceWith({ reason: "Flavor change", closeFill: null });
+});
+
+it("says which bin a tapped keg of ours moves to, and nothing for a guest keg or a location that names no bin", () => {
+  const tap = openTapBoardSheet({ open: [], history: [] }, "tap", null, "taproom").sheet!;
+  const render = (sheet: typeof tap, taproomBin?: string) => renderToStaticMarkup(createElement(TapKegView, { sheet, skus: tapBoardSkus, timeZone: "America/New_York", taproomBin }));
+  for (const sheet of [tap, swapKeg]) {
+    expect(render(sheet, "Cold")).toContain("If Cold has no spare, one moves there from a bin that does.");
+    expect(render(sheet)).not.toContain("has no spare");
+    expect(render({ ...sheet, fields: { ...sheet.fields, identity: "guest" } }, "Cold")).not.toContain("has no spare");
+  }
+  expect(render(kickKeg, "Cold")).not.toContain("has no spare");
+});
+
+it("a kick that found no keg says so until it is read, and Back does not bring back an old count page", async () => {
+  live.values = [];
+  live.run.mockImplementation(async (_name: string, _input: unknown, done: (saved: unknown) => void) => { done({ movement_id: null }); return true; });
+  live.load.mockImplementation((_brewery: string, name: string) => Promise.resolve(name === "get_beer_overview" ? { taproomStock: [] } : []));
+  drawBoard().props.onOpen!("kick", kickKeg.interval);
+  await drawBoard().props.onSubmit!({ preventDefault() {} } as React.FormEvent<HTMLFormElement>);
+  expect(live.warning).toHaveBeenCalledExactlyOnceWith(expect.stringContaining("no free keg"), { duration: Infinity, closeButton: true });
+  // router.refresh() after the save is what drops the pages Next keeps for Back.
+  expect(live.run.mock.calls[0][3].refresh).not.toBe(false);
+});
+
+it("refreshes picker stock and an outgoing beer together with polled tiles", async () => {
+  live.values = [];
+  const incoming = { ...tapBoard.snapshot.open[0], id: "new-tap", sku_id: "new-beer", sku_name: "New beer" };
+  live.load.mockImplementation((_brewery: string, name: string) => Promise.resolve(
+    name === "list_open_taps" ? [incoming] :
+    name === "get_beer_overview" ? { taproomStock: [{ skuId: "new-beer", qty: 3 }] } : [],
+  ));
+  await drawBoard().props.onReload!();
+  expect(drawBoard().props.state.snapshot.open).toEqual([incoming]);
+  expect(drawBoard().props.skus).toEqual([{ id: "new-beer", name: "New beer", nominalBbl: incoming.nominal_bbl, active: false, here: 3 }]);
+  drawBoard().props.onOpen!("swap", incoming);
+  const pick = vi.spyOn(E, "pick");
+  renderToStaticMarkup(drawBoard());
+  expect(pick.mock.calls.find(([label]) => label === "Beer")![2]).toEqual([
+    { value: "new-beer", label: `New beer · ${incoming.nominal_bbl} bbl · 3 here` },
+  ]);
+  pick.mockRestore();
 });
 
 it("freezes kick fields while retaining the unchanged retry", () => {
@@ -100,7 +203,7 @@ it("freezes kick fields while retaining the unchanged retry", () => {
   expect(html).toContain("<fieldset disabled");
   expect(html).toContain("Retry unchanged");
   expect(html).toContain("Reference: ref-1");
-  expect(html).not.toContain("Guest keg label");
+  expect(html).not.toContain("Guest beer");
 });
 
 it("closes the keg the history entry names, as its own interval", () => {
@@ -124,7 +227,7 @@ describe("Tap keg sheet feedback (#1114)", () => {
 
   it("withholds Tap keg and names what is missing instead of a native bubble", () => {
     const html = render();
-    expect(html).toContain("Still needed: a packaged keg SKU.");
+    expect(html).toContain("Still needed: a beer.");
     expect(html).toMatch(/<button[^>]*type="submit"[^>]*disabled=""[^>]*aria-describedby="[^"]+-reason"[^>]*>Tap keg<\/button>/);
     expect(render({ sheet: { ...tap, fields: { ...tap.fields, skuId: tapBoardSkus[0].id } } })).not.toContain("Still needed");
     expect(renderToStaticMarkup(createElement(TapKegView, { sheet: kickKeg, skus: tapBoardSkus, timeZone: "America/New_York" }))).not.toContain("Still needed");
@@ -133,7 +236,7 @@ describe("Tap keg sheet feedback (#1114)", () => {
   it("offers no selectable placeholder and limits Catalog recovery links to an empty picker with permission", () => {
     const pick = vi.spyOn(E, "pick");
     render({ skus: [] });
-    const call = pick.mock.calls.find(([label]) => label === "Packaged keg SKU")!;
+    const call = pick.mock.calls.find(([label]) => label === "Beer")!;
     pick.mockRestore();
     expect(call[2]).toEqual([]);
     expect(call[3]).toMatchObject({ placeholder: "Choose a keg" });
@@ -150,29 +253,30 @@ describe("Tap keg sheet feedback (#1114)", () => {
     expect(html).not.toContain('aria-invalid="true"');
   });
 
-  it("updates the footer and command through the Identity picker when no keg SKUs exist", () => {
+  it("updates the footer and command through the Whose keg picker when no keg SKUs exist", () => {
     let state = openTapBoardSheet({ open: [], history: [] }, "tap", null, "actual-location");
     const onEdit = (patch: Parameters<typeof editTapBoardSheet>[1]) => { state = editTapBoardSheet(state, patch); };
     const pick = vi.spyOn(E, "pick");
     render({ sheet: state.sheet!, skus: [], onEdit });
-    const identity = pick.mock.calls.find(([label]) => label === "Identity")!;
+    const identity = pick.mock.calls.find(([label]) => label === "Whose keg")!;
     pick.mockRestore();
     identity[3]!.onChange!("guest");
     const guestHtml = render({ sheet: state.sheet!, skus: [] });
-    expect(guestHtml).not.toContain("Packaged keg SKU");
+    expect(guestHtml).not.toContain("Beer");
     expect(guestHtml).toMatch(/<button[^>]*type="submit"[^>]*disabled=/);
 
-    const edit = vi.spyOn(E, "edit");
+    const edit = vi.spyOn(E, "edit"), sizePick = vi.spyOn(E, "pick");
     render({ sheet: state.sheet!, skus: [], onEdit });
-    const label = edit.mock.calls.find(([name]) => name === "Guest keg label")!;
-    const size = edit.mock.calls.find(([, , type]) => type === "number")!;
+    const label = edit.mock.calls.find(([name]) => name === "Guest beer")!;
+    const size = sizePick.mock.calls.find(([name]) => name === "Keg size")!;
     edit.mockRestore();
+    sizePick.mockRestore();
     label[4]!.onChange!("Guest cider");
-    size[4]!.onChange!("0.25");
+    size[3]!.onChange!("sixth_bbl");
     const readyHtml = render({ sheet: state.sheet!, skus: [] });
     expect(readyHtml).not.toMatch(/<button[^>]*type="submit"[^>]*disabled=/);
     const attempt = beginTapBoardAttempt(state, "guest-request").sheet!.attempt;
-    expect(attempt).toMatchObject({ kind: "submitting", payload: { keg: { label: "Guest cider", nominalBbl: .25 } } });
+    expect(attempt).toMatchObject({ kind: "submitting", payload: { keg: { label: "Guest cider", nominalBbl: 1 / 6 } } });
     expect(attempt).not.toHaveProperty("payload.keg.skuId");
   });
 
@@ -182,8 +286,7 @@ describe("Tap keg sheet feedback (#1114)", () => {
     for (const label of ["25%", "50%", "60%", "Full"]) expect(html).toContain(`>${label}</button>`);
     for (const fraction of ["¼", "½"]) expect(html).not.toContain(`>${fraction}</button>`);
     expect(html).toContain("Tap number · optional");
-    expect(html).toContain("Two kegs can share a number. A keg with no number sorts last.");
-    expect(html).not.toContain("may repeat");
+    expect(helpTexts(createElement(TapKegView, { sheet: tap, skus: tapBoardSkus, timeZone: "America/New_York" }))["Tap number · optional"]).toBe("Two kegs can share a number. A keg with no number sorts last.");
   });
 });
 
@@ -199,7 +302,7 @@ describe("Fill words match the chips (#1192)", () => {
 
   it("labels the closing fill chips in percent, like the opening fill", () => {
     const html = renderToStaticMarkup(createElement(TapKegView, { sheet: swapKeg, skus: tapBoardSkus, timeZone: "America/New_York" }));
-    for (const label of ["Empty", "About 25% left", "About 50% left"]) expect(html).toContain(`>${label}</button>`);
+    for (const label of ["Empty", "About 25% left", "About 50% left", "About 75% left", "Full"]) expect(html).toContain(`>${label}</button>`);
     expect(html).not.toMatch(/[¼½] left/);
   });
 
@@ -212,18 +315,12 @@ describe("Fill words match the chips (#1192)", () => {
     expect(html).not.toContain("Kicked empty · Empty");
     const [closed] = tapBoard.snapshot.history;
     expect(board({ ...tapBoard, snapshot: { ...tapBoard.snapshot, history: [{ ...closed, closing_fill: .5, close_reason: "Off flavor" }] } })).toContain("Off flavor · About 50% left · closed");
+    expect(board({ ...tapBoard, snapshot: { ...tapBoard.snapshot, history: [{ ...closed, closing_fill: 1, close_reason: "Tapped by mistake" }] } })).toContain("Tapped by mistake · Full · closed");
   });
 });
 
 describe("Tap board polish (#1302)", () => {
   const render = (state = tapBoard) => renderToStaticMarkup(createElement(TapBoardView, { state, skus: tapBoardSkus, timeZone: "America/New_York", navigation: { locations: [{ value: "taproom", label: "Taproom" }], location: "taproom" } }));
-
-  it("only explains unnumbered sorting when an open keg is unnumbered", () => {
-    const numbered = { ...tapBoard, snapshot: { ...tapBoard.snapshot, open: tapBoard.snapshot.open.map(tap => ({ ...tap, tap_number: "3" })) } };
-    expect(render(numbered)).not.toContain("Unnumbered kegs sort last.");
-    expect(render({ ...numbered, snapshot: { ...numbered.snapshot, open: [{ ...numbered.snapshot.open[0], tap_number: null }] } })).toContain("Unnumbered kegs sort last.");
-    expect(render({ ...tapBoard, snapshot: { open: [], history: [] } })).not.toContain("Unnumbered kegs sort last.");
-  });
 
   it("keeps legacy numbers visible and renders supplied actor names without inventing handles", () => {
     const state = { ...tapBoard, snapshot: { open: [{ ...tapBoard.snapshot.open[0], tap_number: "abc", opened_by_label: "Dana Brewer" }], history: [] } };
@@ -248,7 +345,6 @@ describe("Tap board polish (#1302)", () => {
     expect(html).toContain(`<p id="${reasonId}"`);
     expect(html).not.toContain("9007199254740991");
     const swap = renderToStaticMarkup(createElement(TapKegView, { sheet: swapKeg, skus: tapBoardSkus, timeZone: "America/New_York" }));
-    expect(swap).toContain("Swap closes this keg and opens its replacement together.");
     expect(swap).not.toContain("atomic swap");
     expect(swap).not.toContain("half-finished swap");
   });
@@ -297,16 +393,10 @@ describe("A swap refused because the board changed", () => {
       options.onFailure({ kind: "definitive", status: 409, code: "conflict", message: refusal });
       return false;
     });
-    live.load.mockImplementation((_brewery: string, name: string) => name === "list_tap_history" ? history() : Promise.resolve([]));
-    const draw = () => {
-      live.active = true;
-      live.cursor = 0;
-      try { return TapBoard({ breweryId: "brewery", locationId: "taproom", initial, skus: tapBoardSkus, timeZone: "America/New_York", navigation: { locations: [], location: "taproom" } }); }
-      finally { live.active = false; }
-    };
-    draw().props.onOpen!("swap", interval);
-    await draw().props.onSubmit!({ preventDefault() {} } as React.FormEvent<HTMLFormElement>);
-    return renderToStaticMarkup(draw());
+    live.load.mockImplementation((_brewery: string, name: string) => name === "list_tap_history" ? history() : Promise.resolve(name === "get_beer_overview" ? { taproomStock: [] } : []));
+    drawBoard(initial).props.onOpen!("swap", interval);
+    await drawBoard(initial).props.onSubmit!({ preventDefault() {} } as React.FormEvent<HTMLFormElement>);
+    return renderToStaticMarkup(drawBoard(initial));
   }
 
   it("says once who closed the keg and when, and that the swap was not saved", async () => {

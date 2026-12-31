@@ -4,6 +4,10 @@
 export const docNo = (prefix: string, n: number | null, fallback: string) =>
   n ? `${prefix}-${String(n).padStart(4, "0")}` : fallback;
 
+/** Who an order is for: its customer, or the taproom a transfer goes to. */
+export const orderParty = (order: { customers?: { name: string } | null; to_location?: { name: string } | null }) =>
+  order.customers?.name ?? `Taproom transfer${order.to_location ? ` to ${order.to_location.name}` : ""}`;
+
 export const trfNo = (n: number | null) => docNo("TRF", n, "Transfer");
 export const batNo = (n: number | null) => docNo("B", n, "Batch");
 /** What a batch or tank with no brand chosen yet says in place of one; the Batches table and Cellar say the same. */

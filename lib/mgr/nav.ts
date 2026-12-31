@@ -28,6 +28,7 @@ export type NavItem = {
    * and a Settings row quotes it through navEntry; tests/mgr-nav.test.ts requires
    * it on every staff entry. */
   about?: string;
+  searchWords?: readonly string[];
   /** Not built yet: shown in the design inventory, hidden by shippedNav(). */
   planned?: true;
   /** Desktop rail sub-entries; the tab itself is the phone target. */
@@ -45,7 +46,7 @@ export const STAFF_NAV: readonly NavItem[] = [
     icon: BeerIcon,
     about: "See beer and supplies on hand",
     children: [
-      { label: "Finished goods", href: "/inventory", roles: ["sales", "warehouse"], about: "See finished goods on hand and available" },
+      { label: "Finished goods", href: "/inventory", roles: ["sales", "warehouse"], about: "See finished goods on hand and available", searchWords: ["loss", "sample", "movement"] },
       { label: "Weekly count", href: "/taproom", roles: ["warehouse", "taproom"], about: "Record the weekly taproom count" },
       { label: "Tap board", href: "/taproom/board", roles: ["warehouse", "taproom"], about: "See what is pouring and swap kegs" },
       { label: "Variance by brand", href: "/taproom/variance", roles: ["warehouse", "taproom"], about: "Compare what sold with what was counted" },
@@ -79,9 +80,9 @@ export const STAFF_NAV: readonly NavItem[] = [
       { label: "Invoices", href: "/invoices", roles: ["sales"], about: "See what customers owe and open an invoice" },
       { label: "Changes after confirm", href: "/orders/changes", roles: ["sales"], about: "See what changed on confirmed orders, and why" },
       { label: "Catalog", href: "/catalog", roles: ["sales"], about: "Define brands, formats and SKUs" },
-      { label: "Menu", href: "/menu", roles: ["warehouse"], about: "Choose what Square sells, where and for how much" },
-      { label: "Customers", href: "/customers", roles: ["sales"], about: "Manage accounts, ship-tos and portal users" },
-      { label: "Price groups", href: "/pricing", roles: ["sales"], about: "Set prices by group for each sale channel" },
+      { label: "Menu", href: "/menu", roles: ["warehouse", "pricing_manager"], about: "View the Square menu, prices and availability" },
+      { label: "Customers", href: "/customers", roles: ["sales", "pricing_manager"], about: "View customer accounts and their sale channels" },
+      { label: "Price groups", href: "/pricing", roles: ["sales", "pricing_manager"], about: "View prices by group for each sale channel" },
       { label: "Compliance", href: "/compliance", roles: ["sales"], about: "Review and file compliance reports" },
       { label: "Recipes", href: "/recipes", roles: ["brewer"], about: "Write and change recipes" },
       { label: "Vendors", href: "/vendors", roles: ["brewer", "warehouse"], about: "Manage vendors, their terms and contracts" },
@@ -94,14 +95,15 @@ export const STAFF_NAV: readonly NavItem[] = [
 /**
  * Staff pages with no rail or More entry (#1513). Most are reached from
  * Settings or the Me sheet; Water profiles is also linked from Catalog and
- * Recipes, for a Brewer who cannot open Settings. They are listed here so each
+ * Recipes, for a Brewer who cannot open Settings, and Locations from Beer, for
+ * Warehouse (#2464). They are listed here so each
  * keeps its role gate (canOpen), browser-tab title (navTitle), about line
  * (navAbout) and Search match.
  */
 export const UNLISTED_NAV: readonly NavItem[] = [
   { label: "Team", href: "/settings/team", roles: ["admin"], about: "Invite staff and set their roles" },
   { label: "Import", href: "/settings/import", roles: ["admin"], about: "Bring in customers, ship-tos, SKUs, prices and opening stock from CSV" },
-  { label: "Brewery details", href: "/settings/brewery", roles: ["admin"], about: "Set the name, timezone, TTB number, phone and reporting basis" },
+  { label: "Brewery details", href: "/settings/brewery", roles: ["admin"], about: "Set the name, timezone, TTB number, phone, invoice address and reporting basis" },
   { label: "Production defaults", href: "/settings/production", roles: ["admin"], about: "Set reading and packaging times, the gravity unit and label pricing" },
   { label: "Releases", href: "/settings/releases", roles: ["admin"], about: "Set the defaults for pre-orders, customer limits and the weekly digest" },
   { label: "Fulfillment and pallets", href: "/settings/fulfillment", roles: ["admin"], about: "Set order quantities, the portal's warehouse and how you stack a pallet" },
@@ -109,7 +111,7 @@ export const UNLISTED_NAV: readonly NavItem[] = [
   { label: "Point of sale", href: "/settings/pos", roles: ["admin"], about: "Connect Square, map its locations and sync sales" },
   { label: "AI and agents", href: "/settings/ai", roles: ["admin"], about: "Set the Ask MGR model, outside agents and material suggestions" },
   { label: "Sale channels", href: "/settings/channels", roles: ["admin"], about: "Name how you sell and how each is taxed" },
-  { label: "Locations", href: "/locations", roles: ["admin"], about: "Manage warehouses, taprooms and their bins" },
+  { label: "Locations", href: "/locations", roles: ["admin", "warehouse"], about: "Manage each location's bins and move stock between them" },
   { label: "Water profiles", href: "/catalog/water-profiles", roles: ["admin", "brewer"], about: "Keep the water profiles that recipes choose from" },
   { label: "Chat", href: "/settings/chat", about: "Link Slack and set your notifications" },
   { label: "Agents", href: "/settings/agents", about: "See and remove the AI agents connected to your account" },

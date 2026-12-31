@@ -56,6 +56,15 @@ describe("desktop rail", () => {
     }
   });
 
+  it("keeps Beer open and lit on Locations for Warehouse, who has no Settings (#2464)", () => {
+    route.pathname = "/locations";
+    const html = shell(true, "warehouse");
+    route.pathname = "/";
+    expect(openLists("/locations", "warehouse").join()).toContain('href="/kegs"');
+    expect(html).toMatch(/<a(?=[^>]*href="\/beer")(?=[^>]*aria-current="page")/);
+    expect(html).not.toMatch(/<a(?=[^>]*href="\/more")(?=[^>]*aria-current="page")/);
+  });
+
   it("opens the section of a page the role can read but has no link to, listing only the role's links", () => {
     const hrefs = (pathname: string, role: StaffRole) =>
       openLists(pathname, role).map((list) => [...list.matchAll(/href="([^"]+)"/g)].map((m) => m[1]));

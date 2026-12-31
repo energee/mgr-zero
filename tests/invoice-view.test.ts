@@ -3,10 +3,13 @@ import { readFileSync } from "node:fs";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
+import { PrintButton } from "../app/(app)/pick/print-button";
+import { MasqueradeBanner } from "../components/mgr/masquerade-controls";
+import { CommandRecoveryView } from "../components/mgr/views/command-recovery";
 import { InvoiceView, RecordPaymentView } from "../components/mgr/views/invoice";
 import { creditMemoAls, invoiceEditedInQbo, invoiceFailedAls, invoiceLocalCreditBalance, invoiceLocalPartlyPaid, invoicePartlyPaid } from "./fixtures/invoice";
 import { ALS } from "./fixtures/demo";
-import { invoiceMappingRows, invoicePaymentAmountError, invoicePaymentReason, toInvoiceViewProps } from "../lib/mgr/invoice-view";
+import { invoiceMappingRows, invoicePaymentAmountError, invoicePaymentReason, toInvoiceViewProps, type InvoiceSnapshot } from "../lib/mgr/invoice-view";
 import { invoiceIsCreditable } from "../lib/mgr/invoice-state";
 
 const htmlOf = (node: Parameters<typeof renderToStaticMarkup>[0]) => renderToStaticMarkup(createElement("div", null, node));
@@ -179,8 +182,9 @@ describe("Invoice view", () => {
   it("labels an edited QuickBooks total beside the frozen MGR subtotal only when QuickBooks flagged the edit", () => {
     const { summary } = toInvoiceViewProps(invoiceEditedInQbo);
     expect(summary.total).toEqual({ label: "Current invoice total", value: "$640.00" });
-    expect(summary.rows.at(-1)).toEqual({ label: "Frozen MGR line subtotal", value: "$615.00" });
-    expect(summary.note).toMatch(/original lines do not change/);
+    expect(summary.rows.at(-1)).toEqual({ label: "Frozen MGR line subtotal", value: "$615.00", staffOnly: true });
+    expect(summary.note).toBe("Edited in QuickBooks. The original lines do not change.");
+    expect(summary.staffNote).toBe("Review the difference in QuickBooks.");
     // An edit that left the total unchanged is still an edit.
     const same = toInvoiceViewProps({ ...invoiceEditedInQbo, invoice: { ...invoiceEditedInQbo.invoice, qbo_total_cents: 61500 } }).summary;
     expect(same.total).toEqual({ label: "Current invoice total", value: "$615.00" });
@@ -274,6 +278,7 @@ describe("Invoice view", () => {
     expect(src).not.toMatch(/qboGate=|<QboInvoiceRow/);
     expect(src).toMatch(/<QboInvoiceActions/);
     expect(src).toMatch(/<MarkAnswered\b/);
+    expect(src).toMatch(/printAction=\{<PrintButton reason=\{null\} \/>\}/);
   });
 
   it("offers Return only on an invoice that is still owed or paid, never voided, deleted, or written off (#418)", () => {
@@ -384,6 +389,27 @@ describe("Invoice payments recorded in MGR (#1045)", () => {
 });
 
 describe("Invoice view: the Payments section (#1045)", () => {
+  it("places a single payment action before long lines, with no empty payment history", () => {
+    const unpaid = toInvoiceViewProps({ ...invoiceLocalPartlyPaid, payments: [], localPaidCents: 0 });
+    const html = htmlOf(createElement(InvoiceView, { model: unpaid }));
+    expect(html.match(/>Record payment</g)).toHaveLength(1);
+    expect(html.indexOf("Record payment")).toBeGreaterThan(html.indexOf("Outstanding balance"));
+    expect(html.indexOf("Record payment")).toBeLessThan(html.indexOf("Line items"));
+    expect(html).not.toContain('id="invoice-payments"');
+  });
+
+  it("links both ways across multiple memo numbers and omits Due on a credit", () => {
+    const original = invoiceFailedAls.invoice;
+    const first = creditMemoAls.invoice;
+    const second = { ...first, id: "another-credit", invoice_no: 1041 };
+    const sale = toInvoiceViewProps({ ...invoiceFailedAls, relatedDocuments: [first, second] });
+    const html = htmlOf(createElement(InvoiceView, { model: sale }));
+    for (const memo of [first, second]) expect(html).toContain(`href="/invoices/${memo.id}"`);
+    expect(html).toContain("CM-1041");
+    const credit = toInvoiceViewProps({ ...creditMemoAls, relatedDocuments: [original] });
+    expect(credit.facts).toContainEqual({ label: "Credits invoice", value: "INV-1039", href: `/invoices/${original.id}` });
+    expect(credit.facts.map(f => f.label)).not.toContain("Due");
+  });
   const model = toInvoiceViewProps(invoiceLocalPartlyPaid);
   const voidButtons = (html: string) => html.match(/>Void</g) ?? [];
   it("lists each payment, and a voided one with its reason", () => {
@@ -482,5 +508,57 @@ describe("#1517 invoice ↔ order", () => {
   it("draws a linked fact as a link", () => {
     const html = htmlOf(createElement(InvoiceView, { model: toInvoiceViewProps({ ...invoiceFailedAls, invoice: shipped, backHref: "/invoices" }) }));
     expect(html).toMatch(/<a[^>]*href="\/orders\/order-1"[^>]*>ORD-0003<\/a>/);
+  });
+});
+
+describe("printed invoice (#2531)", () => {
+  const html = htmlOf(createElement(InvoiceView, { model: toInvoiceViewProps(invoiceLocalPartlyPaid), printAction: createElement(PrintButton, { reason: null }), quickbooks: { detail: "not pushed" } }));
+  const section = (id: string) => html.match(new RegExp(`<section[^>]*aria-labelledby="${id}"[^>]*>`))?.[0];
+
+  it("keeps the number, status and customer on paper, without the back link or Print", () => {
+    const heading = html.match(/<div class="print:\[&amp;_:is\(a,button\)\]:hidden">([\s\S]*?)<section/)?.[1];
+    for (const text of ["INV-1039", "Partially paid", ALS.name, ">Invoices</a>", ">Print</button>"]) expect(heading).toContain(text);
+  });
+
+  it("prints the brewery's name and invoice address above an invoice or credit memo, and never shows them on screen", () => {
+    const top = (snapshot: InvoiceSnapshot) => htmlOf(createElement(InvoiceView, { model: toInvoiceViewProps(snapshot) }))
+      .match(/<div data-print-document[^>]*><div class="hidden print:block">([\s\S]*?)<\/div>/)?.[1];
+    const breweries = { name: "Harbor Light Brewing", invoice_address: "12 Harbor Street\nPittsburgh, PA 15201" };
+    for (const snapshot of [invoiceLocalPartlyPaid, creditMemoAls]) {
+      expect(top({ ...snapshot, invoice: { ...snapshot.invoice, breweries } }))
+        .toMatch(/^<p[^>]*>Harbor Light Brewing<\/p><p class="[^"]*whitespace-pre-line[^"]*">12 Harbor Street\nPittsburgh, PA 15201<\/p>$/);
+      expect(top({ ...snapshot, invoice: { ...snapshot.invoice, breweries: { ...breweries, invoice_address: null } } }))
+        .toMatch(/^<p[^>]*>Harbor Light Brewing<\/p>$/);
+    }
+  });
+
+  it("prints the facts, summary and lines, not the staff sections", () => {
+    expect(html).toContain("data-print-document");
+    for (const id of ["invoice-details", "price-summary", "invoice-lines"]) expect(section(id)).not.toContain("print:hidden");
+    for (const id of ["invoice-payments", "invoice-accounting", "invoice-questions", "invoice-correction"]) expect(section(id)).toContain("print:hidden");
+    expect(html).toMatch(/<div class="[^"]*print:hidden"><button[^>]*>Record payment<\/button>/);
+  });
+
+  it("prints the lines as the table, whose rows stay whole, not as the phone list", () => {
+    expect(html).toMatch(/<div class="[^"]*print:block[^"]*"><div data-slot="table-container"/);
+    expect(html).toMatch(/<ul class="[^"]*md:hidden print:hidden"/);
+    expect(html.match(/<tr[^>]*print:break-inside-avoid/g)).toHaveLength(invoiceLocalPartlyPaid.lines.length);
+  });
+
+  it("says why an edited invoice's lines miss its total, without the frozen figure or the staff instruction", () => {
+    const edited = htmlOf(createElement(InvoiceView, { model: toInvoiceViewProps(invoiceEditedInQbo) }));
+    expect(edited).toMatch(/<div class="[^"]*print:hidden"><dt[^>]*>Frozen MGR line subtotal</);
+    expect(edited).toMatch(/>Edited in QuickBooks\. The original lines do not change\.<span class="print:hidden"> Review the difference in QuickBooks\.<\/span>/);
+    expect(edited).toMatch(/<div class="flex justify-between gap-4"><dt[^>]*>Items</);
+  });
+
+  it("leaves the Switch user banner off every printed page", () => {
+    const banner = htmlOf(createElement(MasqueradeBanner, { email: "sales@example.test", scope: "Demo Brewing", expiresAt: "2026-12-29T12:00:00Z" }));
+    expect(banner).toMatch(/^<div><div class="[^"]*print:hidden"/);
+  });
+
+  it("leaves a saved request's panel off every printed page", () => {
+    const panel = htmlOf(createElement(CommandRecoveryView, { rows: [{ requestId: "r", name: "resolve_invoice_question", input: {}, path: "/invoices/1" }] }));
+    expect(panel).toMatch(/<section aria-label="Unresolved requests" class="[^"]*print:hidden"/);
   });
 });

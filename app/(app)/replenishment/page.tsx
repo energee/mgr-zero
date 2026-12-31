@@ -1,23 +1,23 @@
 import { toParsViewProps } from "@/lib/mgr/pars-view";
 import { getActiveBrewery } from "@/lib/brewery";
 import { buildContext } from "@/lib/commands/context";
-import { runPageQuery as runCommand } from "@/lib/mgr/page-query";
+import { requirePagePermission, runPageQuery as runCommand } from "@/lib/mgr/page-query";
 import "@/lib/commands/all";
 import { ReplenishForm } from "./replenish-form";
 import { navTitle } from "@/lib/mgr/nav";
-import type { ReplenishmentViewModel } from "@/lib/mgr/replenishment-view";
+import type { ReplenishmentSuggestion, ReplenishmentViewModel } from "@/lib/mgr/replenishment-view";
 import { workHrefsFor } from "@/components/mgr/work-tabs";
 
 export const metadata = { title: navTitle("/replenishment") };
 
 type LocationRow = { id: string; name: string; uses: ("warehouse" | "taproom" | "storage")[] };
-type Shortfall = { skuId: string; skuName: string; onHand: number; allocated: number; atp: number; reservations: { id: string; source: string; ref: string; qty: number; orderId?: string; orderNo?: number }[] };
-type Suggestion = { skuId: string; sku: string; par: number; onHand: number; suggested: number };
+type Shortfall = { skuId: string; skuName: string; onHand: number; onTap: number; allocated: number; atp: number; reservations: { id: string; source: string; ref: string; qty: number; orderId?: string; orderNo?: number }[] };
 
 export default async function ReplenishmentPage({ searchParams }: { searchParams: Promise<{ location?: string; sku?: string }> }) {
   const { location, sku } = await searchParams;
   const brewery = await getActiveBrewery();
   const ctx = await buildContext(brewery.id);
+  requirePagePermission(ctx, "get_shortfalls", "Replenishment");
   // Only a taproom is replenished, so list_locations filters the destinations
   // in Postgres. Any other location may send the stock, whatever its uses, so
   // the sources are every location; that list also names the location a
@@ -29,7 +29,7 @@ export default async function ReplenishmentPage({ searchParams }: { searchParams
     const toLocationId = taprooms.find((t) => t.id === location)?.id ?? taprooms[0]?.id;
     const [allocations, suggestions] = toLocationId ? await Promise.all([
       runCommand("list_standing_allocations", { locationId: toLocationId }, ctx) as Promise<{ id: string; sku_id: string; qty: number; skus: { name: string } | null }[]>,
-      runCommand("replenishment_suggestions", { locationId: toLocationId }, ctx) as Promise<Suggestion[]>,
+      runCommand("replenishment_suggestions", { locationId: toLocationId }, ctx) as Promise<ReplenishmentSuggestion[]>,
     ]) : [[], []];
     return { taprooms, toLocationId, allocations, suggestions };
   };
@@ -37,7 +37,7 @@ export default async function ReplenishmentPage({ searchParams }: { searchParams
     runCommand("get_shortfalls", sku ? { skuId: sku } : {}, ctx) as Promise<Shortfall[]>,
     forTaproom(),
     runCommand("list_locations", {}, ctx) as Promise<LocationRow[]>,
-    runCommand("list_skus", {}, ctx) as Promise<{ id: string; name: string; formats: { name: string; package_type: string } | null; format_volume: { bbl_per_unit: number } | null }[]>,
+    runCommand("list_skus", {}, ctx) as Promise<{ id: string; name: string; active: boolean; formats: { name: string; package_type: string } | null; format_volume: { bbl_per_unit: number } | null }[]>,
   ]);
   const selectedLocation = taprooms.find(t => t.id === toLocationId);
   const model: ReplenishmentViewModel = {
@@ -72,11 +72,11 @@ export default async function ReplenishmentPage({ searchParams }: { searchParams
         tone: "primary",
         href: r.orderId ? `/orders/${r.orderId}` : r.source === "taproom_standing" ? `/replenishment?location=${r.ref}&sku=${shortfall.skuId}#standing-allocations` : undefined,
       }));
-      return { skuId: shortfall.skuId, onHand: shortfall.onHand, allocated: shortfall.allocated, atp: shortfall.atp, detail };
+      return { skuId: shortfall.skuId, onHand: shortfall.onHand, onTap: shortfall.onTap, allocated: shortfall.allocated, atp: shortfall.atp, detail };
     }),
     canEdit: ctx.roles.includes("admin") || ctx.roles.includes("sales"),
     skuFilter: sku,
     allShortfallsHref: `/replenishment${location ? `?location=${location}` : ""}#shortfalls`,
   };
-  return <ReplenishForm key={`${toLocationId}-${JSON.stringify(suggestions)}`} model={model} skus={skus} workHrefs={workHrefsFor(brewery.roles)} />;
+  return <ReplenishForm key={toLocationId} model={model} skus={skus} workHrefs={workHrefsFor(brewery.roles)} />;
 }

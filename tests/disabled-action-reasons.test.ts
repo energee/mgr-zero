@@ -89,7 +89,7 @@ describe("remaining named disabled-action reasons (#1122)", () => {
 
   it("explains integration setup, rather than suggesting missing form input", () => {
     const connect = renderToStaticMarkup(createElement(QboConnectionView, { configured: false }));
-    describedButton(connect, "Connect QuickBooks", /QuickBooks.*not|isn’t turned on/i);
+    describedButton(connect, "Connect QuickBooks", /QuickBooks.*Ask MGR support/i);
     expect(connect).not.toContain("Still needed:");
     const sync = renderToStaticMarkup(createElement(QboSyncView, { disabled: true }));
     describedButton(sync, "Sync QuickBooks", /connect.*QuickBooks.*sync/i);
@@ -124,7 +124,7 @@ describe("Oct 25 recheck: withheld actions say why (#1122)", () => {
       lines: [{ id: "a", sku_id: "sku-a", qty_ordered: 3, qty_picked: 3, qty_shipped: null, skus: { name: skuName } }],
       locations: [{ id: "w", name: "Warehouse" }],
     } as ShippingSnapshot;
-    const reason = describedButton(html(createElement(ShipForm, { timeZone: "UTC", snapshot, available: { bins: [], destinationBins: [], stock: [] } })), "Ship order");
+    const reason = describedButton(html(createElement(ShipForm, { canCancel: false, timeZone: "UTC", snapshot, available: { bins: [], destinationBins: [], stock: [] } })), "Ship order");
     expect(reason).toContain(skuName);
   });
 
@@ -135,8 +135,18 @@ describe("Oct 25 recheck: withheld actions say why (#1122)", () => {
       lines: [{ id: "a", sku_id: "sku-a", qty_ordered: 3, qty_picked: 3, qty_shipped: null, skus: { name: skuName } }],
       locations: [{ id: "w", name: "Warehouse" }, { id: "t", name: "Taproom" }],
     } as ShippingSnapshot;
-    const reason = describedButton(html(createElement(ShipForm, { timeZone: "UTC", snapshot, available: { bins: [], destinationBins: [], stock: [] } })), "Complete transfer");
+    const reason = describedButton(html(createElement(ShipForm, { canCancel: false, timeZone: "UTC", snapshot, available: { bins: [], destinationBins: [], stock: [] } })), "Complete transfer");
     expect(reason).toContain(skuName);
+  });
+
+  it("Complete transfer asks no reason for a line picked short: a transfer has no Reason field (#2528)", () => {
+    const form = (kind: string) => html(createElement(ShipForm, { canCancel: false, timeZone: "UTC", available: { bins: [], destinationBins: [], stock: [] }, snapshot: {
+      order: { id: "o", order_no: 8, kind, from_location_id: "w", to_location_id: "t" },
+      lines: [{ id: "a", sku_id: "sku-a", qty_ordered: 5, qty_picked: 3, qty_shipped: null, skus: { name: "Pils keg" } }],
+      locations: [{ id: "w", name: "Warehouse" }, { id: "t", name: "Taproom" }],
+    } as ShippingSnapshot }));
+    expect(describedButton(form("wholesale"), "Ship order")).toContain("a reason for shipping Pils keg short");
+    expect(describedButton(form("taproom_transfer"), "Complete transfer")).not.toContain("a reason");
   });
 
   it("Record brew day names what is still open, even after every row is confirmed", () => {
@@ -163,6 +173,8 @@ describe("Oct 25 recheck: withheld actions say why (#1122)", () => {
 
   it("Reschedule and Start run say what they wait for", () => {
     describedButton(html(createElement(PlanActions, { plannedOn: "2026-10-22" })), "Reschedule", /^Still needed: a different planned date\.$/);
+    describedButton(html(createElement(PlanActions, { plannedOn: "2026-10-22", plannedBbl: 6 })), "Save plan", /^Still needed: a different planned date or barrels\.$/);
+    describedButton(html(createElement(PlanActions, { plannedOn: "", plannedBbl: 6 })), "Save plan", /^Still needed: a planned date\.$/);
     describedButton(html(createElement(PackagingSourcePicker, { occupancies: [] })), "Start run", /^Still needed: a source tank\.$/);
   });
 

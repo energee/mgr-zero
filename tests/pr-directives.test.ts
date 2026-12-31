@@ -48,6 +48,14 @@ describe("moveDone", () => {
 - 2026-09-07 — Programs 0–4b (#185)
 `);
   });
+  // In a replacement string, $ followed by a backtick means "everything before the match".
+  it("logs an item that quotes a dollar sign as written", () => {
+    const item = "Escape `$` and $& in the shell guide";
+    const out = moveDone(`- [ ] ${item}\n`, PROGRESS, "shell guide", "2026-09-08", 201);
+    expect(out.progress).toContain(`## Done\n- 2026-09-08 — ${item} (#201)\n- 2026-09-07`);
+    const linked = `[#7](https://github.com/o/r/issues/7) — ${item}`;
+    expect(dropClosed(`- [ ] ${linked}\n`, PROGRESS, [7], "2026-09-08").progress).toContain(`— ${linked} (issue closed)\n- 2026-09-07`);
+  });
   it("throws when the target is gone (already moved)", () => {
     expect(() => moveDone(TODO, PROGRESS, "Program 9", "2026-09-08", 1)).toThrow(/matches 0/);
   });

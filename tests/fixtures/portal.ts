@@ -1,6 +1,6 @@
 import { LOC_WAREHOUSE, SKU_HAZY, SKU_PILS, SKU_STOUT } from "./demo";
-import type { ShopRelease, ShopSnapshot } from "@/lib/mgr/shop-view";
-import type { ReviewOrderSnapshot } from "@/lib/mgr/review-order-view";
+import { toShopViewProps, type ShopRelease, type ShopSnapshot } from "@/lib/mgr/shop-view";
+import { toQuotedReviewOrderViewProps, type PortalQuote, type ReviewOrderViewModel } from "@/lib/mgr/review-order-view";
 
 const SHIP_MAIN = "00000000-0000-4000-8000-0000000000d1";
 
@@ -59,21 +59,22 @@ export const ridgelineShop: ShopSnapshot = {
   suggested: [{ releaseId: "00000000-0000-4000-8000-0000000000e2", skuId: SKU_FEST, qty: 4, lastOn: "2026-09-02" }],
   // Planned batches: Festbier is open for pre-order above; Pils is planned but not released; Saison is not on this buyer's list.
   planned: [
-    { brand_name: "Festbier", planned_week: "2026-09-28", listed: true },
     { brand_name: "Pils", planned_week: "2026-09-21", listed: true },
     { brand_name: "Saison", planned_week: "2026-10-05", listed: false },
   ],
-  depositCentsPerKeg: 3000,
 };
 
-export const ridgelineReviewOrder: ReviewOrderSnapshot = {
-  ...ridgelineShop,
-  quote: {
-    quoteId: "fixture-quote", taxStatus: "pending", subtotalCents: 82800,
-    depositCents: 12000, amountBeforeTaxCents: 94800,
-    source: { id: LOC_WAREHOUSE.id, name: LOC_WAREHOUSE.name },
-    destination: { id: SHIP_MAIN, label: "Main", address1: "", city: "Phoenixville", state: "PA", zip: "" },
-    lines: ridgelineShop.catalog.filter(item => item.qty > 0).map(item => ({ ...item, amountCents: item.qty * item.unitPriceCents })),
-    deposits: [{ name: "Hazy IPA", kegSize: "half_bbl", qty: 4, unitPriceCents: 3000, amountCents: 12000 }],
-  },
+export const ridgelineQuote: PortalQuote = {
+  quoteId: "fixture-quote", taxStatus: "pending", subtotalCents: 82800,
+  depositCents: 12000, amountBeforeTaxCents: 94800,
+  source: { id: LOC_WAREHOUSE.id, name: LOC_WAREHOUSE.name },
+  destination: { id: SHIP_MAIN, label: "Main", address1: "", city: "Phoenixville", state: "PA", zip: "" },
+  lines: ridgelineShop.catalog.filter(item => item.qty > 0).map(item => ({ ...item, amountCents: item.qty * item.unitPriceCents })),
+  deposits: [{ name: "Hazy IPA", kegSize: "half_bbl", qty: 4, unitPriceCents: 3000, amountCents: 12000 }],
+};
+
+/** Review as the live cart builds it: the quote's amounts with the cart's own pallet fit. */
+export const ridgelineReviewModel: ReviewOrderViewModel = {
+  ...toQuotedReviewOrderViewProps(ridgelineQuote, { requestedShipDate: ridgelineShop.requestedDate }, ridgelineShop.catalog),
+  palletFit: toShopViewProps(ridgelineShop).summary.palletFit,
 };

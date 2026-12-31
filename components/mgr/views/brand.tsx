@@ -4,13 +4,14 @@
 // the right is what saves on its own (Sells as, compliance sheets and saved
 // COLA labels, each a thumbnail that opens). Save brand is pinned under both
 // columns so it stays in view. Sells as is one switch per packaged format (on means the
-// brand sells it: an active SKU), then the packages inside the switched-on
+// brand sells it: an active SKU) and says whether portal buyers see it, then the packages inside the switched-on
 // ones and the price group's pours, each with its prices; pours and prices
 // are edited on the price group, which the section links to. The header
-// badges carry the state a reader scrolls for: no COLA on file (a jump link to Compliance), price group or Unpriced, category, SKU
-// count. Until its first save, a new brand's right column is one note.
+// badges show COLA, price group, category, SKU count and missing package prices.
+// Missing COLA jumps to Compliance; missing prices jump to Sells as.
+// Until its first save, a new brand's right column is one note.
 // A switched-on SKU also offers Release (portal releases), and each of its
-// open releases is a row under it with Edit and Withdraw. Under Sells as, a
+// open or expired batch releases is a row under it with Edit and Withdraw. Under Sells as, a
 // Labels row gives the beer's label stock and opens it on Materials, or says
 // it is not tracked and offers Track labels; it is not drawn otherwise.
 // Style is typed against the brewery's own styles as suggestions: an
@@ -58,6 +59,7 @@ function suggestionAction(suggestion: PriceGroupSuggestion, priceGroup?: (id: st
 export function BrandView({
   model,
   controls = {},
+  canAssignPriceGroup = true,
   createAction,
   validationAttempted = false,
   messages,
@@ -82,13 +84,14 @@ export function BrandView({
 }: {
   model: BrandViewModel;
   controls?: BrandControls;
+  canAssignPriceGroup?: boolean;
   createAction?: ReactNode;
   validationAttempted?: boolean;
   messages?: ReactNode;
   footer?: ReactNode;
   /** Live: true links to pricing; false hides the action for a denied role. */
   linkRows?: boolean;
-  /** Brand editing and price-group setup both require Admin or Sales. */
+  /** Authorized pricing-page link, including read-only access. */
   pricingHref?: string;
   /** Live: per-row Edit sheets keyed by compliance row; null suppresses the drawn verb. */
   actions?: Record<string, ReactNode>;
@@ -101,7 +104,7 @@ export function BrandView({
   onSellsAs?: (row: SellsAsRow, on: boolean) => void;
   /** SKU sheet and Release controls for a row with a SKU. */
   sellsDetails?: (row: SellsAsRow) => ReactNode;
-  /** Edit and Withdraw for one open release, keyed by release id. */
+  /** Edit and Withdraw for one open or expired batch release, keyed by release id. */
   releaseActions?: (releaseKey: string) => ReactNode;
   /** Live: no permission to switch, or a switch is saving. */
   sellsDisabled?: boolean;
@@ -124,7 +127,9 @@ export function BrandView({
   return (
     <div className="@container flex min-w-0 flex-col gap-6">
       <header className="flex flex-col gap-2">
-        {E.back("Catalog", model.title, createAction, model.backHref)}
+        <div className="print:[&_:is(a,button)]:hidden">
+          {E.back("Catalog", model.title, createAction, model.backHref, !model.isNew && E.help("Brands cannot be deleted or archived. To stop selling a format, switch it off under Sells as."))}
+        </div>
         {model.badges.length ? (
           <div className="flex flex-wrap gap-1.5">
             {model.badges.map((badge) => <Fragment key={badge.key}>{E.status(badge.label, badge.tone, badge.href)}</Fragment>)}
@@ -136,10 +141,7 @@ export function BrandView({
           {E.cols(
             <RegistryInput label="Brand name" value={model.name} onChange={controls.name} required id="brand-name" error={nameError} onBlur={nameBlur} note={nameNote} />,
             // list_brands and SKU search match it; Catalog and the portal note it under the name, pickers beside it. Never on Square or SKU names.
-            <div className="flex min-w-0 flex-col gap-2">
-              {E.edit("Alias", model.alias, "text", undefined, { id: "brand-alias", onChange: controls.alias, "aria-describedby": "brand-alias-help" })}
-              <FieldDescription id="brand-alias-help">An informal name, such as a series number. Search finds it; buyers see it under the brand name in the portal.</FieldDescription>
-            </div>,
+            E.edit("Alias", model.alias, "text", undefined, { id: "brand-alias", onChange: controls.alias, help: "An informal name, such as a series number. Search finds it; buyers see it under the brand name in the portal." }),
           )}
           {/* Four short facts share a row once the column is wide enough, two by
               two below that. Style gets the most room: its names run long. ABV
@@ -152,11 +154,13 @@ export function BrandView({
               {categoryAction}
             </div>
             <div className="flex flex-col gap-1">
-              <RegistrySelect label="Price group" value={model.priceGroup} options={model.priceGroupOptions} onChange={controls.priceGroup} />
-              <FieldDescription>{model.priceGroupOptions.length === 1 && <>No price groups yet. </>}{E.link("Manage price groups", pricingHref)}</FieldDescription>
+              {canAssignPriceGroup
+                ? <RegistrySelect label="Price group" value={model.priceGroup} options={model.priceGroupOptions} onChange={controls.priceGroup} />
+                : E.fld("Price group", model.priceGroupOptions.find(option => option.value === model.priceGroup)?.label ?? "No price group")}
+              <FieldDescription>{model.priceGroupOptions.length === 1 && <>No price groups yet. </>}{E.link(canAssignPriceGroup ? "Manage price groups" : "View pricing", pricingHref)}</FieldDescription>
             </div>
           </div>
-          {model.suggestion && (model.suggestion.kind === "group"
+          {canAssignPriceGroup && model.suggestion && (model.suggestion.kind === "group"
             ? E.row(model.suggestion.title, model.suggestion.detail, suggestionAction(model.suggestion, controls.priceGroup))
             // Nothing to act on here, so the cost note is one quiet line under the price group it explains.
             : <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted-foreground">{E.status(model.suggestion.title, model.suggestion.kind === "unknown" ? "w" : "")}{model.suggestion.detail}</p>)}
@@ -170,37 +174,38 @@ export function BrandView({
           </div>
         </section>
         <section aria-label="Sells as and compliance" className="flex min-w-0 flex-col gap-3">
-          {model.isNew ? E.info("Save the brand to add SKUs and compliance.") : (
+          {model.isNew ? E.polite("Save the brand to add SKUs and compliance.") : (
             <>
-              {E.ttl("Sells as", "sells-as")}
-              <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-2">
-                <FieldDescription className="min-w-0 flex-1 basis-56">{model.sells.packages.length
-                  ? "Switch on a packaged format to create a SKU for this brand. A format alone is not a SKU."
-                  : "Add a packaged format in Catalog, then return here and switch it on to create this brand’s SKU."}</FieldDescription>
+              <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
+                {E.ttl("Sells as", "sells-as", E.help("Switching on a packaged format creates this brand’s SKU for it. A format alone is not a SKU. On the portal means buyers on a sale channel with a price see it there, even with none in stock. To take it off, switch off Orderable from stock in Edit SKU and withdraw any open release.", "About Sells as"))}
                 {formatAction !== undefined ? formatAction : E.btn("Manage formats", "g")}
               </div>
-              {model.sells.packages.map((row) => (
-                <div key={row.formatId}>{E.row(nameAndFacts(row.name, row.prices), "", (
+              {!model.sells.packages.length && E.polite("No packaged formats yet. Add one in Catalog, then switch it on here.")}
+              {model.sells.packages.map((row) => {
+                const missing = row.on && row.prices === "Unpriced";
+                const price = missing && linkRows ? E.link(row.prices, pricingHref) : row.prices;
+                return <div key={row.formatId}>{E.row(nameAndFacts(row.name, <>{price}{row.on && ` · ${row.portal}`}{row.on && row.warning && ` · ${row.warning}`}</>), "", (
                   <span className="flex items-center gap-2">
                     {sellsDetail(row, sellsDetails)}
                     {E.sw(row.on, `Sells as ${row.name}`, onSellsAs && ((on) => onSellsAs(row, on)), sellsDisabled)}
                   </span>
-                ))}
+                ), missing || (row.on && row.warning) ? "w" : "")}
                 {/* A release's detail ends with its order-by date, so the row's two-line clamp is lifted. */}
                 {row.releases.map((release) => <div key={release.key} className="[&_[data-slot=item-description]]:line-clamp-none">{E.row(release.title, release.detail,
                   releaseActions ? releaseActions(release.key) : <>{E.act("Edit")}{E.act("Withdraw")}</>)}</div>)}
-                </div>
-              ))}
+                </div>;
+              })}
               {sellsMessages}
               {model.sells.contents.map((line) => <div key={line.key}>{E.row(nameAndFacts(line.label, line.prices))}</div>)}
               {/* Pours are the group's servings, not SKUs: listed with what the beer sells as, tagged instead of switched. */}
               {model.sells.pours.map((pour) => <div key={pour.key}>{E.row(nameAndFacts(pour.name, `${pour.size} · ${pour.prices}`), "", "Pour")}</div>)}
               {model.sells.unpriced
-                ? E.info("Choose a price group and save the brand before adding pours or setting prices.")
-                : <FieldDescription>
-                  {model.sells.pours.length ? "Pours are servings from the tap, shared by every brand on this price group." : "No pours on this price group yet. Pours are servings from the tap, not SKUs."}
-                  {linkRows !== false && <> {E.link("Edit pours", linkRows ? model.sells.priceGroupHref : undefined)}</>}
-                </FieldDescription>}
+                ? E.polite(canAssignPriceGroup ? "Choose a price group and save to add pours or set prices." : "An Admin or Pricing Manager can assign a price group to add pours or set prices.")
+                : <div className="flex items-center gap-1 text-sm text-muted-foreground">
+                  {!model.sells.pours.length && "No pours on this price group yet."}
+                  {linkRows !== false && E.link(canAssignPriceGroup ? "Edit pours" : "View pours", linkRows ? model.sells.priceGroupHref : undefined)}
+                  {E.help("Pours are servings from the tap, not SKUs. Every brand on this price group shares them.", "About pours")}
+                </div>}
               {model.labels && (model.labels.href
                 ? E.nav("Labels", model.labels.detail, "", undefined, model.labels.href)
                 : E.row("Labels", model.labels.detail, labelAction !== undefined ? labelAction : E.act("Track labels")))}
@@ -221,14 +226,12 @@ export function BrandView({
           )}
         </section>
       </div>
-      {/* Still a note (#1311), in one sentence; quiet text here, because the page already ends in the Save bar. */}
-      {!model.isNew && <FieldDescription role="note">Brands cannot be deleted or archived; to stop selling a format, switch it off under Sells as.</FieldDescription>}
       {/* Save stays in view under both columns: the switches and compliance
           rows above it save on their own, the fields only with this button.
           --bar is the surface the view sits on (the page, or a sheet's
           popover); the shadow paints it over the host's bottom padding, so
           no row shows under the bar. */}
-      <footer data-brand-footer className="sticky bottom-0 z-10 flex flex-wrap items-center justify-end gap-x-4 gap-y-2 border-t bg-(--bar) py-3 shadow-[0_2rem_0_var(--bar)] [--bar:var(--background)] in-data-[slot=sheet-content]:[--bar:var(--popover)]">
+      <footer data-brand-footer className="sticky bottom-0 z-10 flex flex-wrap items-center justify-end gap-x-4 gap-y-2 border-t bg-(--bar) py-3 shadow-[0_2rem_0_var(--bar)] [--bar:var(--background)] in-data-[slot=sheet-content]:[--bar:var(--popover)] print:static">
         {messages}
         {footer !== undefined ? footer : E.submit("Save brand", { submitting: busy, reason: brandAbvError(model.abv) ?? submitReason(model.name.trim() ? [] : ["a brand name"]), className: "w-full md:w-fit" })}
       </footer>

@@ -39,6 +39,28 @@ describe("item 1: Reading from each tile, back to where it opened", () => {
     expect(html).toContain('href="/cellar/o2/reading?from=/cellar"');
   });
 
+  it("marks only Today's overdue tanks in both layouts without restoring gravity or temperature", () => {
+    const model = toCellarMapViewProps(vessels, two, {}, {}, reading, "UTC", new Date("2026-12-29T12:00:00Z"), [
+      { reason: "fermentation_reading_overdue", subjectId: "o1" },
+      { reason: "packaging_pending", subjectId: "o2" },
+    ]);
+    expect(model.tiles.map(tile => tile.overdue)).toEqual([true, false, undefined]);
+    for (const layout of ["Tiles", "Rows"] as const) {
+      const html = renderToStaticMarkup(createElement(CellarMapView, { model: { ...model, layout } }));
+      expect(html).toContain("Overdue");
+      expect(html).not.toContain("°P");
+      expect(html).not.toContain("°F");
+    }
+    expect(toCellarMapViewProps(vessels, two).tiles.some(tile => tile.overdue)).toBe(false);
+  });
+
+  // Two loose pieces in the tile's flex line became two columns, and the tank's name broke between its letters (#2737).
+  it("draws a tile's tank and beer as one run of text", () => {
+    const model = toCellarMapViewProps([{ ...vessels[0], name: "FV10" }], [{ ...two[0], brand_name: "Orchard Row Saison" }], {}, {}, reading);
+    const html = renderToStaticMarkup(createElement(CellarMapView, { model }));
+    expect(html).toMatch(/<span class="min-w-0">FV10 <span class="[^"]*">Orchard Row Saison[^<]*<\/span><\/span>/);
+  });
+
   it("returns to Cellar, Batches or the batch the sheet opened from, else the vessel", () => {
     const batch = "/batches/0f8fad5b-d9cb-469f-a165-70867728950e";
     expect(readingReturnHref("/cellar", "v1")).toBe("/cellar");
@@ -77,7 +99,7 @@ describe("item 2: cellar forms open on their tank", () => {
   it("Transfer and Addition start on the occupancy they were opened for", () => {
     const { occupancies } = cellarTransferPils;
     const chosen = occupancies[1].occupancy_id;
-    const transfer = renderToStaticMarkup(createElement(CellarTransferForm, { occupancies, vessels: cellarTransferPils.vessels, plannedBatches: [], brands: [], recipes: [], today: "2026-09-08", fromId: chosen }));
+    const transfer = renderToStaticMarkup(createElement(CellarTransferForm, { occupancies, vessels: cellarTransferPils.vessels, plannedBatches: [], brands: [], recipes: [], today: "2026-09-08", addVesselHref: null, fromId: chosen }));
     expect(transfer).toContain(`Remainder in ${occupancies[1].vessel_name}`);
     const addition = renderToStaticMarkup(createElement(CellarAdditionForm, { occupancies, materials: cellarAdditionCitra.materials, lotsByMaterial: cellarAdditionCitra.lotsByMaterial, today: cellarAdditionCitra.today, occupancyId: chosen }));
     expect(addition).not.toContain("a tank");

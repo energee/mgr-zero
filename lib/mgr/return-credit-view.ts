@@ -3,7 +3,7 @@
 import { docNo } from "./doc-no";
 import { money } from "./money";
 import { orderLineCents } from "./order-view";
-import { isNumber, numberNotationError } from "./quantity-input";
+import { fromTicks, isNumber, numberNotationError, toTicks } from "./quantity-input";
 import { submitReason } from "./submit-reason";
 
 export type ReturnCreditLineView = {
@@ -21,6 +21,8 @@ export type ReturnCreditViewModel = {
   backTo: string;
   backHref?: string;
   title: string;
+  refusedHref?: string;
+  qtyRefused: number;
   lines: ReturnCreditLineView[];
   reasons: string[];
   returnTo: string;
@@ -35,6 +37,7 @@ export type ReturnCreditViewModel = {
 
 export type ReturnCreditSnapshot = {
   refusedDeliveryId?: string;
+  refusedHref?: string;
   backHref?: string;
   order?: {
     id: string;
@@ -48,6 +51,7 @@ export type ReturnCreditSnapshot = {
     qty_shipped: number | null;
     qty_returning: number;
     qty_returnable?: number;
+    qty_refused?: number;
     unit_price_cents: number;
     skus: { name: string } | null;
     /** A keg_deposit invoice line refunds its deposit (whole kegs, no
@@ -59,6 +63,33 @@ export type ReturnCreditSnapshot = {
   locations: { id: string; name: string }[];
   reason?: "damaged" | "wrong_item" | "unsold" | "";
 };
+
+export type ReturnDeposit = { id: string; matches: boolean; qtyReturnable: number };
+
+/** Only typed values live in state. Never suggest a mismatched charge, but
+ * count refunds staff enter on that order line against its warning. */
+export function returnQuantities(lines: { id: string; deposit?: ReturnDeposit }[], typed: Record<string, string>) {
+  let quantities = typed;
+  let unmatched = 0;
+  for (const { id, deposit } of lines) {
+    if (!deposit) continue;
+    const qty = Number(typed[id]);
+    if (!Number.isInteger(qty) || qty <= 0) continue;
+    const entered = typed[deposit.id];
+    if (!deposit.matches) {
+      const invalid = returnQuantityError(entered ?? "", { step: "1", maxReturning: deposit.qtyReturnable });
+      const refunded = invalid ? 0 : Number(entered ?? 0);
+      unmatched += Math.max(0, qty - refunded);
+    } else if (entered === undefined) {
+      if (quantities === typed) quantities = { ...typed };
+      quantities[deposit.id] = String(Math.min(qty, deposit.qtyReturnable));
+    }
+  }
+  let warning;
+  if (unmatched === 1) warning = "1 keg comes back but its deposit is not refunded";
+  if (unmatched > 1) warning = `${unmatched} kegs come back but their deposits are not refunded`;
+  return { quantities, warning };
+}
 
 /** The command value and the chip label for each return reason, in chip order.
  *  The label carries the consequence because the reason decides whether the
@@ -87,16 +118,26 @@ export function returnQuantityError(qty: string, line: Pick<ReturnCreditLineView
 }
 
 /** Only beer needs a disposition; empty-keg check-in needs a destination but
- * a refund on its own asks for neither. */
-export function returnCreditReason({ lines, quantities, reason, locationId, binMissing, returnEmptyKegs = false }: {
-  lines: ReturnCreditLineView[]; quantities: Record<string, string>; reason: string; locationId: string; binMissing: boolean; returnEmptyKegs?: boolean;
+ * a refund on its own asks for neither. `returning` is the lines about to be
+ * sent (buildReturnLines): return_shipment refuses one whose shipped sources do
+ * not add up to its quantity, so that line's beer is named here first. */
+export function returnCreditReason({ lines, quantities, returning = [], reason, locationId, binMissing, returnEmptyKegs = false }: {
+  lines: ReturnCreditLineView[]; quantities: Record<string, string>; returning?: { invoiceLineId: string; qty: number; sources?: { qty: number }[] }[];
+  reason: string; locationId: string; binMissing: boolean; returnEmptyKegs?: boolean;
 }): string | null {
-  const missing = lines.filter(line => returnQuantityError(quantities[line.key] ?? "", line)).map(line => `a valid quantity for ${line.name}`);
+  const invalid = lines.filter(line => returnQuantityError(quantities[line.key] ?? "", line));
+  const missing = invalid.map(line => `a valid quantity for ${line.name}`);
   if (!missing.length && !lines.some(line => Number(quantities[line.key]) > 0)) missing.push("a quantity to return");
   const returningBeer = lines.some(line => line.step !== "1" && Number(quantities[line.key]) > 0);
   if (returningBeer && !reason) missing.push("a reason");
   if ((returningBeer || returnEmptyKegs) && !locationId) missing.push("a return location");
   if ((returningBeer || returnEmptyKegs) && binMissing) missing.push("a return bin");
+  for (const line of lines) {
+    const sent = returning.find(item => item.invoiceLineId === line.key);
+    if (!sent?.sources || invalid.includes(line)) continue;
+    const sourceTicks = sent.sources.reduce((ticks, source) => ticks + toTicks(source.qty), 0);
+    if (sourceTicks !== toTicks(sent.qty)) missing.push(`shipped source quantities that add up to ${sent.qty} for ${line.name}`);
+  }
   return submitReason(missing);
 }
 
@@ -104,7 +145,7 @@ export function returnCreditReason({ lines, quantities, reason, locationId, binM
  *  lines come back as stock (and, when damaged, go to loss); keg deposit lines
  *  refund whole kegs' deposits in the same credit memo and move no stock. */
 export function toReturnCreditViewProps({
-  order, invoice, lines, locations, reason = "damaged", backHref, returnLocationId, refusedDeliveryId }: ReturnCreditSnapshot): ReturnCreditViewModel {
+  order, invoice, lines, locations, reason = "damaged", backHref, returnLocationId, refusedDeliveryId, refusedHref }: ReturnCreditSnapshot): ReturnCreditViewModel {
   const destinationId = returnLocationId ?? order?.from_location_id ?? "";
   const from = locations.find((l) => l.id === destinationId);
   const returnToOptions = locations.map(l => ({ id: l.id, label: l.id === order?.from_location_id ? `${l.name} · original fulfillment source` : l.name }));
@@ -112,6 +153,7 @@ export function toReturnCreditViewProps({
   const inv = docNo("INV", invoice.invoice_no, "Invoice");
   const creditCents = lines.reduce((n, l) => n + orderLineCents(Number(l.qty_returning), Number(l.unit_price_cents) + (l.one_way_fee_cents ?? 0)), 0);
   const returningBeer = lines.some(line => line.kind !== "keg_deposit" && Number(line.qty_returning) > 0);
+  const refunding = lines.some(line => line.kind === "keg_deposit" && line.qty_returning > 0);
   const tape: [string, string][] = [];
   for (const l of lines) {
     const qty = Number(l.qty_returning);
@@ -121,7 +163,8 @@ export function toReturnCreditViewProps({
       tape.push([`${qty} ${short} · deposit refund`, money(-orderLineCents(qty, Number(l.unit_price_cents)))]);
       continue;
     }
-    tape.push([`+${qty} ${short} · return in`, destName]);
+    if (refunding) tape.push([`${qty} ${short} · beer credit`, money(-orderLineCents(qty, l.unit_price_cents))]);
+    if (reason) tape.push([`+${qty} ${short} · return in`, destName]);
     if (l.one_way_fee_cents) tape.push([`${qty} ${short} · one-way keg fee`, money(-orderLineCents(qty, l.one_way_fee_cents))]);
     if (reason === "damaged") tape.push([`−${qty} ${short} · loss · damaged`, "not sellable"]);
   }
@@ -129,16 +172,19 @@ export function toReturnCreditViewProps({
   return {
     backTo: order ? docNo("ORD", order.order_no, "Order") : inv,
     backHref,
-    title: "Beer return",
+    title: refusedDeliveryId ? "Refused beer return" : "Beer return",
+    refusedHref,
+    qtyRefused: fromTicks(lines.reduce((total, line) => total + toTicks(line.qty_refused ?? 0), 0)),
     lines: lines.map((l) => {
       const shipped = Number(l.qty_shipped ?? 0);
       const maxReturning = Number(l.qty_returnable ?? shipped);
       const deposit = l.kind === "keg_deposit";
       const original = deposit ? `deposit on ${shipped} kegs` : `shipped ${shipped}`;
+      const refused = l.qty_refused ? ` · ${l.qty_refused} refused at delivery` : "";
       return {
         key: l.id,
         name: l.skus?.name ?? "Line",
-        detail: `${original} · ${maxReturning} remaining to ${deposit ? "refund" : "return"}`,
+        detail: `${original}${refused} · ${maxReturning} remaining to ${deposit ? "refund" : "return"}`,
         qty: Number(l.qty_returning),
         shipped,
         maxReturning,
@@ -152,7 +198,7 @@ export function toReturnCreditViewProps({
     reason: RETURN_REASONS.findIndex(entry => entry.id === reason),
     returningBeer,
     creditInfo: `Credited at the price on ${inv}, not today’s price group.`,
-    tape: returningBeer && !reason ? [] : tape,
-    note: refusedDeliveryId ? "Check in only refused beer here. Return accepted beer separately from the invoice." : "Full kegs return their shells automatically. For a deposit-only refund, check in empty kegs here only if they are arriving now.",
+    tape: returningBeer && !reason && !refunding ? [] : tape,
+    note: refusedDeliveryId ? "Refused beer only. Return accepted beer from the invoice." : "A full keg also returns its shell.",
   };
 }

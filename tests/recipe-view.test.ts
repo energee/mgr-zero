@@ -21,7 +21,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { RecipeView } from "@/components/mgr/views/recipe";
 import { RecipeNumbersView } from "@/components/mgr/views/recipe-numbers";
 import { describe, expect, it } from "vitest";
-import { basePickOptions, batchTotalText, draftBlocker, draftIbu, figureStrip, gravityBlockerText, gristKey, gristShares, ingredientCells, ingredientPack, loadedNotice, materialsNowGive, movedBatchesText, noMashText, packRounding, RECIPE_NUMBERS, recipeHistory, recipePageTitle, storedRecipeNote, toRecipePageModel, versionInput, versionNumbers, versionToDraft, waterFacts, type RecipeDraft, type RecipeFigures, type RecipeIngredientView, type RecipeOutcome, type RecipePack, type RecipeSnapshot } from "@/lib/mgr/recipe-view";
+import { basePickOptions, batchTotalText, draftBlocker, draftIbu, figureStrip, gravityBlockerText, gristKey, gristShares, ingredientCells, ingredientPack, loadedNotice, materialsNowGive, movedBatchesText, noMashText, packRounding, RECIPE_NUMBERS, recipeHistory, recipePageTitle, resizeRecipe, storedRecipeNote, toRecipePageModel, versionInput, versionNumbers, versionToDraft, waterFacts, type RecipeDraft, type RecipeFigures, type RecipeIngredientView, type RecipeOutcome, type RecipePack, type RecipeSnapshot } from "@/lib/mgr/recipe-view";
 import { ibuText } from "@/lib/recipe-ibu";
 import type { IngredientLine, MashStep } from "@/lib/mgr/recipe-process-view";
 import { sgToPlato } from "@/lib/recipe-gravity";
@@ -46,6 +46,29 @@ const snapshot: RecipeSnapshot = {
   waterAdditions: [{ material_id: "m-gypsum", qty: 40, unit: "g", stage: "mash" }],
   ogPlato: null, fgPlato: null, abv: null, ibu: { kind: "none", reason: "no predicted OG" },
 };
+
+describe("recipe batch size", () => {
+  const draft = versionToDraft({ ...snapshot, version: { ...version, batch_bbl: 15, mash_water_gal: 400, sparge_water_gal: 250, pre_boil_bbl: 17 },
+    waterAdditions: [{ material_id: "gyp", qty: 120, unit: "g", stage: "mash" }] })!;
+
+  it("resizes the editable totals and saves them without changing rates or pH", () => {
+    const doubled = resizeRecipe(draft, "30");
+    expect(versionInput("r1", doubled, false, 1)).toMatchObject({
+      process: { batchBbl: 30, preBoilBbl: 34 },
+      water: { mashGal: 800, spargeGal: 500, targetMashPh: 5.3, additions: [{ qty: 240 }] },
+    });
+    expect(doubled.lines).toEqual(draft.lines);
+    expect(resizeRecipe(doubled, "10")).toMatchObject({ numbers: { preBoil: "11.333" },
+      water: { mashGal: "266.67", spargeGal: "166.67", additions: [{ qty: 80 }] } });
+  });
+
+  it("keeps amounts without a ratio and preserves blank and zero fields", () => {
+    for (const size of ["", "0", "1e1"]) expect(resizeRecipe(draft, size)).toMatchObject({ ...draft, batchBbl: size });
+    expect(resizeRecipe({ ...draft, batchBbl: "" }, "30")).toEqual({ ...draft, batchBbl: "30" });
+    expect(resizeRecipe({ ...draft, water: { ...draft.water, mashGal: "", spargeGal: "0" } }, "30").water)
+      .toMatchObject({ mashGal: "", spargeGal: "0" });
+  });
+});
 
 it("names recipe tabs and the page with the recipe alone, whichever copy is shown (#1255)", () => {
   expect(recipePageTitle(snapshot)).toBe("Pale");
@@ -927,12 +950,13 @@ describe("a recipe that starts from a base (docs/plans/recipe-base.md)", () => {
       fermentationSchedule: [{ name: "Secondary", kind: "conditioning", tempF: 65, days: 14 }],
       water: { targetProfileId: "p1", sourceProfileId: "", mashGal: "100", spargeGal: "", targetMashPh: "5.3", additions: [{ materialId: "m-gypsum", qty: 40, unit: "g", stage: "mash" }] },
     };
-    expect(versionInput("r-final", draft, true)).toEqual({
-      recipeId: "r-final", mashSchedule: [], fermentationSchedule: draft.fermentationSchedule, process: { batchBbl: 10 }, note: "Fruit",
+    expect(versionInput("r-final", draft, true, 2)).toEqual({
+      recipeId: "r-final", expectedVersion: 2, mashSchedule: [], fermentationSchedule: draft.fermentationSchedule, process: { batchBbl: 10 }, note: "Fruit",
       ingredients: [{ materialId: "m-fruit", perBblQty: 20, stage: "fermentation", timingMinutes: undefined }],
     });
     // A recipe without a base saves everything, as before.
-    expect(versionInput("r1", draft, false)).toMatchObject({
+    expect(versionInput("r1", draft, false, 0)).toMatchObject({
+      expectedVersion: 0,
       mashSchedule: draft.mashSchedule, brewhouseEfficiency: 0.75, yeastAttenuation: 0.78, boilMinutes: 60,
       process: { batchBbl: 10, preBoilBbl: 12, knockoutTempF: 66 }, water: { targetProfileId: "p1", mashGal: 100, additions: draft.water.additions },
     });

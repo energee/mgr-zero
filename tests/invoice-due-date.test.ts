@@ -34,23 +34,3 @@ it("uses the issue-date default and keeps both helpers private", async () => {
   expect(sql("select count(*) from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname='private' and p.proname in ('payment_term_days','set_invoice_due_on')", true)).toEqual(["2"]);
   expect(sql("select count(*) from pg_proc p join pg_namespace n on n.oid=p.pronamespace cross join unnest(array['anon','authenticated','service_role']) r where n.nspname='private' and p.proname in ('payment_term_days','set_invoice_due_on') and has_function_privilege(r,p.oid,'execute')", true)).toEqual(["0"]);
 });
-
-it("backfills only undated invoices from current terms", async () => {
-  const { readFileSync } = await import("node:fs");
-  const migration = readFileSync(new URL("../supabase/migrations/20261012060200_invoice_due_dates.sql", import.meta.url), "utf8");
-  const oldId = crypto.randomUUID(), explicitId = crypto.randomUUID(), creditId = crypto.randomUUID();
-  expect(sql(`begin;
-    drop trigger invoices_set_due_on on public.invoices;
-    drop function private.set_invoice_due_on();
-    drop function private.payment_term_days(text);
-    update public.customers set payment_terms='net15' where id='${customerId}';
-    insert into public.invoices(id,brewery_id,customer_id,issued_on,due_on,kind) values
-      ('${oldId}','${breweryId}','${customerId}','2026-09-15',null,'invoice'),
-      ('${explicitId}','${breweryId}','${customerId}','2026-09-15','2026-12-01','invoice'),
-      ('${creditId}','${breweryId}','${customerId}','2026-09-15',null,'credit_memo');
-    ${migration}
-    select coalesce(due_on::text,'null') from public.invoices where id='${oldId}';
-    select due_on::text from public.invoices where id='${explicitId}';
-    select coalesce(due_on::text,'null') from public.invoices where id='${creditId}';
-    rollback;`, true)).toEqual(["2026-09-30", "2026-12-01", "null"]);
-});

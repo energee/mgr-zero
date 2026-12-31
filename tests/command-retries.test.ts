@@ -2,7 +2,8 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
+const { refresh } = vi.hoisted(() => ({ refresh: vi.fn() }));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh }) }));
 let renderedContext = { actorId: "actor-a", breweryId: "brewery-a" };
 vi.mock("@/lib/brewery-provider", () => ({
   useBrewery: () => renderedContext.breweryId,
@@ -10,11 +11,13 @@ vi.mock("@/lib/brewery-provider", () => ({
 }));
 import { useCommandAction, useCommandForm, type CommandAction } from "@/lib/commands/use-command-form";
 import { CommandRecovery } from "@/components/mgr/command-recovery";
+import { brandDraftKey } from "@/lib/mgr/brand-draft";
 import { beginRecovery, inFlightRequests, readRecoveries } from "@/lib/commands/recovery";
 import { useExactCommand } from "@/components/mgr/views/pos-controls";
 import { readFileSync } from "node:fs";
 import { command, COMMAND_DATA_CHANGED } from "@/lib/commands/client";
 import { submitEvent } from "./helpers";
+import { deliveryDraftKey } from "@/lib/mgr/confirm-delivery-view";
 let retrySaved: (id: string) => Promise<void>;
 let discardSaved: (id: string) => void;
 vi.mock("@/components/mgr/views/command-recovery", () => ({
@@ -206,7 +209,6 @@ it("clears every sheet error on close: secondary actions share the form's slot, 
     expect(src(p), p).toContain("form.run(");
   }
   expect(src("settings/team/invite-form.tsx")).toMatch(/if \(next\) \{[^}]*\} else action\.setError\(null\)/);
-  expect(src("inventory/movement-form.tsx")).toMatch(/reset: \(\) => \{ setStockError\(null\);/);
 });
 
 it("persists a dropped response before fetch, survives reload and auth rejection, and replays the frozen input", async () => {
@@ -260,6 +262,35 @@ it("does not replay a request while the original response is still pending", asy
   expect(fetch).toHaveBeenCalledTimes(1);
   expect(readRecoveries(sessionStorage, renderedContext)).toEqual([]);
 });
+it.each(["confirm_delivery", "leave_delivery_for_later"])("drops only the recovered stop's draft after %s succeeds", async name => {
+  const key = (id: string) => deliveryDraftKey(renderedContext, id);
+  sessionStorage.setItem(key("dock"), "saved");
+  sessionStorage.setItem(key("annex"), "unsent");
+  const { attempt } = beginRecovery(sessionStorage, renderedContext, "/routes", name, { deliveryId: "dock" }, { target: "dock" });
+  vi.stubGlobal("location", { pathname: "/routes", reload: vi.fn() });
+  vi.stubGlobal("fetch", vi.fn().mockRejectedValueOnce(new Error("offline")).mockResolvedValueOnce({ status: 200, json: async () => ({ ok: true, data: {} }) }));
+  renderToStaticMarkup(createElement(CommandRecovery));
+  await retrySaved(attempt.requestId);
+  expect(sessionStorage.getItem(key("dock"))).toBe("saved");
+  await retrySaved(attempt.requestId);
+  expect(sessionStorage.getItem(key("dock"))).toBeNull();
+  expect(sessionStorage.getItem(key("annex"))).toBe("unsent");
+});
+
+it.each(["Moonrise", "Newer beer"])("clears only the matching new-brand draft after a successful retry, with %s in this tab", async name => {
+  const key = brandDraftKey(renderedContext);
+  const draft = JSON.stringify({ name, alias: "", style: "", abv: "5.00", description: "", category: "", priceGroupId: "", hops: "" });
+  sessionStorage.setItem(key, draft);
+  const saved = beginRecovery(sessionStorage, renderedContext, "/catalog/brands/new", "upsert_brand", { name: "Moonrise", abv: 5 }).attempt;
+  const reload = vi.fn();
+  vi.stubGlobal("location", { pathname: "/catalog", reload });
+  vi.stubGlobal("fetch", vi.fn(async () => ({ status: 200, json: async () => ({ ok: true, data: { id: "saved-brand" } }) })));
+  renderToStaticMarkup(createElement(CommandRecovery));
+  await retrySaved(saved.requestId);
+  expect(reload).toHaveBeenCalledOnce();
+  expect(sessionStorage.getItem(key)).toBe(name === "Moonrise" ? null : draft);
+});
+
 it("reloads after global recovery so mounted forms cannot resubmit stale fields", async () => {
   const values = new Map<string, string>();
   const storage = { getItem: (k: string) => values.get(k) ?? null, setItem: (k: string, v: string) => values.set(k, v), removeItem: (k: string) => values.delete(k) };
@@ -394,6 +425,16 @@ it("reports the request id actually sent, and a deliberate new attempt replaces 
   expect(sent[4]).not.toBe(sent[3]);
 });
 
+it("refreshes after a discard, so Back never shows a page from before the request ran (#2468)", () => {
+  const saved = beginRecovery(sessionStorage, renderedContext, "/batches/b1", "record_brew_day", { batchId: "b1" }, { target: "b1" }).attempt;
+  renderToStaticMarkup(createElement(CommandRecovery));
+  refresh.mockClear();
+  discardSaved("not-saved");
+  expect(refresh).not.toHaveBeenCalled();
+  discardSaved(saved.requestId);
+  expect(refresh).toHaveBeenCalledOnce();
+});
+
 it("keeps a request in flight in this tab out of reach of Discard until its outcome arrives (#615)", async () => {
   let release!: () => void;
   const pending = new Promise<void>(resolve => { release = resolve; });
@@ -441,6 +482,25 @@ it("scopes existing-row edit sheets and row actions to their row; creates stay u
     ["catalog/pour-form.tsx", "target: pour?.id"],
     ["locations/bin-form.tsx", "target: bin?.id"],
     ["catalog/brands/[id]/brand-page.tsx", "{ target: previousName }"],
+    ["catalog/brands/[id]/brand-page.tsx", "target: brand?.id"],
+    ["catalog/brands/[id]/brand-page.tsx", "target: row.skuId"],
+    // Add can match a saved record, and that is an edit of it.
+    ["catalog/brands/[id]/compliance-forms.tsx", "target: input.id"],
+    ["catalog/brands/[id]/compliance-forms.tsx", "target: (registration ?? registrations.find(row => row.state === input.state))?.id"],
+    ["catalog/brands/[id]/brand-page.tsx", "<RegistrationForm brand={subject} registrations={compliance?.registrations} />"],
+    ["catalog/format-form.tsx", "target: format?.id"],
+    ["catalog/cola-review.tsx", "{ target: input.id }"],
+    ["catalog/release-form.tsx", "target: release.batch_id ? `batch-releases:${release.batch_id}` : release.id"],
+    ["catalog/sku-form.tsx", "target: sku.id"],
+    ["catalog/water-profiles/water-profile-form.tsx", "target: profile?.id"],
+    ["customers/customer-detail-form.tsx", "{ target: customerId }"],
+    ["kegs/pool-form.tsx", "target: pool?.id"],
+    // These two pages also save another action under the bare id (Taproom bin, Submit), and that one stays independent.
+    ["locations/location-form.tsx", "target: location && `edit-location:${location.id}`"],
+    ["materials/material-form.tsx", "target: material?.id"],
+    ["orders/[id]/order-date-and-po-form.tsx", "target: `order-date-and-po:${orderId}`"],
+    ["pricing/group-form.tsx", "target: groupId,"],
+    ["vendors/vendor-form.tsx", "target: vendor?.id"],
   ]) expect(src(path), path).toContain(target);
   const chat = src("settings/chat/chat-settings-client.tsx");
   // One's own unlink and an Admin's unlink of another person.

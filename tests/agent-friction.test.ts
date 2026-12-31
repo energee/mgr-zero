@@ -1,6 +1,7 @@
 // tests/agent-friction.test.ts — the weekly report lands in a public issue, so it may hold
 // only tool names, error codes, input paths, sanitized client names and counts.
 import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { renderFrictionReport, type FrictionReport } from "@/lib/agent/friction";
 import { makeBrewery, makeStaff, sql } from "./helpers";
@@ -77,6 +78,14 @@ describe("agent friction report", () => {
     expect(markdown).toContain("| find_operations |");
     expect(markdown).toContain("| other |");
     expect(markdown).not.toContain("ridgeline");
+  });
+
+  it("names every tool the agent servers register", () => {
+    const source = ["mcp-tools", "slack-routine-tools"].map(file => readFileSync(`lib/agent/${file}.ts`, "utf8")).join("\n");
+    const tools = [...source.matchAll(/registerTool\("([a-z_]+)"/g)].map(match => match[1]);
+    expect(tools).toEqual(expect.arrayContaining(["leave_note", "request_feature"]));
+    const markdown = renderFrictionReport({ ...empty, operations: tools.map(name => ({ name, calls: 1, refused: 0, failed: 0 })) }, () => false);
+    expect(tools.filter(name => !markdown.includes(`| ${name} |`))).toEqual([]);
   });
 
   it("names Ask MGR and a removed agent", () => {

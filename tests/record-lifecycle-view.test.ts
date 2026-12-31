@@ -1,6 +1,7 @@
 import { Children, createElement, isValidElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
+import { helpTexts } from "./help-texts";
 import { BrandView } from "../components/mgr/views/brand";
 import { LocationsView } from "../components/mgr/views/locations";
 import { WaterProfilesView } from "../components/mgr/views/water-profiles";
@@ -46,36 +47,28 @@ describe("record lifecycle availability (#1311)", () => {
     expect(getCommandDefinition("delete_tap_interval")).toBeUndefined();
   });
 
-  // The owner kept these notes (#1311) and cut each to one sentence (#1512, #1518).
-  // A note is an alert box, or (Brand) a quiet paragraph; both carry role="note".
-  const lifecycleNote = (html: string, pattern: RegExp) =>
-    (html.match(/<p[^>]*role="note"[^>]*>[\s\S]*?<\/p>|<[^>]*role="note"[^>]*>[\s\S]*?<\/div><\/div>/g) ?? []).map(note => note.replace(/<[^>]+>/g, "").trim()).find(note => pattern.test(note));
-
-  it("Brand explains unsupported lifecycle actions in one sentence, without a fake removal control", () => {
-    const html = renderToStaticMarkup(createElement(BrandView, { model: toBrandViewProps(brandHazy) }));
-    expect(lifecycleNote(html, /cannot be deleted or archived/)).toMatch(/^[^.]+\.$/);
-    expect(html).not.toMatch(/<button[^>]*>\s*(Delete|Archive)\s*<\/button>/);
-  });
-
-  // Their one-sentence rule is the page's intro, so it sits behind the title's ⓘ (E.help) rather than in a box.
+  // The owner kept these notes (#1311); each sits behind the ⓘ (E.help) of the title it is about, not in a box.
   it.each([
-    ["Water profiles", createElement(WaterProfilesView, { model: toWaterProfilesViewProps({ profiles: waterProfiles }) })],
-    ["Locations", createElement(LocationsView, { model: toLocationsViewProps(locationsList) })],
-  ] as const)("%s keeps its lifecycle rule behind the title's ⓘ, without a fake removal control", (_name, view) => {
+    ["Brand", createElement(BrandView, { model: toBrandViewProps(brandHazy) }), "To stop selling a format, switch it off under Sells as."],
+    ["Water profiles", createElement(WaterProfilesView, { model: toWaterProfilesViewProps({ profiles: waterProfiles }) }), "edit a mistaken one instead"],
+    ["Locations", createElement(LocationsView, { model: toLocationsViewProps(locationsList) }), "an admin can rename one or change its uses"],
+  ] as const)("%s keeps its lifecycle rule behind the title's ⓘ, without a fake removal control", (name, view, instead) => {
     const html = renderToStaticMarkup(view);
     expect(html).toMatch(/<\/h1><button[^>]*aria-label="About this page"/);
+    const rule = helpTexts(view)["this page"];
+    expect(rule).toContain(`${name === "Brand" ? "Brands" : name} cannot be deleted or archived`);
+    expect(rule).toContain(instead);
     expect(html).not.toMatch(/<button[^>]*>\s*(Delete|Archive)\s*<\/button>/);
   });
 
-  it("says in one sentence that a vendor is deactivated, not deleted", () => {
-    expect(lifecycleNote(renderToStaticMarkup(createElement(VendorView, { model: vendorEdit })), /cannot be deleted/)).toMatch(/^[^.]+\.$/);
+  it("says that a vendor is deactivated, not deleted, behind the Vendor status ⓘ", () => {
+    expect(helpTexts(createElement(VendorView, { model: vendorEdit }))["Vendor status"]).toBe("Vendors cannot be deleted. Deactivate one to drop it from new purchase orders.");
   });
 
-  it("explains the history boundary beside closed tap entries in one sentence", () => {
-    const html = renderToStaticMarkup(createElement(TapBoardView, { state: tapBoard, skus: tapBoardSkus, timeZone: DEMO_TIME_ZONE, navigation: { locations: [{ value: "taproom", label: "Taproom" }], location: "taproom" } }));
-    expect(html).toMatch(/Recent history[\s\S]*role="note"[\s\S]*cannot be edited or deleted/);
-    expect(lifecycleNote(html, /cannot be edited or deleted/)).toMatch(/^[^.]+\.$/);
-    expect(html).not.toMatch(/<button[^>]*>\s*(Delete|Archive)\s*<\/button>/);
+  it("explains the history boundary behind the Recent history ⓘ", () => {
+    const board = createElement(TapBoardView, { state: tapBoard, skus: tapBoardSkus, timeZone: DEMO_TIME_ZONE, navigation: { locations: [{ value: "taproom", label: "Taproom" }], location: "taproom" } });
+    expect(helpTexts(board)["Recent history"]).toBe("Closed tap entries cannot be edited or deleted: variance reads them.");
+    expect(renderToStaticMarkup(board)).not.toMatch(/<button[^>]*>\s*(Delete|Archive)\s*<\/button>/);
   });
 
   it.each([true, false])("an %s-active vendor uses the shared confirmation before requesting the opposite status", async active => {

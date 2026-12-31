@@ -63,10 +63,12 @@ export type InvoicePaymentView = {
 export type InvoiceViewModel = {
   backHref?: string;
   title: string;
+  /** Printed at the top; the screen leaves it out. The address is null when Settings has none. */
+  letterhead: { name: string; address: string | null };
   customer: string;
   /** The document's state in words, from invoiceCurrentState. */
   state: { label: string; tone: "" | "w" | "ok" };
-  /** Issued and Due, each its own fact; a missing due date reads "Not set".
+  /** Issued, Due on invoices only, and links between credits and their sale.
    *  Paid only when backed by a local payment's received day or a historical import.
    *  Then the Order it bills, through its shipment, linked on the live page. */
   facts: { label: string; value: string; href?: string }[];
@@ -76,7 +78,8 @@ export type InvoiceViewModel = {
   mappings?: InvoiceMappingView[];
   /** Payments recorded in MGR, newest received first, voided ones included. */
   payments: InvoicePaymentView[];
-  hasLocalBalanceDue: boolean;
+  /** What is still owed in MGR, which a write-off gives up; null when nothing is, or MGR does not own the balance. */
+  localBalanceCents: number | null;
   /** The most a payment may be (the balance) when record_invoice_payment would
    *  accept one, or null when the invoice takes no payment: the same refusals,
    *  said here, not in the page. */
@@ -84,6 +87,7 @@ export type InvoiceViewModel = {
 };
 
 export type InvoiceSnapshot = {
+  relatedDocuments?: { id: string; invoice_no: number | null; kind: "invoice" | "credit_memo" }[];
   backHref?: string;
   /** breweries.timezone: question days use the brewery's day, not the UTC prefix (#442). */
   timeZone: string;
@@ -109,6 +113,7 @@ export type InvoiceSnapshot = {
     /** Cash QuickBooks recorded against the invoice; credits and write-downs are not cash. */
     qbo_cash_collected_cents?: number;
     written_off_at?: string | null;
+    breweries: { name: string; invoice_address: string | null };
     customers: { name: string } | null;
     /** The shipment it bills and that shipment's order; null for a credit memo. */
     shipments?: { orders: { id: string; order_no: number | null } | null } | null;
@@ -214,7 +219,7 @@ function invoiceSummary(snapshot: InvoiceSnapshot, { localCents, totalCents, cur
     const group = kindGroup(line.kind);
     byGroup.set(group, (byGroup.get(group) ?? 0) + line.amount_cents);
   }
-  const rows = [...KIND_GROUPS.map(([label]) => label), "Adjustments"]
+  const rows: PriceSummaryModel["rows"] = [...KIND_GROUPS.map(([label]) => label), "Adjustments"]
     .filter((label) => byGroup.has(label))
     .map((label) => ({ label, value: money(byGroup.get(label)!) }));
   if (invoice.kind === "credit_memo") {
@@ -225,7 +230,7 @@ function invoiceSummary(snapshot: InvoiceSnapshot, { localCents, totalCents, cur
     return { rows, total: { label: "Credit memo total", value: money(totalCents) }, note };
   }
   const edited = Boolean(invoice.qbo_accountant_drift);
-  if (edited) rows.push({ label: "Frozen MGR line subtotal", value: money(localCents) });
+  if (edited) rows.push({ label: "Frozen MGR line subtotal", value: money(localCents), staffOnly: true });
   else if (invoice.qbo_tax_cents != null && invoice.qbo_tax_cents > 0) rows.push({ label: "Tax (QuickBooks)", value: money(invoice.qbo_tax_cents) });
   const cash = invoice.qbo_cash_collected_cents ?? 0;
   const showSettlement = state === "unpaid" || (state === "paid" && balance != null);
@@ -238,9 +243,10 @@ function invoiceSummary(snapshot: InvoiceSnapshot, { localCents, totalCents, cur
   return {
     rows,
     total: { label: edited ? "Current invoice total" : "Total", value: money(totalCents) },
-    note: edited ? "Edited in QuickBooks. The original lines do not change; review the difference in QuickBooks."
+    note: edited ? "Edited in QuickBooks. The original lines do not change."
       : state === "voided" ? "Voided in QuickBooks. Nothing is owed."
       : invoice.qbo_total_cents != null ? "From QuickBooks." : "Sum of the invoice lines.",
+    staffNote: edited ? "Review the difference in QuickBooks." : undefined,
     settlement,
   };
 }
@@ -301,11 +307,16 @@ export function toInvoiceViewProps(snapshot: InvoiceSnapshot): InvoiceViewModel 
   return {
     backHref,
     title: invoiceTitle(invoice),
+    letterhead: { name: invoice.breweries.name, address: invoice.breweries.invoice_address },
     customer: invoice.customers?.name ?? "—",
     state: INVOICE_STATES[state],
     facts: [
       { label: "Issued", value: formatDate(invoice.issued_on) },
-      { label: "Due", value: invoice.due_on ? formatDate(invoice.due_on) : "Not set" },
+      ...(invoice.kind === "invoice" ? [{ label: "Due", value: invoice.due_on ? formatDate(invoice.due_on) : "Not set" }] : []),
+      ...(snapshot.relatedDocuments ?? []).map(document => ({
+        label: invoice.kind === "credit_memo" ? "Credits invoice" : "Credits",
+        value: invoiceTitle(document), href: `/invoices/${document.id}`,
+      })),
       ...(paidOn ? [{ label: "Paid", value: formatDate(paidOn, timeZone) }] : []),
       ...(order ? [{ label: "Order", value: docNo("ORD", order.order_no, "Order"), ...(backHref ? { href: `/orders/${order.id}` } : {}) }] : []),
     ],
@@ -332,7 +343,7 @@ export function toInvoiceViewProps(snapshot: InvoiceSnapshot): InvoiceViewModel 
     // not_synced invoice (from before the books opened) is never pushed (#1515).
     mappings: snapshot.localPaidCents > 0 || invoice.qbo_sync_status === "not_synced" ? undefined : mappings,
     payments: snapshot.payments.map(paymentView),
-    hasLocalBalanceDue: settlement.hasLocalBalanceDue,
+    localBalanceCents: settlement.hasLocalBalanceDue ? settlement.balance : null,
     paymentBalanceCents: settlement.paymentBalanceCents,
   };
 }

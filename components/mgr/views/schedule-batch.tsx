@@ -7,7 +7,6 @@ import { DatePicker } from "@/components/mgr/date-picker";
 import { E, type PickEmpty } from "@/components/mgr/e";
 import { pastPlanWarning, plannedBarrelsError, type ScheduleBatchViewModel } from "@/lib/mgr/schedule-batch-view";
 import { useTouchedLines } from "@/lib/mgr/touched-lines";
-import { FieldDescription } from "@/components/ui/field";
 
 type Controls = Partial<Record<"recipeId" | "brandId" | "plannedBbl" | "date" | "note", (value: string) => void>>;
 
@@ -33,15 +32,12 @@ export function ScheduleBatchView({ model, controls = {}, messages, footer }: {
       <OptionalPick label="Brand · optional" value={model.brandId} options={model.brandOptions} onChange={controls.brandId} empty={model.brandsHref === null
         ? { text: "No brands yet. An admin or sales member adds them in Catalog. You can leave this undecided." }
         : { text: "No brands yet. You can leave this undecided.", label: "Add a brand", href: model.brandsHref }} />
-      <div className="flex flex-col gap-2">
-        {E.edit("Planned barrels", model.plannedBbl, "number", undefined, {
-          onChange: controls.plannedBbl, onBlur: () => touched.touch(0),
-          id: `${id}-barrels`, "aria-describedby": `${id}-precision`,
-          error: touched.shown(0) ? plannedBarrelsError(model.plannedBbl) : undefined,
-          required: Boolean(controls.plannedBbl), min: 0, max: 9_999_999.999, step: "any", inputMode: "decimal",
-        })}
-        <FieldDescription id={`${id}-precision`}>Fractional barrels are allowed; stored to three decimal places.</FieldDescription>
-      </div>
+      {E.edit("Planned barrels", model.plannedBbl, "number", undefined, {
+        onChange: controls.plannedBbl, onBlur: () => touched.touch(0),
+        id: `${id}-barrels`, help: "Kept to three decimal places.",
+        error: touched.shown(0) ? plannedBarrelsError(model.plannedBbl) : undefined,
+        required: Boolean(controls.plannedBbl), min: 0, max: 9_999_999.999, step: "any", inputMode: "decimal",
+      })}
       <DatePicker label="Date" value={date} onChange={controls.date ?? setInternalDate} />
       {warning && E.note(warning)}
       {E.edit("Note · optional", model.note, "text", undefined, { onChange: controls.note })}

@@ -1,21 +1,23 @@
 import { expect, it } from "vitest";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { helpTexts } from "./help-texts";
 import { QboSyncView } from "@/components/mgr/views/accounting";
 
 it("keeps last success distinct from a newer failed attempt and offers the saved retry", () => {
-  const html = renderToStaticMarkup(createElement(QboSyncView, { status: {
+  const view = createElement(QboSyncView, { status: {
     latest: { at: "2026-09-28T12:00:00Z", operator: "buyer@example.test", completed: false },
     lastSuccess: { at: "2026-09-27T12:00:00Z", operator: "admin@example.test" },
     latestFailure: { at: "2026-09-28T12:01:00Z", operator: "buyer@example.test" },
     retryRequestId: "saved-request",
-  } }));
+  } });
+  const html = renderToStaticMarkup(view);
   expect(html).toContain("Last successful sync");
   expect(html).toContain("admin@example.test");
   expect(html).toContain("buyer@example.test");
   expect(html).toContain("Sync not completed");
   expect(html).toContain("Retry saved sync");
-  expect(html).toContain("Payment status may be stale");
+  expect(helpTexts(view)["Last successful sync"]).toBe("MGR reads payment status only when you sync.");
 });
 it("shows the latest attempt only when it did not finish or was superseded", () => {
   const status = (latest: { completed: boolean; superseded?: boolean }) => renderToStaticMarkup(createElement(QboSyncView, { status: {

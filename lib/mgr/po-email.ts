@@ -1,15 +1,16 @@
 // lib/mgr/po-email.ts — a purchase order written out as a prefilled email. MGR
-// sends no email and stores no attachments: the draft PO page links to a
+// sends no email and stores no attachments: an open PO's page links to a
 // mailto: URL so the owner's own mail program opens with the order filled in,
 // and they attach any files there. poEmailBody is the text; poEmailHref the link;
-// draftEmail is what a PO's page shows for it (the link, a note, or nothing).
+// draftEmail is what a PO's page shows for it (the link, a note, or nothing). Mark sent
+// only records that the order went out, so the link stays until nothing more is due.
 // An order whose every line is a beer's label reads as the "Label Order Request"
 // the label vendor is used to; any other order reads as a "Purchase Order".
 import type { PackName } from "./enums";
 import { labelLineName, labelOrderName, type LabelBrand } from "./labels";
 import { fromPacks, unitWord } from "./pack-qty";
 import { poNo } from "./doc-no";
-import { receiveMode } from "./receive-po-view";
+import { OPEN_PO_STATUSES } from "./receive-po-view";
 
 /** `qty` counts purchase units. A label-only email needs individual labels instead, `factor` per purchase unit.
  *  `labelFor` is the brand whose label the material is; the line is then named from the brand, not `name`. */
@@ -75,20 +76,22 @@ export const NO_VENDOR_EMAIL = "Add an email address on the vendor to email this
 /** The line under a label order's Email button: the art goes in by hand, then the order is marked sent. */
 export const LABEL_ART_NOTE = "Attach the label art in your mail program and send it, then Mark sent.";
 
-/** What a PO's page offers for emailing it: a link for a draft whose vendor has an email, and on a label order
- *  the line that follows it (`after`, LABEL_ART_NOTE). */
+/** What a PO's page offers for emailing it: a link when its vendor has an email, and on a draft label order
+ *  the line that follows it (`after`, LABEL_ART_NOTE); else the note a draft shows. */
 export type DraftEmail = { label: string; href: string; after?: string } | { note: string };
 
-type DraftPo = {
+type EmailedPo = {
   po_no: number; status: string; expected_on: string | null; vendor: { name: string; email: string | null } | null;
   lines: { qty_ordered: number; material: { name: string; purchase_uom: string; purchase_uom_factor: number | null; pack_name?: PackName | null; label_for?: LabelBrand | null } | null }[];
 };
 
-/** A draft's Email link, or the no-email note; nothing once the order has gone out. */
-export function draftEmail(po: DraftPo): DraftEmail | undefined {
-  if (receiveMode(po.status) !== "draft") return undefined;
+/** The Email link of an open order: a draft, or one sent and not fully received. Only a draft gets advice with it:
+ *  the note that its vendor has no email, and the label art line, which ends in Mark sent. */
+export function draftEmail(po: EmailedPo): DraftEmail | undefined {
+  if (!OPEN_PO_STATUSES.some(status => status === po.status)) return undefined;
+  const draft = po.status === "draft";
   const vendor = po.vendor;
-  if (!vendor?.email) return { note: NO_VENDOR_EMAIL };
+  if (!vendor?.email) return draft ? { note: NO_VENDOR_EMAIL } : undefined;
   const email: PoEmail = {
     poNumber: poNo(po.po_no), vendorEmail: vendor.email, expectedOn: po.expected_on,
     // A PO line's material is a not-null foreign key in the same brewery; these fallbacks only satisfy the nullable query type.
@@ -97,5 +100,5 @@ export function draftEmail(po: DraftPo): DraftEmail | undefined {
       factor: material?.purchase_uom_factor, packName: material?.pack_name, labelFor: material?.label_for,
     })),
   };
-  return { label: `Email ${vendor.name}`, href: mailto(email, vendor.email), ...(isLabelOrder(email) && { after: LABEL_ART_NOTE }) };
+  return { label: `Email ${vendor.name}`, href: mailto(email, vendor.email), ...(draft && isLabelOrder(email) && { after: LABEL_ART_NOTE }) };
 }

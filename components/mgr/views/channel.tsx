@@ -4,7 +4,6 @@
 // It has no Delete; the in-use rule lives on the list (sale-channels.tsx).
 import { useId, type ReactNode } from "react";
 import { E } from "@/components/mgr/e";
-import { FieldDescription } from "@/components/ui/field";
 import { oneWayKegFeeError, type ChannelViewModel } from "@/lib/mgr/channel-view";
 import { TAX_TREATMENTS, type TaxTreatment } from "@/lib/mgr/tax-treatments";
 import { submitReason } from "@/lib/mgr/submit-reason";
@@ -37,15 +36,12 @@ export function ChannelView({
   return (
     <>
       {E.edit("Channel name", model.name, "text", undefined, { id: nameId, onChange: controls.name, required: Boolean(controls.name), error: nameError ?? undefined })}
-      {E.ttl("Tax treatment")}
+      {E.ttl("Tax treatment", undefined, E.help("A customer can override this; a sale without a customer uses it. Filed months stay as they were.", "About Tax treatment"))}
       {E.chips(model.taxOptions, model.taxIndex, onTaxTreatment ? { onChange: index => onTaxTreatment(TAX_TREATMENTS[index]), label: "Tax treatment" } : undefined)}
       <div role="status">{E.polite(model.taxHint)}</div>
-      {E.info("Customers may override this. Sales without a customer take the channel default. A change applies to new sales only; filed months stay as they were.")}
-      <div className="flex min-w-0 flex-col gap-2">
-        {E.edit("One-way keg fee ($)", model.oneWayKegFee, "number", undefined, { onChange: controls.oneWayKegFee, id: feeId, min: 0, max: 21474836.47, step: 0.01, error: feeError, "aria-describedby": `${feeId}-help` })}
-        <FieldDescription id={`${feeId}-help`}>Charged for each one-way keg on this channel&apos;s wholesale orders. Blank or 0 means no fee. A change applies to lines added later. A saved draft keeps its fee until it is saved again or its buyer submits it.</FieldDescription>
-      </div>
-      {E.row("Ships on pallets", "When off, this channel's portal buyers see no pallet fit, pallet line or Fill the pallet.", E.sw(model.pallets, "Ships on pallets", controls.pallets))}
+      {E.edit("One-way keg fee ($)", model.oneWayKegFee, "number", undefined, { onChange: controls.oneWayKegFee, id: feeId, min: 0, max: 21474836.47, step: 0.01, error: feeError, help: "Charged for each one-way keg on this channel's wholesale orders; blank or 0 is no fee." })}
+      {E.row("Ships on pallets", "Off hides pallet figures from this channel's portal buyers", E.sw(model.pallets, "Ships on pallets", controls.pallets))}
+      {model.saved && E.info("A tax change applies to every order not yet shipped, unless the customer has their own treatment. A fee change applies to lines added later, and to a draft once it is saved again or its buyer submits it.")}
       {messages}
       {footer !== undefined ? footer?.(save) : save}
     </>

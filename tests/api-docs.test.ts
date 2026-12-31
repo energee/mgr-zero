@@ -8,6 +8,7 @@ import * as runtime from "react/jsx-runtime";
 import { describe, expect, it } from "vitest";
 import { parse } from "yaml";
 import { z } from "zod";
+import { API_ERRORS } from "@/lib/mgr/api-errors";
 import { API_AREAS, apiOperations, areaOf, operationsInArea } from "@/lib/mgr/api-operations";
 import { opsEnd, opsStart, renderArea, renderErrors, renderRoleMatrix } from "@/lib/mgr/api-reference";
 import { getCommandDefinition, listTools } from "@/lib/commands/registry";
@@ -257,10 +258,21 @@ describe("HTTP API reference", () => {
     for (const { name, scope } of listTools()) {
       const roles = getCommandDefinition(name)!.roles;
       const row = rows.find(line => line.startsWith(`| \u0060${name}\u0060 |`));
-      const allowed = ["admin", "sales", "warehouse", "brewer", "taproom", "customer"].map(role =>
+      const allowed = ["admin", "sales", "warehouse", "brewer", "taproom", "pricing_manager", "customer"].map(role =>
         scope === "tenant" && (roles === "any" || (roles === "customer" ? role === roles : roles.some(r => r === role))) ? "✓" : "");
       expect(row?.split("|").slice(3, -1).map(cell => cell.trim()), name).toEqual(allowed);
     }
+  });
+
+  // The errors page is the caller's whole failure contract, so a code it does not explain is a dead end.
+  it("explains every error code a command names", () => {
+    const files = ["app/api/command/route.ts", "lib/request-json.ts", "lib/supabase/invites.ts", "lib/supabase/integration-tokens.ts", "lib/qbo.ts", "lib/pos.ts", "lib/chat/jobs.ts", "lib/chat/oauth.ts",
+      ...readdirSync(resolve(root, "lib/commands")).filter((file) => file.endsWith(".ts")).map((file) => `lib/commands/${file}`)];
+    const raised = files.flatMap((file) => [...read(file).matchAll(/(?:CommandError|super)\((?:"[^"\n]*"|[^;"])*?\b\d{3},\s*"([a-z_]+)"/g)].map((match) => match[1]));
+    // A throw on one line, one over several lines, and a CommandError subclass.
+    expect(raised).toEqual(expect.arrayContaining(["invite_failed", "square_order_invalid", "rate_limited"]));
+    const documented = API_ERRORS.map((error) => error.code);
+    expect([...new Set(raised)].filter((code) => !documented.includes(code))).toEqual([]);
   });
 
   it("states the envelope once, in the overview, and the codes under errors", () => {

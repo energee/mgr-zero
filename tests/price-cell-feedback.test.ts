@@ -1,5 +1,6 @@
 import { beforeEach, expect, it, vi } from "vitest";
 import type * as React from "react";
+import { Children, isValidElement, type KeyboardEvent, type ReactElement, type ReactNode } from "react";
 import { PriceCellForm } from "@/app/(app)/pricing/price-cell-form";
 import { PriceCellInput } from "@/components/mgr/views/price-groups";
 
@@ -16,6 +17,7 @@ vi.mock("react", async original => {
   return { ...react,
     useState: (initial: unknown) => state.active ? slot(initial) : react.useState(initial),
     useRef: (initial: unknown) => state.active ? slot({ current: initial })[0] : react.useRef(initial),
+    useId: () => state.active ? "id" : react.useId(),
   };
 });
 vi.mock("@/lib/commands/use-command-form", () => ({ useCommandAction: () => action }));
@@ -99,4 +101,62 @@ it("accepts an externally refreshed price without dropping a newer draft", () =>
   cell().props.onChange!("9.00");
   cell("8.00");
   expect(cell("8.00").props.value).toBe("9.00");
+});
+
+/** Press a key in the cell's own input. */
+function press(key: string, value: string | null = "7.00") {
+  const { props } = cell(value);
+  state.active = true;
+  let drawn: ReactNode;
+  try { drawn = PriceCellInput(props); } finally { state.active = false; }
+  type Field = ReactElement<{ "aria-label"?: string; children?: ReactNode; onKeyDown?: (event: KeyboardEvent) => void }>;
+  const find = (node: ReactNode): Field | undefined => Children.toArray(node).map(child =>
+    !isValidElement<Field["props"]>(child) ? undefined : child.props["aria-label"] === props.label ? child : find(child.props.children)).find(Boolean);
+  const input = find(drawn);
+  if (!input) throw new Error("The price cell drew no input");
+  input.props.onKeyDown?.({ key } as KeyboardEvent);
+}
+
+it("puts the saved price back on Escape, so leaving the cell sends nothing (#2460)", async () => {
+  cell().props.onChange!("12");
+  press("Escape");
+  expect(cell().props.value).toBe("7.00");
+  await cell().props.onCommit!();
+  expect(action.run).not.toHaveBeenCalled();
+});
+
+it("clears a refused amount and its error on Escape (#2460)", async () => {
+  cell().props.onChange!("1e3");
+  await cell().props.onCommit!();
+  expect(cell().props.error).toBeTruthy();
+  press("Escape");
+  expect(cell().props).toMatchObject({ value: "7.00", error: null });
+});
+
+it("empties an unpriced cell on Escape, and other keys leave the typed amount (#2460)", () => {
+  cell(null).props.onChange!("12");
+  press("ArrowRight", null);
+  press("Tab", null);
+  expect(cell(null).props.value).toBe("12");
+  press("Escape", null);
+  expect(cell(null).props.value).toBe("");
+});
+
+it("keeps the keyboard in the cell while its own save runs: read-only, not disabled (#2744)", () => {
+  cell().props.onChange!("9.00");
+  action.busy = true;
+  expect(cell().props).toMatchObject({ readOnly: true, disabled: false });
+  action.busy = false;
+  expect(cell().props).toMatchObject({ readOnly: false, disabled: false });
+});
+
+it("ignores Escape while the save runs, so the amount being saved stays in the cell (#2744)", async () => {
+  const response = Promise.withResolvers<boolean>();
+  action.run.mockImplementation(() => response.promise);
+  cell().props.onChange!("9.00");
+  const save = cell().props.onCommit!();
+  press("Escape");
+  expect(cell().props).toMatchObject({ value: "9.00", status: "Saving…" });
+  response.resolve(true);
+  await save;
 });

@@ -4,7 +4,9 @@
 import { existsSync, readFileSync } from "node:fs";
 import { createElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { E } from "@/components/mgr/e";
+import { helpTexts } from "./help-texts";
 import { BinView, RemoveBinControl } from "../components/mgr/views/bin";
 import { LocationFields, LocationView } from "../components/mgr/views/location";
 import { LocationBinsView } from "../components/mgr/views/location-bins";
@@ -138,6 +140,17 @@ describe("Location detail", () => {
     expect(html).not.toMatch(/Location name/);
   });
 
+  it("a taproom shows which bin holds its beer, and Admin's control replaces the field", () => {
+    const model = toLocationViewProps({ ...locationTaproom, taproomBin: "Cold" });
+    const html = htmlOf(createElement(LocationView, { model, readOnly: true }));
+    expect(html).toMatch(/Taproom bin/);
+    expect(html).toMatch(/Cold/);
+    const admin = htmlOf(createElement(LocationView, { model, readOnly: true, taproomBinControl: "PICK A BIN" }));
+    expect(admin).toMatch(/PICK A BIN/);
+    expect(admin).not.toMatch(/Taproom bin/);
+    expect(htmlOf(createElement(LocationView, { model: toLocationViewProps(locationTaproom), readOnly: true }))).not.toMatch(/Taproom bin/);
+  });
+
   it("the Location name label focuses its input (#1148)", () => {
     const html = htmlOf(createElement(LocationFields, { name: "Taproom", uses: ["taproom"] }));
     const labelFor = /<label[^>]*for="([^"]+)"[^>]*>Location name</.exec(html)?.[1];
@@ -146,8 +159,11 @@ describe("Location detail", () => {
   });
 
   it("the location fields say what a bin is and where bins are kept (#1148)", () => {
-    const html = htmlOf(createElement(LocationFields, { name: "", uses: ["warehouse"] }));
-    expect(html).toContain(BINS_NOTE);
+    const help = vi.spyOn(E, "help");
+    htmlOf(createElement(LocationFields, { name: "", uses: ["warehouse"] }));
+    expect(help).toHaveBeenCalledWith(`Name the place, not a room in it. ${BINS_NOTE}`, "About Location name");
+    expect(help).toHaveBeenCalledWith("One place can be all three. A warehouse can ship portal orders. A taproom gets the tap board, weekly count, variance and Replenishment, and is where Taproom staff see stock.", "About Uses");
+    help.mockRestore();
   });
 
   it("the read-only detail explains bins behind the title's ⓘ, not in a box (#1148)", () => {
@@ -224,13 +240,20 @@ describe("Location bins section", () => {
   it("lists what each bin holds, by stock and lot, for its folded Contents (inventory-L169)", () => {
     const model = toLocationBinsViewProps(locationBinsTaproom);
     expect(model.rows.map((r) => r.contents)).toEqual([
-      ["Lantern Pils · Case · Lot L-104 · 24 case", "Meadow Pale · ½ bbl keg · Untracked stock · 3 keg", "Lantern kegs · ⅙ bbl · 6 keg"],
-      ["Nightfall Stout · Case · Lot N-031 · 8 case"],
+      [
+        { name: "Lantern Pils · Case", lot: "Lot L-104", quantity: "24 case" },
+        { name: "Meadow Pale · ½ bbl keg", lot: "Untracked stock", quantity: "3 keg" },
+        { name: "Lantern kegs", lot: "⅙ bbl", quantity: "6 keg" },
+      ],
+      [{ name: "Nightfall Stout · Case", lot: "Lot N-031", quantity: "8 case" }],
       [],
     ]);
     const html = htmlOf(createElement(LocationBinsView, { model }));
     expect(html.match(/<summary[^>]*>Contents<\/summary>/g)).toHaveLength(2);
-    expect(html).toContain("Nightfall Stout · Case · Lot N-031 · 8 case");
+    expect(html).toContain("Nightfall Stout · Case");
+    expect(html).toContain("Lot N-031");
+    expect(html).toContain("8 case");
+    expect(html).toContain("text-right tabular-nums");
   });
 
   it("says nothing about stock when the reader cannot see it", () => {
@@ -307,7 +330,7 @@ describe("Bin sheet", () => {
     const html = htmlOf(createElement(BinView, { model: toBinViewProps(binCold) }));
     expect(html).toMatch(/Bin name/);
     expect(html).toMatch(/Cold/);
-    expect(html).toMatch(/Don’t add a bin for each tap\. Taps are managed on the <a[^>]*href="#"[^>]*>Tap board<\/a>\./);
+    expect(html).toMatch(/Taps are not bins\. They are on the <a[^>]*href="#"[^>]*>Tap board<\/a>\./);
     expect(html).not.toMatch(/Tap lines are not bins|tap board owns/);
     expect(html).toMatch(/>Save bin</);
     expect(html).not.toMatch(/→/);
@@ -319,12 +342,13 @@ describe("Bin sheet", () => {
   });
 
   it("Remove sits in its own section after Save, stating the delete_bin rule (#1154)", () => {
-    const html = htmlOf(createElement(BinView, { model: toBinViewProps(binCold) }));
+    const view = createElement(BinView, { model: toBinViewProps(binCold) });
+    expect(helpTexts(view)["Remove bin"]).toBe("Only an unused bin, never the last one, can be removed.");
+    const html = htmlOf(view);
     const section = /<section aria-label="Remove bin"[^>]*>([\s\S]*?)<\/section>/.exec(html);
-    expect(section?.[1]).toMatch(/<h2[^>]*>Remove bin<\/h2>/);
+    expect(section?.[1]).toMatch(/<h2[^>]*>Remove bin<\/h2><button[^>]*aria-label="About Remove bin"/);
     expect(section?.[1]).not.toMatch(/data-slot="item-title"/);
     expect(section?.[1]).toMatch(/aria-label="Remove Cold"/);
-    expect(section?.[1]).toMatch(/Only an unused bin, never the last one, can be removed\./);
     expect(section?.[1]).not.toMatch(/Save bin/);
     expect(html.indexOf(">Save bin<")).toBeLessThan(html.indexOf('aria-label="Remove bin"'));
   });
@@ -334,6 +358,7 @@ describe("Bin sheet", () => {
     expect(warning).toMatch(/keeps at least one bin/);
     expect(warning).toMatch(/ever recorded stock cannot be removed; rename it instead/);
     expect(warning).toMatch(/POS menu uses cannot be removed until the menu uses another bin/);
+    expect(warning).toMatch(/taproom bin cannot be removed until the location uses another/);
     expect(warning).not.toMatch(/Only empty bins/);
   });
 

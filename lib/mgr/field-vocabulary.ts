@@ -87,7 +87,7 @@ export const FIELD_VOCABULARY: Record<string, { meaning: string; unit?: string; 
   pickup: { meaning: "True means the customer collects the order, so it is never routed." },
   qtyPicked: { meaning: "How many units the short line was counted at.", unit: "SKU units" },
   resolution: { meaning: "The one way to resolve a short pick: adjust_down lowers the order to the count." },
-  shortReason: { meaning: "Why a line shipped below its picked count." },
+  shortReason: { meaning: "Why a line shipped below its ordered quantity." },
   carrier: { meaning: "The shipping carrier's name." },
   tracking: { meaning: "The carrier's tracking number." },
   invoiceTiming: { meaning: "When the invoice is created: now at shipping, or on_delivery when confirm_delivery closes the stop." },
@@ -191,6 +191,7 @@ export const FIELD_VOCABULARY: Record<string, { meaning: string; unit?: string; 
   lossBbl: { meaning: "The beer lost during the transfer.", unit: "bbl" },
   at: { meaning: "When the reading was taken, as a timestamp with an offset." },
   gravityPlato: { meaning: "The gravity reading.", unit: "plato" },
+  startingGravityPlato: { meaning: "The first gravity reading at knockout.", unit: "plato" },
   ph: { meaning: "The pH reading.", unit: "pH" },
 
   // Packaging
@@ -286,6 +287,7 @@ export const FIELD_VOCABULARY: Record<string, { meaning: string; unit?: string; 
   ttb: { meaning: "The brewery's TTB registry number." },
   ttbRegistryNo: { meaning: "The brewery's TTB registry number." },
   customerPhone: { meaning: "The customer-facing phone number buyers see in the portal and in order confirmation emails." },
+  invoiceAddress: { meaning: "The address printed under the brewery's name on invoices and credit memos, with its line breaks; empty clears it." },
   readingDueHours: { meaning: "How long until a fermentation reading is overdue.", unit: "hours" },
   model: { meaning: "The AI Gateway model Ask MGR uses, as provider/model." },
   userId: { meaning: "A person's sign-in account.", entity: "user" },

@@ -101,6 +101,10 @@ describe("batch completion form attempt ownership", () => {
       return node.props.label === "Emptied on" ? node.props : field(node.props.children);
     };
     expect(field(view("2026-12-09"))).toMatchObject({ value: "2026-12-09", max: "2026-12-12", required: true });
+    // The date decides which report the loss lands in, and a completion cannot be undone.
+    const caution = "Closes this batch’s tanks and reports any loss on this day. This cannot be undone.";
+    expect(JSON.stringify(view("2026-12-09"))).toContain(caution);
+    expect(JSON.stringify(view("2026-12-09", "saved"))).not.toContain(caution);
     expect(completionSubmit(view(""))?.reason).toBe("Still needed: an emptied date.");
     expect(completionSubmit(view("2026-12-09"))?.reason).toBeNull();
     expect(field(view("2026-12-09", "saved"))).toBeUndefined();

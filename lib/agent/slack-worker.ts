@@ -4,12 +4,12 @@ import type { RpcResults } from "@/lib/supabase/rpc-results";
 import "@/lib/commands/all";
 import { requireAdmission } from "@/lib/commands/admission";
 import { buildContextFromBearer } from "@/lib/commands/context";
-import { CommandError, runCommand } from "@/lib/commands/registry";
+import { CommandError } from "@/lib/commands/registry";
 import { claimSlackRoutine, claimSlackRun, recordSlackRun } from "@/lib/chat/jobs";
-import { handleSlackMessage, mgrBotConfig, postInSlack, setSlackWorking, slackReaction, slackReply } from "@/lib/chat/mgr-bot";
+import { handleSlackMessage, mgrBotConfig, postInSlack, postRunNotStarted, setSlackWorking, slackReaction, slackReply } from "@/lib/chat/mgr-bot";
 import { featureRequest, fileFeatureRequest } from "./feature-requests";
 import { proposeCommand, requireSlackAgent } from "./mcp-tools";
-import { operationsFor } from "./operations";
+import { operationsFor, runModelQuery } from "./operations";
 import { runSlackClaude } from "./slack-claude";
 import { slackAgentToken, slackGrantConfig, type SlackGrantConfig } from "./slack-grant";
 import { slackRoutineConfig, type SlackRoutineConfig } from "./slack-routine";
@@ -74,7 +74,11 @@ async function processRoutineBatch(config: SlackRoutineConfig, runId: string) {
   const httpStatus = response.status;
   if (!response.ok) {
     const error = "slack_routine_failed";
-    if (await recordSlackRun(runId, { error, httpStatus }, "failed")) console.error(error, { runId, httpStatus });
+    if (await recordSlackRun(runId, { error, httpStatus }, "failed")) {
+      console.error(error, { runId, httpStatus });
+      // A server error may still have started Claude, so only MGR and the hourly job report that one.
+      if (httpStatus < 500) await postRunNotStarted(runId).catch(() => console.warn("slack_run_notice_failed", { runId }));
+    }
     return false;
   }
 
@@ -129,7 +133,7 @@ async function processBatch(breweryId: string, grant: SlackGrantConfig, apiKey: 
         switch (name) {
           case "run_query": {
             const query = operation.parse(input);
-            return runCommand(query.name, query.input ?? {}, ctx);
+            return runModelQuery(ctx, query.name, query.input);
           }
           case "request_feature":
             // runSlackClaude allows this once per run and keeps the number from the model.

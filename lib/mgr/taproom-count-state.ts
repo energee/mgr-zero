@@ -1,4 +1,6 @@
+import { z } from "zod";
 import { canRetireCommandFailure } from "@/lib/commands/failure";
+import type { CommandContextExpectation } from "@/lib/commands/registry";
 import { bblExact } from "@/lib/volume";
 import { submitReason } from "@/lib/mgr/submit-reason";
 import type { TaproomLineMovementType } from "@/lib/supabase/rpc-results";
@@ -55,6 +57,8 @@ export type TaproomCountState = {
   draft: { locationId: string; countedOn: string; priorCount: CapturedPriorCount; revision: string; lines: CountDraftLine[] };
   projection: unknown;
   attempt: CountAttempt;
+  /** Moving to this worksheet blanked a typed count (restoreCount). The next typed count resets it. */
+  cleared?: boolean;
 };
 
 export type TaproomCorrectionLine = {
@@ -65,6 +69,7 @@ export type TaproomCorrectionLine = {
   lot_code: string | null;
   qty_before: number;
   qty_counted: number;
+  excess_counted?: number | null;
   movement_type?: TaproomLineMovementType;
 };
 
@@ -159,6 +164,49 @@ export function countDraftFromSnapshot(snapshot: TaproomCountSnapshot, projectio
   return projectionMatchesCountDraft(state) ? state : { ...state, attempt: { kind: "stale", message: baselineChangedMessage } };
 }
 
+const keptCount = z.object({
+  countedOn: z.string(), priorCountId: z.string().nullable(),
+  lines: z.record(z.string(), z.object({ quantity: z.string(), qtyBefore: z.number(), disposition: z.enum(["sold", "destroyed"]).optional() })),
+});
+type KeptCount = z.infer<typeof keptCount>;
+
+/** The typed counts, with the recorded stock and the starting point each was typed against. */
+function keepCount({ countedOn, priorCount, lines }: TaproomCountState["draft"]): KeptCount {
+  return { countedOn, priorCountId: priorCount?.id ?? null,
+    lines: Object.fromEntries(lines.map(({ key, quantity, qtyBefore, disposition }) => [key, { quantity, qtyBefore, disposition }])) };
+}
+
+/** Puts kept counts back on a new worksheet. A bucket whose recorded stock changed, or that is new, is
+ *  left as it was. A newer saved count or another day starts a different count, so nothing is put back.
+ *  A listed bucket that lost its typed count marks the worksheet `cleared`, so the page can say so, unless a
+ *  count for that day or later has been saved since. */
+export function restoreCount(state: TaproomCountState, kept: KeptCount): TaproomCountState {
+  const { draft } = state;
+  const sameCount = kept.countedOn === draft.countedOn && kept.priorCountId === (draft.priorCount?.id ?? null);
+  const lines = draft.lines.map(line => {
+    const typed = kept.lines[line.key];
+    return sameCount && typed?.qtyBefore === line.qtyBefore ? { ...line, quantity: typed.quantity, disposition: typed.disposition } : line;
+  });
+  const cleared = lines.some(line => line.quantity === "" && (state.cleared || Boolean(kept.lines[line.key]?.quantity)));
+  const savedSince = draft.priorCount !== null && draft.priorCount.id !== kept.priorCountId && draft.priorCount.counted_on >= kept.countedOn;
+  return { ...state, draft: { ...draft, lines }, cleared: cleared && !savedSince };
+}
+
+/** An unfinished count is private to this actor, brewery, taproom and browser tab. */
+export function countDraftKey(context: CommandContextExpectation, locationId: string) {
+  return `mgr:weekly-count:${context.actorId}:${context.breweryId}:${locationId}`;
+}
+
+export function saveKeptCount(storage: Pick<Storage, "setItem">, key: string, draft: TaproomCountState["draft"]) {
+  storage.setItem(key, JSON.stringify(keepCount(draft)));
+}
+
+/** A malformed record throws. */
+export function readKeptCount(storage: Pick<Storage, "getItem">, key: string): KeptCount | null {
+  const saved = storage.getItem(key);
+  return saved === null ? null : keptCount.parse(JSON.parse(saved));
+}
+
 /** The draft's buckets by SKU, then bin, name for the screen. `row` stays the
  *  bucket's place in the snapshot: the worksheet row its printed label carries. */
 export function worksheetOrder<L extends Pick<CountDraftLine, "skuName" | "binName">>(lines: L[]) {
@@ -178,9 +226,13 @@ export function worksheetGroups<L extends Pick<CountDraftLine, "skuName" | "binN
   return [...groups.values()].sort((a, b) => a.brandName.localeCompare(b.brandName));
 }
 
-/** What a saved count found, for its history row: units sold and destroyed, or that everything matched. */
-export function countOutcome(count: { observations: number; depleted_units: number; destroyed_units: number }) {
-  const found = [count.depleted_units > 0 && `${count.depleted_units} sold`, count.destroyed_units > 0 && `${count.destroyed_units} destroyed`].filter(Boolean);
+/** What a saved count found, for its history row. */
+export function countOutcome(count: { observations: number; depleted_units: number; destroyed_units: number; excess_units?: number }) {
+  const found = [
+    count.depleted_units > 0 && `${count.depleted_units} sold`,
+    count.destroyed_units > 0 && `${count.destroyed_units} destroyed`,
+    count.excess_units && `${count.excess_units} more than recorded`,
+  ].filter(Boolean);
   const outcome = found.length > 0 ? found : count.observations > 0 ? ["all matched"] : [];
   return [`${count.observations} counted`, ...outcome].join(" · ");
 }
@@ -202,10 +254,9 @@ export function isShortage(line: Pick<CountDraftLine, "quantity" | "qtyBefore">)
   return /^\d+$/.test(line.quantity) && Number.isSafeInteger(Number(line.quantity)) && Number(line.quantity) < line.qtyBefore;
 }
 
-export function countQuantityError(line: Pick<CountDraftLine, "quantity" | "qtyBefore">): string | undefined {
+export function countQuantityError(line: Pick<CountDraftLine, "quantity">): string | undefined {
   if (line.quantity === "") return "Count every displayed bucket explicitly, including zero.";
   if (!/^\d+$/.test(line.quantity) || !Number.isSafeInteger(Number(line.quantity))) return "Count remaining whole packaged units; a partial keg counts as one until gone.";
-  if (Number(line.quantity) > line.qtyBefore) return "Count exceeds recorded stock; ask Warehouse to investigate.";
 }
 
 export function countSubmitReason(state: TaproomCountState): string | null {
@@ -221,7 +272,7 @@ export function countSubmitReason(state: TaproomCountState): string | null {
 
 export function updateCountQuantity(state: TaproomCountState, key: string, quantity: string): TaproomCountState {
   if (countLocked(state)) return state;
-  return { ...state, attempt: { kind: "idle" }, draft: { ...state.draft, lines: state.draft.lines.map((line) => line.key === key ? { ...line, quantity, disposition: isShortage({ quantity, qtyBefore: line.qtyBefore }) ? line.disposition : "sold" } : line) } };
+  return { ...state, attempt: { kind: "idle" }, cleared: false, draft: { ...state.draft, lines: state.draft.lines.map((line) => line.key === key ? { ...line, quantity, disposition: isShortage({ quantity, qtyBefore: line.qtyBefore }) ? line.disposition : "sold" } : line) } };
 }
 
 // A disposition belongs only to a real shortage and freezes with the same request.
@@ -276,7 +327,7 @@ export function countBrandComparison(state: TaproomCountState): CountBrandCompar
     const group = grouped.get(line.brandId) ?? { brandName: line.brandName, actualBbl: 0, complete: true };
     const valid = !countQuantityError(line);
     group.complete &&= valid;
-    if (valid && line.disposition !== "destroyed") group.actualBbl += (line.qtyBefore - Number(line.quantity)) * line.bblPerUnit;
+    if (valid && line.disposition !== "destroyed") group.actualBbl += Math.max(0, line.qtyBefore - Number(line.quantity)) * line.bblPerUnit;
     grouped.set(line.brandId, group);
   }
   const ids = new Set([...grouped.keys(), ...projected.keys()]);
@@ -298,8 +349,10 @@ export function countBrandComparison(state: TaproomCountState): CountBrandCompar
   }).sort((a, b) => a.brandName.localeCompare(b.brandName) || a.brandId.localeCompare(b.brandId));
 }
 
-export function replaceCountSnapshot(state: TaproomCountState, snapshot: TaproomCountSnapshot): TaproomCountState {
-  return { ...countDraftFromSnapshot(snapshot, state.projection), projection: state.projection };
+/** Moves the count to current stock, keeping the counts that still hold (restoreCount). */
+export function replaceCountSnapshot(state: TaproomCountState, snapshot: TaproomCountSnapshot, projection = state.projection): TaproomCountState {
+  // `cleared` is carried over: the notice outlives a second refresh while a listed bucket is still blank.
+  return restoreCount({ ...countDraftFromSnapshot(snapshot, projection), cleared: state.cleared }, keepCount(state.draft));
 }
 
 function payload(state: TaproomCountState): TaproomCountInput {

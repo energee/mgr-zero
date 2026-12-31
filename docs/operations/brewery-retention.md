@@ -2,26 +2,32 @@
 
 The scheduled prune of old command records, and the admin scripts that export and close a brewery.
 
-`POST /api/retention/jobs/prune` requires a bearer token matching
-`RETENTION_JOB_SECRET`. It removes command replay records
-(`private.command_requests`) older than 90 days, keeping unfinished ones and any
-that QuickBooks/Square sync history or portal quotes still reference. It also
-removes agent sessions, with their steps and notes, and agent proposals past 90
-days. A
-`.github/workflows/hosted-jobs.yml` calls it daily, with the secret
-`RETENTION_JOB_SECRET` equal to the Vercel value.
+## Daily prune
+
+`.github/workflows/hosted-jobs.yml` calls `POST /api/retention/jobs/prune` daily.
+The bearer token is the secret `RETENTION_JOB_SECRET`, equal to the Vercel value.
+It removes records older than 90 days:
+
+- command replay records (`private.command_requests`), except unfinished ones and
+  any that QuickBooks or Square sync history or portal quotes still reference;
+- agent sessions, with their steps and notes, and agent proposals.
+
+## QuickBooks connects that died mid-exchange (#1034)
 
 The same call then reaps QuickBooks connects whose callback died after Intuit
-issued tokens (#1034). An exchange older than ten minutes is marked for
-recovery. Its held refresh token is revoked at Intuit, unless a stored
-connection uses that QuickBooks company, and then discarded. While a newer
-connect for the brewery is still in progress the token is left for a later
-run. A failed revoke keeps the token for the
-next daily run; after seven days it is discarded unrevoked. The response
-reports `qboReap: { done, failed }`, where one row's failure never stops the
-others. Any failed row makes the response HTTP 500 with `ok: false`, retaining
-the counts so the scheduler reports partial failure. Without the QuickBooks
-variables (`QBO_CLIENT_ID` and the rest) the reap is skipped and `qboReap` is `null`.
+issued tokens. An exchange older than ten minutes is marked for recovery. Its held
+refresh token is revoked at Intuit and discarded.
+
+- A token is discarded without revoking it when a stored connection uses that QuickBooks company.
+- While a newer connect for the brewery is still in progress, the token waits for a later run.
+- A failed revoke keeps the token for the next daily run. After seven days it is
+  discarded unrevoked.
+- The response reports `qboReap: { done, failed }`. One failed row never stops the
+  others, but any failed row makes the response HTTP 500 with `ok: false`.
+- Without the QuickBooks variables (`QBO_CLIENT_ID` and the rest) the reap is
+  skipped and `qboReap` is `null`.
+
+## Export and close
 
 Closing a brewery and exporting its records are admin-run, with a direct
 service-role `DATABASE_URL`:

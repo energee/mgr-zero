@@ -2,6 +2,8 @@
 // a withheld submit names what is missing (#1122, #1128), an empty picker says
 // where to add the record (#1123), and a bad value is marked at its field
 // (#1121). Pure reason builders first, then the shared controls' aria wiring.
+import { ReplenishmentQuantityView } from "@/components/mgr/views/replenishment-quantity";
+import { readFileSync } from "node:fs";
 import { createElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
@@ -16,6 +18,7 @@ import { PrintButton } from "@/app/(app)/pick/print-button";
 import { IrreversibleSubmit } from "@/components/mgr/irreversible-submit";
 import { NewTransferView } from "@/components/mgr/views/new-transfer";
 import { NewPoForm } from "@/app/(app)/purchase-orders/new-po-form";
+import { BreweryProvider } from "@/lib/brewery-provider";
 import { ReplenishForm } from "@/app/(app)/replenishment/replenish-form";
 import { RepackView } from "@/components/mgr/views/repack";
 import { repackCase } from "./fixtures/packaging";
@@ -40,9 +43,9 @@ import { defaultRefusedEntries, refusedReturnReason } from "@/components/mgr/vie
 import { vendorReason } from "@/lib/mgr/vendor-view";
 
 // The live forms render without a router or a command round trip.
-vi.mock("next/navigation", () => ({ useRouter: () => ({ push: () => {} }) }));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push: () => {} }), useSearchParams: () => new URLSearchParams() }));
 vi.mock("@/lib/commands/use-command-form", () => ({
-  useCommandAction: () => ({ busy: false, error: null, fieldErrors: {}, run: () => {} }),
+  useCommandAction: () => ({ busy: false, succeeded: null, error: null, fieldErrors: {}, run: () => {} }),
   useCommandForm: () => ({ open: true, setOpen: () => {}, submit: () => {}, submitting: false, error: null, fieldErrors: {} }),
 }));
 
@@ -51,7 +54,7 @@ const html = (node: ReactNode) => renderToStaticMarkup(createElement("div", null
 it("changing PO vendors replaces contract prices, clears unmatched ones and keeps overrides", () => {
   const vendors = ["old", "new"].map(id => ({ id, name: id, lead_time_days: null }));
   const materials = ["malt", "hops"].map(id => ({ id, name: id, purchase_uom: "lb", purchase_uom_factor: 1, lot_tracked: false, default_vendor_id: null, purchase_unit_cost_cents: null, label: false }));
-  const contract = { id: "old-malt", vendor_id: "old", material_id: "malt", starts_on: null, ends_on: null, unit_cost_cents: 200 };
+  const contract = { id: "old-malt", vendor_id: "old", material_id: "malt", starts_on: null, ends_on: null, unit_cost_cents: 200, contract_no: null, qty_available: 100 };
   const contracts = [contract, { ...contract, id: "old-hops", material_id: "hops" }, { ...contract, id: "new-malt", vendor_id: "new", unit_cost_cents: 300 }];
   const line = { materialId: "malt", cost: "2.00", qty: "10", lot: "" };
   const draft = { id: "po", title: "Edit PO", vendorId: "old", expectedOn: "", lines: [line, { ...line, materialId: "hops" }, { ...line, cost: "4.00" }] };
@@ -61,7 +64,7 @@ it("changing PO vendors replaces contract prices, clears unmatched ones and keep
     if (model.vendor === "old") controls.vendor("new");
     return form;
   }
-  const markup = html(createElement(ChangeVendor));
+  const markup = html(createElement(BreweryProvider, { id: "brewery", actorId: "actor" }, createElement(ChangeVendor)));
   expect(markup).toContain("Line total $30.00");
   expect(markup).toContain("Line total $40.00");
   expect(markup).not.toContain("Line total $20.00");
@@ -76,7 +79,7 @@ describe("submitReason", () => {
   });
 
   it("is the conjunction the order hint already used", () => {
-    const hint = orderFormReadiness({ kind: "wholesale", customerId: "", shipToId: "", fromLocationId: "", toLocationId: "", lines: [], catalog: { customers: 0, locations: 0, skus: 0 } }).hint;
+    const hint = orderFormReadiness({ kind: "wholesale", canCreateCustomer: true, customerId: "", shipToId: "", fromLocationId: "", toLocationId: "", lines: [], catalog: { customers: 0, locations: 0, skus: 0 } }).hint;
     expect(hint).toBe("Before creating an order, add a customer, a location, and a SKU.");
   });
 });
@@ -225,13 +228,14 @@ describe("per-form reasons", () => {
 
   it("Record brew day names unconfirmed and unsourced rows, the stock, the empty confirmation and the knockout fields (#1122)", () => {
     const timeline: BrewTimelineViewModel = {
+      startingGravity: { text: "", unit: "plato" },
       title: "B1", ingredients: [{ ...sourcedMalt, confirmed: true }], targets: {}, later: [], process: {}, sources: [maltStock],
       vesselId: "fv1", vessels: [{ id: "fv1", name: "FV1", kind: "fermenter", capacity_bbl: 20 }], initialBbl: "10", brewedOn: "2026-10-25",
     };
     expect(timelineReason(timeline)).toBeNull();
     expect(timelineReason({ ...timeline, ingredients: [{ ...malt, confirmed: true }] })).toBe("Still needed: a source for Pils malt.");
     expect(timelineReason({ ...timeline, ingredients: [sourcedMalt] })).toBe("Still needed: every ingredient confirmed.");
-    expect(timelineReason({ ...timeline, sources: [{ ...maltStock, qty: 50 }] })).toBe("Still needed: pulls within the stock on hand.");
+    expect(timelineReason({ ...timeline, sources: [{ ...maltStock, qty: 50 }] })).toBe("Still needed: a smaller pull or another source for Pils malt.");
     expect(timelineReason({ ...timeline, ingredients: [] })).toBe("Still needed: a pulled ingredient or Confirm no ingredients used.");
     expect(timelineReason({ ...timeline, ingredients: [], confirmEmpty: true })).toBeNull();
     expect(timelineReason({ ...timeline, vesselId: "", initialBbl: "0", brewedOn: "" }))
@@ -245,7 +249,7 @@ describe("per-form reasons", () => {
     expect(packagingCloseReason(filled)).toBeNull();
     expect(packagingCloseReason({ ...filled, bblDrawn: "", outputs: [{ ...output, qty: "" }], lotCode: " ", packagedOn: "", locationId: "", binId: "" }))
       .toBe("Still needed: barrels drawn above zero, an actual count for every output, a lot code, a packaged-on date, a finished goods location, and a finished goods bin.");
-    const planned = { ...plan, planned: [{ materialId: "cans", name: "Cans", unit: "each", lotTracked: false, qty: 240 }], materials: [{ id: "cans", name: "Cans", unit: "each", lotTracked: false }] };
+    const planned = { ...plan, planned: [{ materialId: "cans", name: "Cans", unit: "each", lotTracked: false, qty: 240, bom: [] }], materials: [{ id: "cans", name: "Cans", unit: "each", lotTracked: false }] };
     expect(packagingCloseReason({ ...filled, plan: planned })).toBe("Still needed: complete material actuals within source stock for every planned material.");
   });
 
@@ -375,6 +379,26 @@ describe("field error", () => {
     }
   });
 
+  it("E.edit describes the field with its note, until an error replaces it", () => {
+    for (const type of ["text", "number"]) {
+      const field = (error?: string) => html(E.edit("Quantity", "5", type, undefined, { id: "qty", onChange: () => {}, note: "In purchase units.", error }));
+      expect(field()).toMatch(/<input[^>]*aria-describedby="qty-note"/);
+      expect(field()).toMatch(/<p[^>]*id="qty-note"[^>]*>In purchase units\.</);
+      expect(field("Enter a quantity.")).toMatch(/<input[^>]*aria-describedby="qty-error"/);
+      expect(field("Enter a quantity.")).not.toContain("In purchase units.");
+    }
+  });
+
+  it("marks a required field the same with an ⓘ beside its label", () => {
+    // globals.css prints "(required)" after the label it finds; an ⓘ moves the label one level down, into [data-help].
+    const css = readFileSync("app/globals.css", "utf8");
+    const marked = css.slice(0, css.indexOf('content: " (required)"')).split("}").at(-1)!;
+    for (const field of ['[data-slot="field"]:has(:required)', '[data-slot="field"][data-required="true"]']) {
+      for (const beside of ["", " > [data-help]"]) expect(marked).toContain(`${field}${beside} > [data-slot="field-label"]::after`);
+    }
+    expect(html(E.edit("Terms", "", "text", undefined, { required: true, help: "Days until due." }))).toMatch(/data-slot="field"[^>]*><div[^>]*data-help[^>]*><label[^>]*data-slot="field-label"/);
+  });
+
   it("E.pick marks the field and links its message", () => {
     const pick = html(E.pick("Customer", "", ["a"], { id: "c", error: "Choose a customer." }));
     expect(pick).toMatch(/aria-invalid="true"/);
@@ -462,6 +486,12 @@ describe("line errors in the views", () => {
     expect(other).not.toContain("Add a SKU");
   });
 
+  it("a par is only for active SKUs, so its empty picker does not claim there are none at all (#2878)", () => {
+    const sheet = (kind: "par" | "standing") => html(createElement(ReplenishmentQuantityView, { kind, location: "Lantern taproom", skus: [], skuId: "", qty: "", catalogHref: "/catalog" }));
+    expect(sheet("par")).toMatch(/No active SKUs yet\. <a [^>]*href="\/catalog"[^>]*>Add a SKU<\/a>/);
+    expect(sheet("standing")).toContain("No SKUs yet.");
+  });
+
   it("Add contract's empty Vendor picker points at Add vendor on its page, its empty Material picker links Materials; each note is tied to its picker (#1123)", () => {
     const markup = html(createElement(ContractView, { model: { ...contractEdit, vendorId: "", vendorOptions: [], materialId: "", materialOptions: [] } }));
     const vendorEmpty = markup.match(/<p[^>]*id="([^"]+-empty)"[^>]*>No vendors yet\. Close this form and choose Add vendor\.<\/p>/)?.[1];
@@ -505,7 +535,7 @@ describe("live forms withhold their submit with the reason", () => {
   };
 
   it("New PO, before anything is chosen", () => {
-    withheld(html(createElement(NewPoForm, { vendors: [], contracts: [], materials: [], today: "2026-10-23" })), "Still needed: a vendor, a material on each line, and a quantity above zero on each line.");
+    withheld(html(createElement(BreweryProvider, { id: "brewery", actorId: "actor" }, createElement(NewPoForm, { vendors: [], contracts: [], materials: [], today: "2026-10-23" }))), "Still needed: a vendor, a material on each line, and a quantity above zero on each line.");
   });
 
   it("Add vessel, with no name or capacity (#1116)", () => {
@@ -522,21 +552,22 @@ describe("live forms withhold their submit with the reason", () => {
     expect(full).not.toContain("Delete vessel");
   });
 
-  it("Create replenishment order, with no source and no quantity above zero", () => {
-    withheld(html(createElement(ReplenishForm, {
-      model: { locationId: "t", locationName: "Taproom", locations: [{ value: "t", label: "Taproom" }], sources: [], suggestions: [{ skuId: "s", sku: "Pils · Case", par: 2, onHand: 2, suggested: 0 }], allocations: [], shortfalls: [], canEdit: true },
+  // canEdit covers pars and standing stock only: Warehouse, without it, still gets this button (#2524).
+  it.each([true, false])("Create replenishment order, with no source and no quantity above zero (canEdit %s)", (canEdit) => {
+    withheld(html(createElement(BreweryProvider, { id: "brewery", actorId: "actor" }, createElement(ReplenishForm, {
+      model: { locationId: "t", locationName: "Taproom", locations: [{ value: "t", label: "Taproom" }], sources: [], suggestions: [{ skuId: "s", sku: "Pils · Case", par: 2, onHand: 2, onOrder: 0, suggested: 0 }], allocations: [], shortfalls: [], canEdit },
       skus: [],
       workHrefs: {},
-    })), "Still needed: a location to send from and a transfer quantity above zero.");
+    }))), "Still needed: a location to send from and a transfer quantity above zero.");
   });
 
   it("an empty taproom names Set taproom par instead of a withheld Create replenishment order (inventory-L167)", () => {
-    const markup = html(createElement(ReplenishForm, {
+    const markup = html(createElement(BreweryProvider, { id: "brewery", actorId: "actor" }, createElement(ReplenishForm, {
       model: { locationId: "t", locationName: "Taproom", locations: [{ value: "t", label: "Taproom" }], sources: [], suggestions: [], allocations: [], shortfalls: [], canEdit: true },
       skus: [],
       workHrefs: {},
-    }));
-    expect(markup).toContain("No pars set for this taproom. Set a taproom par to get suggestions.");
+    })));
+    expect(markup).toContain("No active SKU has a par at this taproom. Set a taproom par to get suggestions.");
     expect(markup).not.toMatch(/Create replenishment order|Still needed/);
   });
 });

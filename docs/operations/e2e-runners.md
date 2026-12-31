@@ -1,5 +1,7 @@
 # E2E runners
 
+## Local app runners
+
 Start the local seeded app as described in README. Set `LOCAL_ORIGIN` to the URL printed by Next. These scripts open real routes as the local admin. They do not start a server, create users, submit brewery changes or connect providers.
 
 ```bash
@@ -18,21 +20,27 @@ For `bun tests-e2e/mobile-command-surface.ts "$LOCAL_ORIGIN"`, export these valu
 
 The 390×500 viewport approximates a short phone screen, not a real soft keyboard. Set `MGR_E2E_SCREENSHOTS` to a local output directory for captures.
 
-`ask-mgr-navigation.ts`, `register-layout.ts` and `accessibility-followups.ts` take the same origin. Their restricted steps require an already authorized local account via `MGR_E2E_SUPERADMIN_EMAIL` and `MGR_E2E_SUPERADMIN_PASSWORD`. The seed grants no such access. For the connected chat gallery, supply an already connected local staff login in `MGR_E2E_STAFF_EMAIL` and `MGR_E2E_STAFF_PASSWORD` and append `--connected`. Default chat coverage checks the disconnected state.
+`ask-mgr-navigation.ts`, `register-layout.ts` and `accessibility-followups.ts` take the same origin. Their restricted steps require an already authorized local account via `MGR_E2E_SUPERADMIN_EMAIL` and `MGR_E2E_SUPERADMIN_PASSWORD`. The seed grants no such access.
 
-`bun run test:e2e` drives the browser with `agent-browser` (Vercel's browser
-automation CLI) instead of Playwright. It runs agent-browser's bundled Chrome
-by default; `E2E_ENGINES=lightpanda,chrome` re-enables the engine-fallback
-chain (each engine gets freshly seeded data; the script prints which engine
-passed). Lightpanda renders the app but is currently blocked by
-engine/adapter gaps: Lightpanda currently cannot drive React controlled inputs (checked 2026-08-31); retest after
-`brew upgrade lightpanda` or an agent-browser release. The script starts its own `next dev` on port
-3100 (not 3000), refuses to reuse an occupied port, and closes its own app
-and browser on success, failure or interruption. Run `bash scripts/test-db.sh`
-first to provision the disposable test stack. `bun run test:e2e` holds its
-shared database lock so a reset cannot erase the buyer mid-run. The smoke
-loads `.env.test.local` and refuses endpoints outside the local test API on
-54351 and database on 54352 before seeding. It creates synthetic buyer data,
-reviews a real two-unit cart, places the order, and checks that exact order's
-number and Placed status together in Order history.
-See `tests-e2e/portal-smoke.ts`.
+For the connected chat gallery, supply an already connected local staff login in `MGR_E2E_STAFF_EMAIL` and `MGR_E2E_STAFF_PASSWORD` and append `--connected`. Default chat coverage checks the disconnected state.
+
+## Buyer smoke
+
+```bash
+bash scripts/test-db.sh   # provision the disposable test stack first
+bun run test:e2e
+```
+
+`tests-e2e/portal-smoke.ts` creates synthetic buyer data, reviews a real two-unit
+cart, places the order, and checks that exact order's number and Placed status in
+Order history.
+
+- It starts its own `next dev` on port 3100, refuses an occupied port, and closes
+  its app and browser on success, failure or interruption.
+- It holds the test stack's shared database lock, so a reset cannot erase the buyer mid-run.
+- It loads `.env.test.local` and refuses endpoints outside the local test API on
+  54351 and database on 54352 before seeding.
+- It runs `agent-browser`'s bundled Chrome. `E2E_ENGINES=lightpanda,chrome` tries
+  Lightpanda first, with freshly seeded data per engine. Lightpanda could not
+  drive React controlled inputs when checked on 2026-08-31. Retest after
+  `brew upgrade lightpanda` or an agent-browser release.

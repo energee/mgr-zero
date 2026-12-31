@@ -1,6 +1,6 @@
 // components/mgr/views/new-recipe.tsx — the recipe parent fields: what a
-// recipe is before its sheet is saved. The brand it brews, then its name and a
-// note, then Starts from when there are recipes it may start from (a final
+// recipe is before its sheet is saved. The brand it brews, then its name,
+// optional batch size and note, then Starts from when there are recipes it may start from (a final
 // recipe, with no brew day of its own). A recipe with a brand is titled by it (recipeTitle), so its name is
 // then an optional Description; without a brand the Name is required. The
 // brand's hint sits under its picker, with a "+ Add" button beside it when the
@@ -23,8 +23,8 @@ import { cn } from "@/lib/utils";
 import { useId, useState } from "react";
 import { CommandFormFooter, CommandFormMessage } from "@/components/mgr/command-form";
 import { E } from "@/components/mgr/e";
-import { FieldDescription } from "@/components/ui/field";
 import { NONE } from "@/components/ui/select";
+import { BATCH_BBL_BOUNDS } from "@/lib/mgr/recipe-view";
 
 /** `baseId` is the recipe the new one starts from, "" for none. */
 export type NewRecipeValues = { name: string; brandId: string; note: string; baseId: string };
@@ -34,7 +34,7 @@ export const BLANK_RECIPE: NewRecipeValues = { name: "", brandId: "", note: "", 
 /** The recipe's own name field: a Description under a brand's title, else the required Name. */
 const nameLabel = (branded: boolean) => (branded ? "Description · optional" : "Name");
 
-export function NewRecipeFieldsView({ brands, bases = [], branded, values, onChange, onNewBrand, busy = false }: {
+export function NewRecipeFieldsView({ brands, bases = [], branded, values, onChange, batchBbl, onBatchBblChange, onBatchBblBlur, onNewBrand, busy = false }: {
   /** The brands to pick from; omitted, there is no Brand field (the Recipe name sheet). */
   brands?: NewRecipeBrand[];
   /** The recipes the new one may start from (basePickOptions); with none there is no Starts from field. */
@@ -43,6 +43,10 @@ export function NewRecipeFieldsView({ brands, bases = [], branded, values, onCha
   branded?: boolean;
   values?: NewRecipeValues;
   onChange?: (values: NewRecipeValues) => void;
+  /** Only New recipe shows the draft's optional batch size beside its name. */
+  batchBbl?: string;
+  onBatchBblChange?: (value: string) => void;
+  onBatchBblBlur?: () => void;
   /** Draws "+ Add" beside the Brand pick; pressing it calls this. Omitted when the person cannot create a brand. */
   onNewBrand?: () => void;
   busy?: boolean;
@@ -59,17 +63,17 @@ export function NewRecipeFieldsView({ brands, bases = [], branded, values, onCha
         <div className="flex w-full flex-col gap-2 @md:w-auto">
           {/* The pick and its + Add share a row, the button level with the select; the select keeps the other fields' width (w-52) on the desk. */}
           <div className="flex items-end gap-1">
-            <div className="min-w-0 flex-1 @md:w-52 @md:flex-none">{E.pick("Brand · optional", v.brandId || NONE, brandOptions, { onChange: (x) => set({ brandId: x === NONE ? "" : x }), disabled: busy })}</div>
+            <div className="min-w-0 flex-1 @md:w-52 @md:flex-none">{E.pick("Brand · optional", v.brandId || NONE, brandOptions, { onChange: (x) => set({ brandId: x === NONE ? "" : x }), disabled: busy, help: "The recipe is called by the brand it brews. Not decided yet? Name the recipe yourself; packaging always asks for the brand." })}</div>
             {onNewBrand ? <AddBrandButton onClick={onNewBrand} disabled={busy} /> : null}
           </div>
-          <FieldDescription className="@md:w-52">The recipe is called by the brand it brews. Leave it undecided to name the recipe yourself; packaging always asks for the brand.</FieldDescription>
         </div>
       ) : null}
       {E.edit(nameLabel(hasBrand), v.name, "text", undefined, { onChange: (nextValue: string) => set({ name: nextValue }), id: `${id}-name`, disabled: busy, required: !hasBrand })}
+      {batchBbl !== undefined ? E.edit("Batch size bbl", batchBbl, "number", undefined, { ...BATCH_BBL_BOUNDS, onChange: onBatchBblChange, onBlur: onBatchBblBlur, id: `${id}-batch`, disabled: busy }) : null}
       {E.edit("Note · optional", v.note, "text", undefined, { onChange: (nextValue: string) => set({ note: nextValue }), id: `${id}-note`, disabled: busy })}
       {bases.length ? E.pick("Starts from · optional", v.baseId || NONE, [{ value: NONE, label: "No base recipe" }, ...bases], {
         onChange: (x) => set({ baseId: x === NONE ? "" : x }), disabled: busy,
-        description: <FieldDescription>A beer made from another recipe&apos;s batch has no brew day of its own. Its recipe lists only what goes in after the split.</FieldDescription>,
+        help: "For a beer split from another recipe's batch. It has no brew day of its own, so list only what goes in after the split.",
       }) : null}
     </>
   );
@@ -122,9 +126,9 @@ export function NewBrandView({ values, abv, onChange, onSave, busy = false, erro
       {E.edit("Name", values.name, "text", undefined, { onChange: (name: string) => onChange?.({ ...values, name }), id: `${id}-name`, disabled: busy, required: true })}
       {E.edit("Alias · optional", values.alias, "text", undefined, {
         onChange: (alias: string) => onChange?.({ ...values, alias }), id: `${id}-alias`, disabled: busy,
-        note: "An informal name, such as a series number, shown after the brand's name.",
+        help: "An informal name, such as a series number, shown after the brand's name.",
       })}
-      {abv ? <p className="text-muted-foreground text-sm">The brand takes this recipe&apos;s predicted ABV, {abv}. Add its style and the rest on Catalog.</p> : null}
+      {abv ? <p className="text-muted-foreground text-sm">The brand takes this recipe’s predicted ABV, {abv}. Add the rest in Catalog.</p> : null}
       <CommandFormMessage error={error} />
       <CommandFormFooter>
         {E.submit("Create brand", { type: "button", submitting: busy, reason: values.name.trim() ? undefined : "Enter a name.", onClick: onSave })}

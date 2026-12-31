@@ -1,7 +1,7 @@
 // components/mgr/views/pick-sheet.tsx — Work → Pick sheet. Live passes
 // PrintButton as printAction and its own filters (or null to hide chips). Rows and totals come from the adapter;
-// Totals is the Pick table (Format · Product · Qty, the format named once).
-import type { ReactNode } from "react";
+// Totals names each format once, then gives each beer a row that ends in its quantity, as an order's own Pick does.
+import { Fragment, type ReactNode } from "react";
 import { E } from "@/components/mgr/e";
 import { startsGroup } from "@/lib/mgr/brand-lines";
 import { BrandedName } from "./branded-name";
@@ -37,16 +37,16 @@ export function PickSheetView({
     <>
       {E.back("Work", navTitle("/pick"), printAction, backHref)}
       <WorkKindTabs chips={WORK_CHIPS} current="pick" hrefs={workHrefs} />
-      <p className="text-sm text-muted-foreground">
-        Stage beer by ship date, then open an order to record its pick.
-      </p>
       {filters !== undefined ? filters : E.chips(DATE_CHIPS, 1)}
       {model.empty
         ? E.blank(model.empty, undefined, E.act("Orders to confirm", "primary", ordersHref))
         : model.groups.map((group) => (
           <section key={group.key} aria-label={group.title} className="mt-4 space-y-4 border-t pt-4 first-of-type:mt-0 first-of-type:border-t-0">
             <div className="flex flex-wrap items-baseline justify-between gap-2">
-              {E.group(group.title)}
+              <div className="flex flex-wrap items-baseline gap-2">
+                {E.group(group.title)}
+                {group.status && E.status(group.status, group.status === "Overdue" ? "w" : "")}
+              </div>
               <span className="text-sm text-muted-foreground">{plural(group.rows.length, "order")}</span>
             </div>
             <div className="grid gap-6 lg:grid-cols-2 print:grid-cols-1">
@@ -58,7 +58,7 @@ export function PickSheetView({
                       ? E.row(
                         row.title,
                         row.detail,
-                        E.act(row.action.verb, row.action.tone, linkRows ? row.action.href : undefined),
+                        E.act(E.verb(row.action.verb, row.title), row.action.tone, linkRows ? row.action.href : undefined),
                         row.changedAfterPick ? "w" : "",
                       )
                       : E.nav(row.title, row.detail, row.changedAfterPick ? "w" : "", undefined, linkRows ? row.href : undefined)}
@@ -71,9 +71,12 @@ export function PickSheetView({
                 ))}
               </div>
               <div className="min-w-0 self-start rounded-lg bg-muted/30 p-4 print:bg-transparent print:p-0">
-                <h3 className="text-sm font-medium">Totals</h3>
-                <p className="mb-3 mt-1 text-xs text-muted-foreground">All ordered quantities, including picked orders. Not quantities left to pick.</p>
-                {E.tbl(["Format", "Product", "Qty"], group.totals.map((t, i) => [startsGroup(group.totals, i) ? E.brand(t.group) : "", <BrandedName key="name" name={t.name} alias={t.alias} />, t.qty]), ["l", "l", "r"], { sortable: false, dense: true })}
+                <h3 className="text-sm font-medium">Ordered totals</h3>
+                <p className="mb-3 mt-1 text-xs text-muted-foreground">Includes orders already picked.</p>
+                {group.totals.map((t, i) => <Fragment key={t.key}>
+                  {startsGroup(group.totals, i) && <h4 className="mt-2 text-sm font-medium text-muted-foreground print:break-after-avoid">{t.group}</h4>}
+                  {E.row(<BrandedName name={t.name} alias={t.alias} />, "", <span className="text-sm font-medium tabular-nums">{t.qty}</span>)}
+                </Fragment>)}
               </div>
             </div>
           </section>

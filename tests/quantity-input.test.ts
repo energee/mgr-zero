@@ -21,6 +21,12 @@ it("clamps to the original bounds without rounding them", () => {
   expect(stepQuantity("5.9", 1, 0, 6.25)).toBe("6.25");
 });
 
+it("moves by a finer step in that step's precision", () => {
+  expect(stepQuantity("1.04", 0.001, 1, 1.05)).toBe("1.041");
+  expect(stepQuantity("1.04", -0.001, 1, 1.05)).toBe("1.039");
+  expect(stepQuantity("1.05", 0.001, 1, 1.05)).toBe("1.05");
+});
+
 it("renders percent field text without float noise or unwanted rounding", () => {
   expect(percent(0.07)).toBe("7");
   expect(percent("0.725")).toBe("72.5");

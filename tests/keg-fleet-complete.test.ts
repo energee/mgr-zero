@@ -47,11 +47,13 @@ it("returns complete named bin/customer holdings agreeing with the full keg repo
   const out = fleet.customers.reduce((n, r) => n + r.kegs_out, 0);
   expect(out).toBe(3014);
   const report = await runCommand("get_keg_report", {}, ctx) as {
-    fleet: { out: number; total: number }; customers: { name: string }[]; bySize: { pool_name: string }[];
+    fleet: { out: number; total: number }; customers: { name: string }[]; bySize: { pool_name: string }[]; aging: { kegs: number }[];
   };
   expect.soft(report.customers.every(r => r.name)).toBe(true);
   expect.soft(report.bySize.every(r => r.pool_name)).toBe(true);
   expect.soft(report.fleet.out).toBe(out);
+  // #455: aging once ran on only the first 1,000 events.
+  expect.soft(report.aging.reduce((n, a) => n + a.kegs, 0)).toBe(out);
   expect.soft(report.fleet.total).toBe(out + fleet.rows.reduce((n, r) => n + r.qty, 0));
   const empty = await makeBrewery();
   const emptyCtx = await makeStaffCtx(empty.id, "warehouse");

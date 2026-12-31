@@ -34,7 +34,6 @@ jobs:
     permissions:
       contents: read
       pull-requests: read
-      id-token: write
     outputs:
       changed: ${{ steps.validate.outputs.changed }}
       publishable: ${{ steps.pending.outputs.publishable }}
@@ -58,7 +57,6 @@ jobs:
         id: pending
         env:
           GH_TOKEN: ${{ github.token }}
-          DAILY: ${{ github.event.schedule == '17 11 * * *' }}
         run: bash scripts/rolling-docs.sh prepare documentation/user-guide
 
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -605,6 +603,7 @@ jobs:
           fi
 
       - name: Save the updated guide
+        id: patch
         if: steps.validate.outputs.changed == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -613,6 +612,13 @@ jobs:
             customer-guide.patch
             guide-held-back.md
           if-no-files-found: error
+
+      - name: Alert the watchdog about an unpublished guide correction
+        id: blocked
+        if: steps.patch.outcome == 'success' && steps.pending.outputs.publishable == 'false' && github.event.schedule != '17 11 * * *'
+        run: |
+          echo "::error::Publication blocked. Review the customer-guide artifact and the pending PR named in the run summary."
+          exit 1
 
       - name: Retain encrypted unresolved guide claims
         if: always() && vars.DREAMING_TRIAGE_PUBLIC_KEY != ''

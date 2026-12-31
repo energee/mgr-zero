@@ -78,6 +78,10 @@ describe("keg deposit refund credit memo", () => {
     const deposit = await admin.from("invoice_lines").select("keg_pool_id").eq("invoice_id", invoiceId).eq("kind", "keg_deposit").single();
     expect(deposit.error).toBeNull();
     expect(deposit.data!.keg_pool_id).not.toBe(replacement.id);
+    const sales = await makeStaffCtx(f.brewery.id, "sales");
+    expect(await runCommand("get_invoice_return_sources", { invoiceId }, sales)).toEqual([
+      expect.objectContaining({ sku_id: f.keg.skuId, shell: expect.objectContaining({ pool_id: replacement.id, keg_size: "half_bbl" }) }),
+    ]);
     const line = await admin.from("invoice_lines").select("id").eq("invoice_id", invoiceId).eq("kind", "sku").single();
     expect(line.error).toBeNull();
     await runCommand("return_shipment", { invoiceId, locationId: f.source.id, reason: "unsold", lines: [{ invoiceLineId: line.data!.id, qty: 1 }] }, f.adminCtx);
@@ -125,6 +129,7 @@ describe("keg deposit refund credit memo", () => {
     // Keg fleet reads the same location net, not the drained bin alone.
     const fleet = await runCommand("get_keg_fleet", {}, f.adminCtx) as { shortages: unknown[] };
     expect(fleet.shortages).toEqual([{ pool: "Returnable fleet", keg_size: "half_bbl", location: "Deposit warehouse", short: 4 }]);
+    expect(await runCommand("get_keg_report", {}, f.adminCtx)).toMatchObject({ shortages: fleet.shortages });
   });
 
   it("#815 drains shell bins by name, posts only the remainder below zero, and ignores later pool retirement", async () => {

@@ -11,10 +11,9 @@ import { ReverseMovementView } from "../components/mgr/views/reverse-movement";
 import { finishedGoodsList, finishedGoodsMovements, recordMovementFestival, reverseMovementAdjustment } from "./fixtures/inventory";
 import { assembleFinishedGoods, movementBbl, skuLabel, toFinishedGoodsViewProps } from "../lib/mgr/finished-goods-view";
 import { movementReceiptLine } from "../lib/mgr/movement-recorded-view";
-import { toRecordMovementViewProps } from "../lib/mgr/record-movement-view";
 import { MOVEMENT_KIND_LABELS } from "../lib/movement-form";
 import { toReverseMovementViewProps } from "../lib/mgr/reverse-movement-view";
-import { formatVolume } from "../lib/volume";
+import { bblFixed } from "../lib/volume";
 
 const htmlOf = (node: ReactNode) => renderToStaticMarkup(createElement("div", null, node));
 
@@ -33,9 +32,10 @@ describe("Finished goods view", () => {
     expect(html).toContain("No sale removal movements recorded");
   });
   it("a movement's source link does not turn its row into a tap target (inventory-L162)", () => {
-    const row = { key: "m", title: "+2 Lantern Pils · Case", detail: "Production in", outbound: false, day: "Today", time: "9:00 AM", ref: { label: "RUN-0001", href: "/packaging/r1" } };
+    const row = { key: "m", href: "/inventory/s1?movement=m", title: "+2 Lantern Pils · Case", detail: "Production in", outbound: false, day: "Today", time: "9:00 AM", ref: { label: "RUN-0001", href: "/packaging/r1" } };
     const html = htmlOf(createElement(FinishedGoodsView, { model: toFinishedGoodsViewProps({ skus: [] }), movements: { rows: [row] } }));
     expect(html).toMatch(/<a [^>]*href="\/packaging\/r1"[^>]*>RUN-0001<\/a>/);
+    expect(html).toMatch(/<a [^>]*href="\/inventory\/s1\?movement=m"[^>]*>\+2 Lantern Pils · Case<\/a>/);
     expect(html).not.toMatch(/ data-tap[= >]/);
   });
   it("states a movement's barrels to the nearest tenth, not the stored eight decimals", () => {
@@ -127,11 +127,11 @@ describe("Finished goods view", () => {
     expect(html.match(/>Hazy</g)).toHaveLength(2);
     expect(html.match(/<span class="text-muted-foreground">0<\/span>/g)).toHaveLength(2);
     expect(html).not.toMatch(/<span class="text-muted-foreground">2<\/span>/);
-    expect(html.match(/<span class="max-md:hidden"><a [^>]*>Record movement<\/a><\/span>/g)).toHaveLength(4);
+    expect(html.match(/<span class="max-md:hidden"><a [^>]*>Record movement<span class="sr-only"> Hazy · [^<]*<\/span><\/a><\/span>/g)).toHaveLength(4);
   });
 
   it("lists movements under one heading per day, with the time and a linked source document under each", () => {
-    const row = (key: string, day: string, ref?: { label: string; href?: string }) => ({ key, title: `+1 ${key}`, detail: "Adjustment · Warehouse · Cold", day, time: "10:35 AM", ref, outbound: false });
+    const row = (key: string, day: string, ref?: { label: string; href?: string }) => ({ key, href: `/inventory/sku?movement=${key}`, title: `+1 ${key}`, detail: "Adjustment · Warehouse · Cold", day, time: "10:35 AM", ref, outbound: false });
     const html = htmlOf(createElement(FinishedGoodsView, { model: toFinishedGoodsViewProps({ skus: [] }), movements: { rows: [
       row("a", "Mon, Nov 16", { label: "RUN-1006", href: "/packaging/r1" }), row("b", "Mon, Nov 16", { label: "Count Nov 16" }), row("c", "Sun, Nov 15"),
     ] } }));
@@ -160,6 +160,14 @@ describe("Finished goods view", () => {
     expect(toFinishedGoodsViewProps(snapshot).rows[0]).toMatchObject({ onHand: "5", allocated: "5", atp: "0", short: false });
   });
 
+  it("says how many kegs are on tap, and does not call them allocated", () => {
+    const snapshot = assembleFinishedGoods([{ id: "s1", name: "Porter" }], [{ sku_id: "s1", qty: 8 }], [{ sku_id: "s1", qty: 5, on_tap: 1 }]);
+    const model = toFinishedGoodsViewProps(snapshot);
+    expect(model.rows[0]).toMatchObject({ onHand: "8", onTap: 1, allocated: "2", atp: "5" });
+    expect(htmlOf(createElement(FinishedGoodsView, { model, movements: { rows: [] } }))).toContain("1 on tap");
+    expect(htmlOf(createElement(FinishedGoodsView, { model: toFinishedGoodsViewProps(finishedGoodsList), movements: { rows: [] } }))).not.toContain("on tap");
+  });
+
   it("rounds summed decimal on-hand rows to the two-decimal qty (#472)", () => {
     const snapshot = assembleFinishedGoods([{ id: "s1", name: "Hazy" }], [{ sku_id: "s1", qty: "0.10" }, { sku_id: "s1", qty: "0.20" }], [{ sku_id: "s1", qty: "0.10" }]);
     expect(snapshot.skus[0]?.on_hand).toBe(0.3);
@@ -176,7 +184,7 @@ describe("Finished goods view", () => {
     const model = toFinishedGoodsViewProps({ skus: [...finishedGoodsList.skus, { id: "s-retired", name: "Retired keg", active: false, on_hand: 1, atp: 1 }] });
     const live = htmlOf(createElement(FinishedGoodsView, { model, movements: { rows: [] }, createAction: "MOVE" }));
     for (const sku of [SKU_HAZY, SKU_PILS, SKU_STOUT]) {
-      expect(live).toMatch(new RegExp(`<a [^>]*href="/inventory\\?recordMovement=1&amp;skuId=${sku.sku_id}">Record movement</a>`));
+      expect(live).toMatch(new RegExp(`<a [^>]*href="/inventory\\?recordMovement=1&amp;skuId=${sku.sku_id}">Record movement<span`));
     }
     expect(live).not.toContain("skuId=s-retired");
     const reader = htmlOf(createElement(FinishedGoodsView, { model, movements: { rows: [] }, createAction: null }));
@@ -241,36 +249,31 @@ describe("Finished goods view", () => {
 });
 
 describe("Record movement view", () => {
-  it("maps festival removal onto its kind and the Hazy preview", () => {
-    const model = toRecordMovementViewProps(recordMovementFestival);
-    expect(model.kind).toBe("Festival removal");
-    expect(model.sku).toBe(SKU_HAZY.name);
-    expect(model.bin).toBe("Cold");
-    expect(model.channel).toBe("Taproom");
-    expect(model.lot).toBe("No lot (untracked)");
-    expect(model.lotOptions?.map(option => option.value)).toEqual([""]);
-    expect(model.preview).toBe(`Preview: −1 SKU unit · ${formatVolume("0.50000000")} · Festival removal · PA · amounts are entered positive`);
-  });
-
   it("lists the live form's kinds in the staff guide's order (#1168)", () => {
     expect(MOVEMENT_KIND_LABELS).toEqual(["Opening balance", "Production in", "Adjustment", "Depletion", "Destruction", "Loss", "Sample", "Festival removal", "Return in"]);
-    expect(toRecordMovementViewProps(recordMovementFestival).kindOptions).toEqual(MOVEMENT_KIND_LABELS);
   });
 
   it("renders Movement type, SKU, Destination state, and Record movement", () => {
-    const html = htmlOf(createElement(RecordMovementView, { model: toRecordMovementViewProps(recordMovementFestival) }));
+    const html = htmlOf(createElement(RecordMovementView, { model: recordMovementFestival }));
     expect(html).toMatch(/Festival removal/);
     expect(html).toContain('aria-label="Movement type"');
     expect(html).toContain("No lot (untracked)");
     expect(html).toContain(SKU_HAZY.name);
     expect(html).toMatch(/Destination state/);
     expect(html).toMatch(/>Record movement</);
-    expect(html).toContain(formatVolume("0.50000000"));
+    expect(html).toContain(bblFixed(0.5));
     expect(html).not.toMatch(/→/);
   });
 
+  it("keeps the movement-type help control outside its visible desktop label", () => {
+    const markup = htmlOf(createElement(RecordMovementView, { model: recordMovementFestival }));
+    expect(markup).toMatch(/<label[^>]*>Movement type<\/label>/);
+    expect(markup).not.toMatch(/<label[^>]*>Movement type\s*<button/);
+    expect(markup).toContain('aria-label="About Movement type"');
+  });
+
   it("a drawn quantity and destination state error mark their own field, each linked to its message (#1113)", () => {
-    const model = { ...toRecordMovementViewProps(recordMovementFestival), destStateInput: true, destState: "P", qty: "-3", errors: { qty: "QTY WRONG", destState: "STATE WRONG" } };
+    const model = { ...recordMovementFestival, destState: "P", qty: "-3", errors: { qty: "QTY WRONG", destState: "STATE WRONG" } };
     const html = htmlOf(createElement(RecordMovementView, { model }));
     for (const message of ["QTY WRONG", "STATE WRONG"]) {
       const id = html.match(new RegExp(`id="([^"]+-error)"[^>]*>${message}<`))?.[1];
@@ -280,13 +283,13 @@ describe("Record movement view", () => {
   });
 
   it("a live form keeps the quantity error back until the field is left (#1113)", () => {
-    const model = { ...toRecordMovementViewProps(recordMovementFestival), qty: "-3", errors: { qty: "QTY WRONG" } };
+    const model = { ...recordMovementFestival, qty: "-3", errors: { qty: "QTY WRONG" } };
     const html = htmlOf(createElement(RecordMovementView, { model, controls: { qty: () => {} } }));
     expect(html).not.toContain("QTY WRONG");
   });
 
   it("an empty SKU picker says so and links Catalog, or names who adds SKUs (#1113)", () => {
-    const empty = { ...toRecordMovementViewProps(recordMovementFestival), sku: "", skuOptions: [] };
+    const empty = { ...recordMovementFestival, sku: "", skuOptions: [] };
     const drawn = htmlOf(createElement(RecordMovementView, { model: empty }));
     expect(drawn).toContain("No SKUs yet.");
     expect(htmlOf(createElement(RecordMovementView, { model: { ...empty, skusHref: "/catalog" } }))).toMatch(/href="\/catalog"[^>]*>Add a SKU</);
@@ -300,12 +303,12 @@ describe("Record movement view", () => {
 describe("Movement receipt line", () => {
   it("names the signed quantity, SKU, kind, state, frozen volume and bin (#1507)", () => {
     expect(movementReceiptLine({ sku: "Hazy IPA · ½ bbl", qty: -1, kind: "Festival removal", destState: "PA", bbl: "-0.5", place: "Taproom / Cold" }))
-      .toBe(`−1 Hazy IPA · ½ bbl · Festival removal · PA · ${formatVolume("-0.5")} · Taproom / Cold`);
+      .toBe(`−1 Hazy IPA · ½ bbl · Festival removal · PA · ${bblFixed(-0.5)} · Taproom / Cold`);
   });
 
   it("adds the lot code when the movement carries one", () => {
     expect(movementReceiptLine({ sku: "Pils case", qty: 2, kind: "Adjustment", bbl: 0.1, place: "Warehouse / Dry", lot: "L-7" }))
-      .toBe(`+2 Pils case · Adjustment · ${formatVolume(0.1)} · Warehouse / Dry · lot L-7`);
+      .toBe(`+2 Pils case · Adjustment · ${bblFixed(0.1)} · Warehouse / Dry · lot L-7`);
   });
 
 });
@@ -315,8 +318,16 @@ describe("Reverse movement view", () => {
     const model = toReverseMovementViewProps(reverseMovementAdjustment);
     expect(model.movement).toBe("+1 Adjustment · Warehouse / Cold · Untracked");
     expect(toReverseMovementViewProps({ ...reverseMovementAdjustment, qty: -2, type: "festival_removal" }).movement).toBe("−2 Festival removal · Warehouse / Cold · Untracked");
-    expect(model.exactReversal).toBe("−1 unit · −0.5 bbl");
+    expect(model.exactReversal).toBe("−1 unit · -0.50 bbl");
     expect(model.note).toBe("Entered twice");
+  });
+
+  it("rounds an exact reversal for display without switching to gallons", () => {
+    expect(toReverseMovementViewProps({ ...reverseMovementAdjustment, qty: -2, bbl: "-0.19354838" }).exactReversal).toBe("+2 unit · 0.19 bbl");
+  });
+
+  it("keeps the requested two-decimal barrel display for a single-can reversal", () => {
+    expect(toReverseMovementViewProps({ ...reverseMovementAdjustment, qty: -1, bbl: -16 / 3968 }).exactReversal).toBe("+1 unit · 0.00 bbl");
   });
 
   it("renders Confirm reversal and the correction note", () => {

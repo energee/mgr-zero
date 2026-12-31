@@ -2,15 +2,16 @@ import type { Database } from "@/lib/supabase/database";
 import { assert } from "vitest";
 // tests/orders-fulfillment.test.ts — pick → ship → movements + invoice; credit memo; replenishment; needs_restock.
 import { describe, it, expect, beforeAll } from "vitest";
-import { orderLineBaseline, admin, ins, makeBrewery, makeStaff, asUser, seedCatalog, seedLocation, seedCustomer, channelId, priceSku } from "./helpers"
+import { orderLineBaseline, admin, ins, makeBrewery, makeStaff, makeStaffCtx, asUser, seedCatalog, seedLocation, seedCustomer, channelId, priceSku } from "./helpers"
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { runCommand } from "@/lib/commands/registry";
+import { canRun, runCommand } from "@/lib/commands/registry";
 import "@/lib/commands/all";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { PutBackView } from "@/components/mgr/views/put-back";
 import { toPutBackViewProps } from "@/lib/mgr/put-back-view";
 import { toOrderViewProps, type OrderSnapshot } from "@/lib/mgr/order-view";
+import { toShipmentDoneViewProps, type ShipmentDoneSnapshot } from "@/lib/mgr/shipment-done-view";
 
 let b: { id: string }, staffDb: SupabaseClient<Database>, staffId: string, staffEmail: string;
 let customerId: string, shipToId: string, whId: string, whBinId: string, tapId: string, skuId: string, saleChannelId: string;
@@ -26,7 +27,8 @@ beforeAll(async () => {
   const cust = await seedCustomer(b.id);
   ({ customerId, shipToId, saleChannelId } = cust);
   await priceSku(b.id, { saleChannelId, brandId: cat.brandId, formatId: cat.formatId, cents: 12000 });
-  await ins("inventory_movements", { brewery_id: b.id, sku_id: skuId, location_id: whId, bin_id: whBinId, qty: 100, type: "opening_balance", created_by: staffId });
+  // All shipment cases draw from this bin. Shortfall tests use a separate SKU.
+  await ins("inventory_movements", { brewery_id: b.id, sku_id: skuId, location_id: whId, bin_id: whBinId, qty: 200, type: "opening_balance", created_by: staffId });
 });
 
 async function confirmedOrder(qty = 10, sku = skuId) {
@@ -48,6 +50,48 @@ async function lineOf(orderId: string) {
 }
 
 describe("pick and ship", () => {
+  it.each([3, 2])("shipping workflow confirmation names only the beer left staged after shipping %i of 3", async qty => {
+    const ctx = { db: staffDb, userId: staffId, breweryId: b.id, roles: ["admin" as const] };
+    const id = await confirmedOrder(3);
+    const line = await lineOf(id);
+    await runCommand("record_pick", { orderId: id, picks: [{ lineId: line.id, qty: 3 }] }, ctx);
+    const shipped = await runCommand("ship_order", { orderId: id, ship: [{ lineId: line.id, qty, shortReason: qty < 3 ? "One keg held back" : undefined }] }, ctx) as { invoice_id: string };
+    const snapshot = await runCommand("get_order", { orderId: id }, ctx) as Pick<ShipmentDoneSnapshot, "order" | "lines">;
+    const model = toShipmentDoneViewProps({ ...snapshot, invoice: { invoice_no: null }, canReturn: canRun(ctx, "return_shipment") });
+    expect(model.restockHref).toBe(qty < 3 ? `/orders/${id}/restock` : undefined);
+    expect(model.restockNote).toBe(qty < 3 ? "Put back 1 IPA · keg 0.5 bbl. Picked but not shipped." : undefined);
+    expect((await admin.from("invoice_lines").select("qty").eq("invoice_id", shipped.invoice_id)).data).toEqual([{ qty }]);
+    if (qty < 3) {
+      await runCommand("confirm_restock", { orderId: id }, ctx);
+      const restocked = await runCommand("get_order", { orderId: id }, ctx) as Pick<ShipmentDoneSnapshot, "order" | "lines">;
+      expect(toShipmentDoneViewProps({ ...restocked, invoice: null }).restockNote).toBeUndefined();
+    }
+  });
+
+  it.each([
+    [["warehouse"], false],
+    [["admin"], true],
+    [["warehouse", "sales"], true],
+  ] as const)("shipping workflow confirmation follows actual return authorization for %j", async (roles, allowed) => {
+    const id = await confirmedOrder(1);
+    const line = await lineOf(id);
+    const ctx = { db: staffDb, userId: staffId, breweryId: b.id, roles: ["admin" as const] };
+    await runCommand("record_pick", { orderId: id, picks: [{ lineId: line.id, qty: 1 }] }, ctx);
+    const shipped = await runCommand("ship_order", { orderId: id, ship: [{ lineId: line.id, qty: 1 }] }, ctx) as { invoice_id: string };
+    const invoiceLine = (await admin.from("invoice_lines").select("id").eq("invoice_id", shipped.invoice_id).single()).data!;
+    const actor = await makeStaffCtx(b.id, [...roles]);
+    expect(canRun(actor, "return_shipment")).toBe(allowed);
+    const input = { invoiceId: shipped.invoice_id, locationId: whId, binId: whBinId, reason: "unsold", lines: [{ invoiceLineId: invoiceLine.id, qty: 1 }] };
+    if (allowed) {
+      await expect(runCommand("return_shipment", input, actor)).resolves.toHaveProperty("credit_memo_id");
+    } else {
+      await expect(runCommand("return_shipment", input, actor)).rejects.toThrow(/role|permission|allowed|forbidden/i);
+      const direct = await actor.db.rpc("return_shipment", { p_invoice: shipped.invoice_id, p_location: whId, p_bin: whBinId, p_reason: "unsold", p_lines: [{ invoice_line_id: invoiceLine.id, qty: 1 }], p_request_id: crypto.randomUUID() });
+      expect(direct.error).not.toBeNull();
+      expect((await admin.from("order_events").select("id").eq("order_id", id).eq("event", "credit_memo")).data).toEqual([]);
+    }
+  });
+
   it("connects ordered 10 → picked 6 → shipped 4 → put back 2 with six cancelled and demand released", async () => {
     const id = await confirmedOrder(10);
     const line = await lineOf(id);
@@ -168,7 +212,7 @@ describe("pick and ship", () => {
     const id = await confirmedOrder(10);
     const line = await lineOf(id);
     await staffDb.rpc("record_pick", { p_order: id, p_picks: [{ line_id: line.id, qty_picked: 8 }], p_request_id: crypto.randomUUID() });
-    const { data, error } = await staffDb.rpc("ship_order", { p_order: id, p_ship: [{ line_id: line.id, qty_shipped: 8 }], p_carrier: "self", p_tracking: null, p_request_id: crypto.randomUUID() });
+    const { data, error } = await staffDb.rpc("ship_order", { p_order: id, p_ship: [{ line_id: line.id, qty_shipped: 8, short_reason: "two kegs dented" }], p_carrier: "self", p_tracking: null, p_request_id: crypto.randomUUID() });
     expect(error).toBeNull();
     const inv = (data as { invoice_id: string }).invoice_id;
     const { data: mv } = await admin.from("inventory_movements").select().eq("ref", id);
@@ -226,20 +270,38 @@ describe("pick and ship", () => {
     expect((await admin.from("shipments").select("id").eq("order_id", id)).data).toHaveLength(1);
     expect((await admin.from("inventory_movements").select("id").eq("ref", id)).data).toHaveLength(1);
   });
-  it("ship with all lines qty_shipped 0 creates no invoice and releases allocations", async () => {
+  it("refuses to ship an order with nothing on it, and leaves it to be cancelled with nothing to put back (#2784)", async () => {
     const id = await confirmedOrder(4);
     const line = await lineOf(id);
-    await staffDb.rpc("record_pick", { p_order: id, p_picks: [{ line_id: line.id, qty_picked: 0 }], p_request_id: crypto.randomUUID() });
-    const { data, error } = await staffDb.rpc("ship_order", { p_order: id, p_ship: [{ line_id: line.id, qty_shipped: 0 }], p_carrier: null, p_tracking: null, p_request_id: crypto.randomUUID() });
-    expect(error).toBeNull();
-    expect((data as { invoice_id: string | null }).invoice_id).toBeNull();
-    const { data: shipment } = await admin.from("shipments").select().eq("order_id", id).single();
-    const { data: invs } = await admin.from("invoices").select().eq("shipment_id", shipment!.id);
-    expect(invs!.length).toBe(0);
-    const { data: o } = await admin.from("orders").select().eq("id", id).single();
-    expect(o!.status).toBe("shipped");
-    const { data: alloc } = await admin.from("allocations").select().eq("ref", line.id).single();
-    expect(alloc!.status).toBe("released");
+    await staffDb.rpc("record_pick", { p_order: id, p_picks: [{ line_id: line.id, qty_picked: 0 }], p_request_id: crypto.randomUUID() }).throwOnError();
+    const warehouseDb = await asUser((await makeStaff(b.id, "warehouse")).email);
+    for (const db of [warehouseDb, staffDb]) {
+      const { error } = await db.rpc("ship_order", { p_order: id, p_ship: [{ line_id: line.id, qty_shipped: 0, short_reason: "none on hand" }], p_carrier: null, p_tracking: null, p_request_id: crypto.randomUUID() });
+      expect(error?.message).toBe("Nothing to ship. Cancel this order instead, or ask someone who can.");
+    }
+    expect((await admin.from("shipments").select("id").eq("order_id", id).throwOnError()).data).toEqual([]);
+    expect((await admin.from("orders").select("status").eq("id", id).single().throwOnError()).data).toEqual({ status: "picked" });
+    expect((await admin.from("allocations").select("status").eq("ref", line.id).single().throwOnError()).data).toEqual({ status: "open" });
+
+    // On a customer's order Warehouse has to ask, and Admin can do it.
+    const cancel = { p_order: id, p_reason: "none on hand" };
+    expect((await warehouseDb.rpc("cancel_order", { ...cancel, p_request_id: crypto.randomUUID() })).error).not.toBeNull();
+    await staffDb.rpc("cancel_order", { ...cancel, p_request_id: crypto.randomUUID() }).throwOnError();
+    expect((await admin.from("orders").select("status,needs_restock").eq("id", id).single().throwOnError()).data).toEqual({ status: "cancelled", needs_restock: false });
+    expect((await admin.from("allocations").select("status").eq("ref", line.id).single().throwOnError()).data).toEqual({ status: "released" });
+    expect((await admin.from("inventory_movements").select("id").eq("ref", id).throwOnError()).data).toEqual([]);
+  });
+  it("still ships an order with one line at 0 and another above it (#2784)", async () => {
+    const id = await confirmedOrder(4);
+    const other = await seedCatalog(b.id, { product: "Porter", sku: "Porter 1/2bbl #2784", packageType: "keg", bblPerUnit: 0.5, format: "Porter keg #2784" });
+    await priceSku(b.id, { saleChannelId, brandId: other.brandId, formatId: other.formatId, cents: 11000 });
+    await staffDb.rpc("adjust_order_lines", { p_order: id, p_expected_lines: orderLineBaseline(id), p_lines: [{ sku_id: skuId, qty: 4 }, { sku_id: other.skuId, qty: 2 }], p_reason_code: "customer_request", p_reason: "add", p_request_id: crypto.randomUUID() }).throwOnError();
+    const { data: lines } = await admin.from("order_lines").select("id,sku_id").eq("order_id", id).throwOnError();
+    const counted = lines.map(line => ({ line_id: line.id, qty: line.sku_id === skuId ? 1 : 0 }));
+    await staffDb.rpc("record_pick", { p_order: id, p_picks: counted.map(line => ({ line_id: line.line_id, qty_picked: line.qty })), p_request_id: crypto.randomUUID() }).throwOnError();
+    const { data } = await staffDb.rpc("ship_order", { p_order: id, p_ship: counted.map(line => ({ line_id: line.line_id, qty_shipped: line.qty, short_reason: "none on hand" })), p_carrier: null, p_tracking: null, p_request_id: crypto.randomUUID() }).throwOnError();
+    expect((await admin.from("invoice_lines").select("sku_id,qty").eq("invoice_id", (data as { invoice_id: string }).invoice_id).eq("kind", "sku").throwOnError()).data).toEqual([{ sku_id: skuId, qty: 1 }]);
+    expect((await admin.from("inventory_movements").select("sku_id,qty").eq("ref", id).throwOnError()).data).toEqual([{ sku_id: skuId, qty: -1 }]);
   });
   it("refuses a pick above the ordered quantity and leaves the order untouched (#471)", async () => {
     const id = await confirmedOrder(10);
@@ -429,7 +491,6 @@ describe("confirm_restock", () => {
 
   // #416: put back after an adjust-down must record what went back, so the
   // later ship of the adjusted quantity does not re-flag the same beer.
-  // Small quantities: this file shares a 100-unit opening balance (get_shortfalls).
   it("lowers picked to what the order keeps, so shipping the adjusted amount does not re-flag", async () => {
     const id = await confirmedOrder(3);
     const line = await lineOf(id);
@@ -822,6 +883,56 @@ describe("adjust after pick (#811)", () => {
     const inv = (shipped.data as { invoice_id: string }).invoice_id;
     expect((await admin.from("invoice_lines").select("sku_id").eq("invoice_id", inv).eq("kind", "sku")).data?.map((r) => r.sku_id).sort())
       .toEqual([skuId, pilsSkuId].sort());
+  });
+
+  it("taking an added line off again leaves the order picked, and it ships without another pick (#2799)", async () => {
+    const id = await confirmedOrder(10);
+    const other = await seedCatalog(b.id, { product: "Dunkel", sku: "Dunkel 1/2bbl #2799", packageType: "keg", bblPerUnit: 0.5, format: "Dunkel keg #2799" });
+    await priceSku(b.id, { saleChannelId, brandId: other.brandId, formatId: other.formatId, cents: 11000 });
+    await pickAll(id);
+    expect((await adjust(id, [{ sku_id: skuId, qty: 10 }, { sku_id: pilsSkuId, qty: 5 }, { sku_id: other.skuId, qty: 1 }])).error).toBeNull();
+    expect((await adjust(id, [{ sku_id: skuId, qty: 10 }, { sku_id: other.skuId, qty: 1 }])).error).toBeNull();
+    const pending = await orderRow(id);
+    expect(pending).toMatchObject({ status: "confirmed", needs_restock: false });
+    expect(pending.repick_since).not.toBeNull();
+    expect((await adjust(id, [{ sku_id: skuId, qty: 10 }])).error).toBeNull();
+    expect(await orderRow(id)).toEqual({ status: "picked", needs_restock: false, repick_since: null });
+    const line = await lineOf(id);
+    expect((await staffDb.rpc("ship_order", { p_order: id, p_ship: [{ line_id: line.id, qty_shipped: 10 }], p_carrier: null, p_tracking: null, p_request_id: crypto.randomUUID() })).error).toBeNull();
+    expect((await admin.from("inventory_movements").select("sku_id,qty").eq("ref", id).throwOnError()).data).toEqual([{ sku_id: skuId, qty: -10 }]);
+  });
+
+  it("taking an added line off while lowering a picked one leaves the order picked, and it ships only after put-back (#2799)", async () => {
+    const id = await confirmedOrder(10);
+    await pickAll(id);
+    expect((await adjust(id, [{ sku_id: skuId, qty: 10 }, { sku_id: pilsSkuId, qty: 5 }])).error).toBeNull();
+    expect((await adjust(id, [{ sku_id: skuId, qty: 6 }])).error).toBeNull();
+    expect(await orderRow(id)).toEqual({ status: "picked", needs_restock: true, repick_since: null });
+    const line = await lineOf(id);
+    const ship = () => staffDb.rpc("ship_order", { p_order: id, p_ship: [{ line_id: line.id, qty_shipped: 6 }], p_carrier: null, p_tracking: null, p_request_id: crypto.randomUUID() });
+    expect((await ship()).error?.message).toContain("waiting for restock");
+    expect((await staffDb.rpc("confirm_restock", { p_order: id, p_request_id: crypto.randomUUID() })).error).toBeNull();
+    expect((await ship()).error).toBeNull();
+    expect((await admin.from("inventory_movements").select("sku_id,qty").eq("ref", id).throwOnError()).data).toEqual([{ sku_id: skuId, qty: -6 }]);
+  });
+
+  it("taking an added line off an order that was never picked leaves it confirmed (#2799)", async () => {
+    const id = await confirmedOrder(10);
+    expect((await adjust(id, [{ sku_id: skuId, qty: 10 }, { sku_id: pilsSkuId, qty: 5 }])).error).toBeNull();
+    expect((await staffDb.rpc("record_pick", { p_order: id, p_picks: [{ line_id: (await lineFor(id, skuId)).id, qty_picked: 10 }], p_request_id: crypto.randomUUID() })).error).toBeNull();
+    expect((await adjust(id, [{ sku_id: skuId, qty: 10 }])).error).toBeNull();
+    expect(await orderRow(id)).toEqual({ status: "confirmed", needs_restock: false, repick_since: null });
+  });
+
+  it("a restored staged count does not finish a re-pick, now or after another cut (#2799)", async () => {
+    const id = await confirmedOrder(10);
+    await pickAll(id);
+    expect((await adjust(id, [{ sku_id: skuId, qty: 11 }])).error).toBeNull();
+    for (const qty of [6, 5]) {
+      expect((await adjust(id, [{ sku_id: skuId, qty }])).error).toBeNull();
+      expect(await orderRow(id)).toMatchObject({ status: "confirmed", needs_restock: true });
+      expect(await lineOf(id)).toMatchObject({ qty_ordered: qty, qty_picked: 10 });
+    }
   });
 
   it("raising a picked line uncounts it and sends the order back to confirmed without a restock flag", async () => {

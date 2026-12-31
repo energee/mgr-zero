@@ -45,8 +45,7 @@ describe("Orders list view loop", () => {
   it("keeps order facts separate: number, customer, requested date, status, restock", () => {
     const [submitted, , , , transfer] = toOrdersListViewProps({ ...ordersWorkList, roles: ["admin"] }).rows;
     expect(submitted).toMatchObject({ orderNo: "ORD-0231", customer: "Ridgeline Tap Room", shipDate: "Sep 10, 2026", status: "submitted", restock: false });
-    // No customer join: the transfer fallback, never an invented destination.
-    expect(transfer).toMatchObject({ orderNo: "Order", customer: null, shipDate: null });
+    expect(transfer).toMatchObject({ orderNo: "Order", customer: "Taproom transfer to Main Taproom", shipDate: null });
     const staged = toOrdersListViewProps({ ...ordersWorkList, roles: ["admin"] }).rows.find((r) => r.restock)!;
     expect(staged.action?.verb).toBe("Put back");
   });
@@ -203,6 +202,30 @@ describe("Orders list view loop", () => {
     // A live order number opens the order sheet over this list (lib/mgr/order-sheet.ts), not the order page.
     expect(html).toContain('href="/orders?order=00000000-0000-4000-8000-000000000231"');
     expect(html).not.toMatch(/>Open</);
+  });
+
+  it("summarizes the largest line and remaining lines only for a customer-scoped register", () => {
+    const order = {
+      ...ordersWorkList.orders[0],
+      order_lines: [
+        { qty_ordered: 2, skus: { name: "Small" } },
+        { qty_ordered: 4, skus: { name: "Alias SKU", brands: { name: "Night Ferry Stout" }, formats: { name: "Sixtel keg" } } },
+        { qty_ordered: 1, skus: { name: "Other" } },
+      ],
+    };
+    const scoped = toOrdersListViewProps({ roles: ["sales"], customer: "Ridgeline", customerId: "c1", orders: [order] });
+    expect(scoped.rows[0].beer).toBe("4 × Night Ferry Stout · Sixtel keg, +2 more");
+    const tied = order.order_lines.map(line => ({ ...line, qty_ordered: 4 }));
+    for (const lines of [tied, tied.toReversed()]) {
+      expect(toOrdersListViewProps({ roles: ["sales"], customer: "Ridgeline", orders: [{ ...order, order_lines: lines }] }).rows[0].beer).toBe("4 × Night Ferry Stout · Sixtel keg, +2 more");
+    }
+    const html = renderToStaticMarkup(createElement(OrdersView, { model: scoped }));
+    expect(html).toContain(">Beer<");
+    expect(html).toContain("4 × Night Ferry Stout");
+    const plain = toOrdersListViewProps({ roles: ["sales"], orders: [order] });
+    expect(plain.rows[0].beer).toBeUndefined();
+    expect(renderToStaticMarkup(createElement(OrdersView, { model: plain }))).not.toContain(">Beer<");
+    expect(toOrdersListViewProps({ roles: ["sales"], customer: "Ridgeline", orders: [{ ...order, order_lines: [] }] }).rows[0].beer).toBe("No beer lines");
   });
 
   it("drops the Customer column when the scope line already names the customer (#1506)", () => {

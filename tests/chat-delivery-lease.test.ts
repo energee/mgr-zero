@@ -4,7 +4,7 @@
 // hands the row to another worker, so a send after that point posts twice.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ChatProviderTransport } from "@/lib/chat/provider";
-import { SLACK_CAPABILITIES, SlackTransport } from "@/lib/chat/slack-transport";
+import { SlackTransport } from "@/lib/chat/slack-transport";
 import { runChatDeliveryBatch, type DeliveryContext } from "@/lib/chat/jobs";
 
 const START = Date.parse("2036-09-05T14:00:00Z");
@@ -52,7 +52,6 @@ function fakeDb(ids: string[], seen: { fetched: string[]; recorded: string[]; re
 // per send or update, and records which deliveries were sent or updated.
 function slowTransport({ validateMs = 0, sendMs = 0 }, calls: { sent: string[]; updated: string[] }): ChatProviderTransport {
   return {
-    provider: "slack", capabilities: SLACK_CAPABILITIES,
     validateDestination: async () => {
       vi.setSystemTime(Date.now() + validateMs);
       return { ok: true };

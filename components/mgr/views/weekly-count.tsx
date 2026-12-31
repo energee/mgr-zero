@@ -4,8 +4,10 @@ import Link from "next/link";
 import { E } from "@/components/mgr/e";
 import { formatDate, formatDateTime } from "@/lib/date-format";
 import { Button } from "@/components/ui/button";
+import { IrreversibleSubmit } from "@/components/mgr/irreversible-submit";
 import { cn } from "@/lib/utils";
 import { CommandForm, CommandFormFooter, CommandFormMessage } from "@/components/mgr/command-form";
+import { stopEnterSubmit } from "@/components/mgr/irreversible-submit";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import type { ScopeOption } from "@/components/mgr/scope-pick";
@@ -31,12 +33,14 @@ export function WeeklyCountPrintAction({ busy = false, empty = false, error, onP
 }
 
 export type WeeklyCountViewModel = {
-  backHref?: string; boardHref?: string; varianceHref?: string; worksheetHref?: string;
+  backHref?: string; boardHref?: string; varianceHref?: string; moveStockHref?: string; worksheetHref?: string;
   /** Taprooms; `location` is the selected option's value (a location id live). */
   locations: ScopeOption[]; location: string;
   /** Locations, for a user who may add one; shown when there is no taproom (noTaproomLocations). */
   locationsHref?: string | null;
   draft?: TaproomCountState; roles: readonly StaffRole[]; lotLabels: Record<string, string>;
+  /** Our own kegs on tap (kegsOnTap), named above the worksheet so an empty one is kicked before the count. */
+  onTap?: string[];
   receipt?: { date: string; recorded: string; priorHref?: string; correction?: string; correctionForm?: TaproomCorrectionState; canCorrect: boolean; lines: { key: string; name: string; detail: string; recorded: number; counted: number; result: string }[] };
   history: { key: string; date: string; detail: string; href?: string }[];
   /** breweries.timezone: the server renders these client views first, so both sides format in it (#442). */
@@ -46,9 +50,10 @@ export type WeeklyCountViewModel = {
 export function WeeklyCountView({ model, draft, correction, onWorksheet }: { model: WeeklyCountViewModel; draft?: ReactNode; correction?: ReactNode; onWorksheet?: () => void }) {
   return <>
     <div className="contents print:hidden">
-      <TaproomHeader title="Weekly count" backHref={model.backHref} boardHref={model.boardHref} varianceHref={model.varianceHref} locations={model.locations} location={model.location} />
+      <TaproomHeader title="Weekly count" backHref={model.backHref} boardHref={model.boardHref} varianceHref={model.varianceHref} moveStockHref={model.moveStockHref} locations={model.locations} location={model.location} />
     </div>
     {model.locations.length === 0 ? noTaproomLocations(model.locationsHref) : <>
+      {!model.receipt && model.onTap && model.onTap.length > 0 && <div className="contents print:hidden">{E.info(<>On tap now: {model.onTap.join(", ")}. Kick any empty keg on the <Link href={model.boardHref ?? "#"}>Tap board</Link> first, then count each keg still on tap as one.</>)}</div>}
       {!model.receipt && (draft !== undefined ? draft : model.draft && <WeeklyCountDraftView state={model.draft} roles={model.roles} lotLabels={model.lotLabels} timeZone={model.timeZone} />)}
       <div className="contents print:hidden">
         {model.receipt && <section id="saved-count" aria-label="Saved count" className="flex scroll-mt-4 flex-col gap-3">
@@ -114,6 +119,23 @@ export function WeeklyCountDraftView({ state: controlledState, roles, lotLabels,
   const reason = countSubmitReason(state);
   const next = groups.flatMap(group => group.rows).find(({ line }) => countQuantityError(line));
   const counted = lines.reduce((total, line) => total + Number(!countQuantityError(line)), 0);
+  let summary = "All match recorded stock.";
+  if (!reason) {
+    let sold = 0;
+    let destroyed = 0;
+    let excess = 0;
+    for (const line of lines) {
+      if (isShortage(line)) {
+        const short = line.qtyBefore - Number(line.quantity);
+        if (line.disposition === "destroyed") destroyed += short;
+        else sold += short;
+      } else {
+        excess += Math.max(0, Number(line.quantity) - line.qtyBefore);
+      }
+    }
+    if (sold + destroyed > 0) summary = `${sold + destroyed} short: ${sold} sold, ${destroyed} destroyed.`;
+    if (excess > 0) summary = `${sold + destroyed > 0 ? `${summary} ` : ""}${excess} more than recorded. Warehouse will check.`;
+  }
   const expectation = <div className="contents print:hidden">
     {E.ttl("Expected consumption")}
     {prior && <p className="text-xs text-muted-foreground">Last count {priorHref ? <Link href={priorHref}>{formatDate(prior.counted_on)}</Link> : formatDate(prior.counted_on)}</p>}
@@ -129,7 +151,7 @@ export function WeeklyCountDraftView({ state: controlledState, roles, lotLabels,
     </div>;
   return <>
     {!expectationBelow && expectation}
-    <form noValidate onSubmit={event => { event.preventDefault(); if (!countSubmitReason(state)) onSubmit?.(event); }} className="flex flex-col gap-3" aria-label="Count every stock bucket">
+    <form noValidate onKeyDown={stopEnterSubmit} onSubmit={event => { event.preventDefault(); if (!countSubmitReason(state)) onSubmit?.(event); }} className="flex flex-col gap-3" aria-label="Count every stock bucket">
       <div className="contents print:hidden">
       <div className="flex items-end justify-between gap-3">
         {E.ttl("Count every stock bucket")}
@@ -144,14 +166,17 @@ export function WeeklyCountDraftView({ state: controlledState, roles, lotLabels,
       {state.draft.lines.length === 0 && E.blank("No stock is recorded at this taproom. Record count saves a count of zero for today. Your next count compares against it.")}
       <fieldset disabled={locked} className="contents">
         {groups.map(group => ({ ...group, rows: group.rows.filter(({ line }) => !hidden?.has(line.key)) })).filter(group => group.rows.length > 0).map(group => <Fragment key={group.brandId}>{E.group(group.brandName)}{group.rows.map(({ line, row }) => {
-          const where = savedLineDetail({ bin_name: line.binName, lot_id: line.lotId, lot_code: lotLabels[line.key] ?? null }, row, { showBin: !sharedBin, showLotCode: !onlyRoles(roles, ["taproom"]) });
           const quantityError = countQuantityError(line);
-          const error = touched.shown(row - 1) ? quantityError : undefined;
+          const over = !quantityError && Number(line.quantity) > line.qtyBefore;
+          const where = savedLineDetail({ bin_name: line.binName, lot_id: line.lotId, lot_code: lotLabels[line.key] ?? null }, row, { showBin: !sharedBin, showLotCode: over || !onlyRoles(roles, ["taproom"]) });
+          // A blank waits until its row is touched. A typed or put-back count says what is wrong at once.
+          const error = line.quantity !== "" || touched.shown(row - 1) ? quantityError : undefined;
           const short = isShortage(line) ? line.qtyBefore - Number(line.quantity) : 0;
           let countStatus = "No count entered yet.";
           if (line.quantity !== "") {
             if (quantityError) countStatus = "Check this count.";
             else if (Number(line.quantity) === line.qtyBefore) countStatus = "Matches recorded stock.";
+            else if (over) countStatus = `${Number(line.quantity) - line.qtyBefore} more than recorded. Warehouse will check.`;
             else countStatus = `Count entered: ${Number(line.quantity)}.`;
           }
           // The controls are named by what the row shows: the package, then its bin and lot as drawn.
@@ -159,13 +184,13 @@ export function WeeklyCountDraftView({ state: controlledState, roles, lotLabels,
           // On a phone the controls take their own line, so the name and its facts keep the full width.
           // A counted bucket's name goes quiet, so the ones still to count stand out.
           return <div key={line.key} className={cn("max-md:[&_[data-slot=item-actions]]:basis-full max-md:[&_[data-slot=item-actions]]:w-full", !quantityError && "[&_[data-slot=item-title]]:font-normal [&_[data-slot=item-title]]:text-muted-foreground")}>
-            {E.row(packageName(line.brandName, line.skuName), [where, `recorded ${line.qtyBefore}`].filter(Boolean).join(" · "), <div className="flex w-full min-w-0 flex-col gap-2 md:w-auto">
+            {E.row(packageName(line.brandName, line.skuName), [where, over && !line.lotId && "Untracked", `recorded ${line.qtyBefore}`].filter(Boolean).join(" · "), <div className="flex w-full min-w-0 flex-col gap-2 md:w-auto">
               {short > 0 && <span aria-label={`${short} short of recorded`} className="text-sm tabular-nums text-muted-foreground">{`−${short}`}</span>}
               <div className="[&_[data-slot=button-group]>*]:min-h-11 [&_[data-slot=button-group]>button]:min-w-11 max-md:[&_[data-slot=button-group]>input]:flex-1">
                 {E.edit("Physical count", line.quantity, "number", undefined, {
                   id: `${formId}-${row - 1}`, "aria-label": `Physical count · ${named}`,
                   "aria-describedby": `${formId}-${row - 1}-status`,
-                  min: 0, max: line.qtyBefore, step: "1", inputMode: "numeric", placeholder: "Blank", required: true,
+                  min: 0, step: "1", inputMode: "numeric", placeholder: "Blank", required: true,
                   "aria-invalid": state.attempt.kind === "error" || undefined, error,
                   onBlur: () => touched.touch(row - 1),
                   onChange: value => changeQuantity(line.key, value),
@@ -190,12 +215,14 @@ export function WeeklyCountDraftView({ state: controlledState, roles, lotLabels,
       <div className="sticky bottom-0 z-10 flex flex-wrap items-center justify-end gap-x-4 gap-y-2 mb-8 border-t bg-background py-3 shadow-[0_2rem_0_var(--background)] [&_button]:min-h-11">
         <div className="basis-full empty:hidden">
           {state.attempt.kind === "unknown" && <CommandFormMessage tone="warning">No trustworthy response arrived. The request ID and every quantity are frozen. Retry this unchanged count to recover its original result.</CommandFormMessage>}
-          {state.attempt.kind === "stale" && <CommandFormMessage error={state.attempt.message}>This count is out of date. Start a fresh recount; entered quantities will be cleared.</CommandFormMessage>}
-          {state.attempt.kind === "error" && <CommandFormMessage error={state.attempt.message} />}
+          {state.attempt.kind === "stale" && <CommandFormMessage error={state.attempt.message}>This count is out of date. Start a fresh recount. A bucket keeps your count unless its recorded stock changed; a newer saved count or a new day clears them all.</CommandFormMessage>}
+          {(state.attempt.kind === "error" || state.attempt.kind === "unknown") && <CommandFormMessage error={state.attempt.message} />}
+          {state.attempt.kind === "idle" && state.cleared && <CommandFormMessage tone="warning">The day, the recorded stock or the last saved count changed, so some counts were cleared. Count the blank buckets again.</CommandFormMessage>}
         </div>
         {state.attempt.kind === "stale" && <Button type="button" variant="outline" onClick={onRefreshSnapshot}>Start fresh recount</Button>}
-        {E.submit(state.attempt.kind === "unknown" ? "Retry unchanged count" : state.attempt.kind === "submitting" ? "Recording…" : "Record count", { id: `${formId}-submit`, submitting: state.attempt.kind === "submitting",
-          reason: reason && next ? <button type="button" className="text-left underline underline-offset-2" onClick={() => { const field = document.getElementById(`${formId}-${next.row - 1}`); field?.scrollIntoView({ block: "center" }); field?.focus({ preventScroll: true }); }}>{reason}</button> : reason })}
+        {!reason && <p role="status" className="min-w-0 basis-full text-sm tabular-nums text-muted-foreground md:flex-1 md:basis-0">{summary}{!hasAnyRole(roles, ["admin"]) && " Only Admin can correct a saved count."}</p>}
+        <IrreversibleSubmit label={state.attempt.kind === "unknown" ? "Retry unchanged count" : "Record count"} id={`${formId}-submit`} submitting={state.attempt.kind === "submitting"} busy="Recording…"
+          reason={reason && next ? <button type="button" className="text-left underline underline-offset-2" onClick={() => { const field = document.getElementById(`${formId}-${next.row - 1}`); field?.scrollIntoView({ block: "center" }); field?.focus({ preventScroll: true }); }}>{reason}</button> : reason} />
       </div>
       </div>
     </form>
@@ -224,12 +251,13 @@ export function WeeklyCountCorrectionView({ state: controlledState, open: contro
       </Button>
     </CommandFormFooter>}
   >
-    <form id={formId} onSubmit={event => { event.preventDefault(); onSubmit?.(event); }} className="flex flex-col gap-4">
+    <form id={formId} onKeyDown={stopEnterSubmit} onSubmit={event => { event.preventDefault(); onSubmit?.(event); }} className="flex flex-col gap-4">
       <p className="text-sm text-muted-foreground">Correct quantities counted too low or too high, from zero through the recorded stock before the count. The original count stays unchanged in the audit trail.</p>
       {state.lines.map((line, index) => <div key={line.id} className="grid gap-2 rounded-xl border p-3 md:grid-cols-[1fr_8rem] md:items-end">
         <div>
           <p className="font-medium">{line.sku_name ?? "Saved SKU"}</p>
-          <p className="text-sm text-muted-foreground">{`${savedLineDetail(line, index + 1, { showBin: true, showLotCode: true })} · counted ${line.qty_counted} of ${line.qty_before} recorded`}</p>
+          <p className="text-sm text-muted-foreground">{`${savedLineDetail(line, index + 1, { showBin: true, showLotCode: true })} · counted ${line.excess_counted ?? line.qty_counted} of ${line.qty_before} recorded`}</p>
+          {line.excess_counted != null && <p className="text-sm text-muted-foreground">Stock stayed at {line.qty_before}. Only correct this row if there was a shortage. Otherwise the excess notice stays on Today until the next count.</p>}
         </div>
         {E.edit("Corrected units", line.quantity, "number", undefined, { onChange: (nextValue: string) => { const value = nextValue; if (onQuantity) onQuantity(line.id, value); else setInternalState(current => updateCorrectionQuantity(current, line.id, value)); }, id: `correction-${state.countId}-${index}`, "aria-label": `Corrected units · ${line.sku_name ?? "Saved SKU"} · ${savedLineDetail(line, index + 1, { showBin: true, showLotCode: true })}`, disabled: locked || line.movement_type === "destruction" || line.qty_before === 0, min: 0, max: line.qty_before, step: "1", inputMode: "numeric" })}
         {line.movement_type === "destruction" && <p className="text-sm text-muted-foreground">Destroyed shortages cannot be corrected.</p>}
@@ -239,7 +267,7 @@ export function WeeklyCountCorrectionView({ state: controlledState, open: contro
         <Textarea id={`correction-reason-${state.countId}`} value={state.reason} disabled={locked} onChange={event => { const value = event.target.value; if (onReason) onReason(value); else setInternalState(current => updateCorrectionReason(current, value)); }} required />
       </div>
       {state.attempt.kind === "unknown" && <CommandFormMessage tone="warning">No trustworthy response arrived. The request ID, reason, and corrected quantities are frozen. Retry unchanged to recover the original result.</CommandFormMessage>}
-      {state.attempt.kind === "error" && <CommandFormMessage error={state.attempt.message} />}
+      {(state.attempt.kind === "error" || state.attempt.kind === "unknown") && <CommandFormMessage error={state.attempt.message} />}
     </form>
   </CommandForm>;
 }

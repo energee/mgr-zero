@@ -4,6 +4,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { CellarTransferView } from "../components/mgr/views/cellar-transfer";
 import { cellarTransferPils, cellarTransferPlannedBatch } from "./fixtures/production";
+import { helpTexts } from "./help-texts";
 
 describe("cellar transfer preview", () => {
   it("shares the blend, remainder and explicit partial-loss controls without replacing the footer", () => {
@@ -12,6 +13,9 @@ describe("cellar transfer preview", () => {
     expect(html).toContain("B-0412");
     expect(html).toContain("9.8 bbl");
     expect(html).toContain("Loss (bbl) · optional");
+    expect(html).toContain("This cannot be undone.");
+    expect(html).not.toContain("Increase Loss");
+    expect(html).not.toContain("Decrease Loss");
     expect(html).toContain("Transfer failed");
     expect(html).toContain("disabled");
     expect(html).not.toContain("Record transfer");
@@ -35,7 +39,7 @@ describe("cellar transfer preview", () => {
     expect(transferReason(empty)).toBeNull();
     const render = (value: typeof model) => renderToStaticMarkup(createElement(CellarTransferView, { model: value }));
     expect(render(empty)).not.toContain("What happens to the remainder");
-    expect(render(model)).toContain("Record remaining loss");
+    expect(render(model)).toContain("Record what is left as loss");
     expect(transferReason({ ...model, keepBbl: 9.8 })).toBeNull();
     expect(transferReason({ ...model, loss: "9.8" })).toContain("no loss");
   });
@@ -149,11 +153,11 @@ describe("cellar transfer preview", () => {
     const render = (model: typeof cellarTransferPlannedBatch) => renderToStaticMarkup(createElement(CellarTransferView, { model, footer: null }));
     const offered = render(cellarTransferPlannedBatch);
     expect(offered).toContain("Split into another batch");
-    // The preview names the batch the transfer starts; with none chosen the tank just opens a new occupancy.
+    // The preview names the batch the transfer starts when one is chosen.
     expect(offered).toContain("starts Dry-Hopped Pils · B-0420");
-    expect(render({ ...cellarTransferPlannedBatch, toBatchId: "" })).toContain("opens a new occupancy");
+    expect(render({ ...cellarTransferPlannedBatch, toBatchId: "" })).not.toContain("occupancy");
     expect(offered).toContain("Dry-Hopped Pils · B-0420");
-    expect(offered).toContain("The beer moved becomes that batch.");
+    expect(helpTexts(createElement(CellarTransferView, { model: cellarTransferPlannedBatch, footer: null }))["Split into another batch"]).toBe("The beer moved becomes that batch.");
     expect(render({ ...cellarTransferPlannedBatch, toId: "bt1" })).not.toContain("Split into another batch");
     expect(render({ ...cellarTransferPlannedBatch, toId: "" })).not.toContain("Split into another batch");
     expect(render({ ...cellarTransferPlannedBatch, toBatchId: "", plannedBatches: [] })).toContain("Split into another batch");

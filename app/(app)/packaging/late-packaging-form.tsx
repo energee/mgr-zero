@@ -21,7 +21,7 @@ import { batchLabel, runNo } from "@/lib/mgr/doc-no";
 import { finishedGoodsStart, onlyBinIn, packagingCloseReason } from "@/lib/mgr/close-packaging-run-view";
 import { keepsMaterialEdits, latePackagingConfirmationReason, latePackagingDraft, type LatePackagingInput } from "@/lib/mgr/late-packaging-form";
 import type { LatePackagingPlan, LatePackagingSource } from "@/lib/mgr/late-packaging";
-import { emptyPackagingActual, packagingActualPayload, patchActual, removeActual, suggestedPackagingActuals, type PackagingActualDraft } from "@/lib/mgr/packaging-actuals";
+import { emptyPackagingActual, packagingActualPayload, patchActual, removeActual, suggestedPackagingActuals, zeroRowsAt, type PackagingActualDraft } from "@/lib/mgr/packaging-actuals";
 import { packageQtyError, type ScheduleRunData } from "@/lib/mgr/schedule-packaging-run-view";
 import { bblExact } from "@/lib/volume";
 
@@ -101,7 +101,7 @@ export function LatePackagingForm({ source, brands, skus, locations, bins }: Pro
       await action.run("record_late_packaging", {
         ...draft.input, locationId: fields.locationId, binId: fields.binId, lotCode: fields.lotCode,
         bestBy: fields.bestBy || undefined, reason: fields.reason, reviewKey: current.reviewKey,
-        actuals: packagingActualPayload(actuals),
+        actuals: packagingActualPayload(zeroRowsAt(actuals, fields.locationId, fields.binId)),
         confirmLossBbl: current.source.lossId ? current.source.lossBbl : undefined,
         confirmGainBbl: current.gainBbl > 0 ? current.gainBbl : undefined,
       }, saved);

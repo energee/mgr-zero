@@ -1,25 +1,28 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it, vi } from "vitest";
-import { E } from "../components/mgr/e";
-import { ImportView } from "../components/mgr/views/import";
+import { ImportRowFields, ImportView } from "../components/mgr/views/import";
 import { IMPORT_FIELDS, validateImportRows, type ImportKind } from "../lib/import-csv";
 import { importPreview } from "./fixtures/import";
 
-it("keeps missing mappings and preview cells empty rather than undefined", () => {
-  const pick = vi.spyOn(E, "pick");
-  const edit = vi.spyOn(E, "edit");
-  try {
-    renderToStaticMarkup(createElement(ImportView, { model: { ...importPreview, step: 1, mapping: {} } }));
-    expect(pick.mock.calls.length).toBeGreaterThan(0);
-    expect(pick.mock.calls.every(call => call[1] === "-1")).toBe(true);
-    renderToStaticMarkup(createElement(ImportView, { model: { ...importPreview, rows: [{}], validation: [[]] } }));
-    expect(edit.mock.calls.length).toBeGreaterThan(0);
-    expect(edit.mock.calls.every(call => call[1] === "")).toBe(true);
-  } finally {
-    pick.mockRestore();
-    edit.mockRestore();
-  }
+it("shows unmapped columns as No column", () => {
+  const html = renderToStaticMarkup(createElement(ImportView, { model: { ...importPreview, step: 1, mapping: {} } }));
+  expect(html).toContain("No column");
+  expect(html).not.toContain("undefined");
+});
+
+it("shows blank cells, labeled choices and the unmatched reference when correcting a row", () => {
+  const fields = (row: Record<string, string>) => renderToStaticMarkup(createElement(ImportRowFields, {
+    kind: "customers", lookups: importPreview.lookups, row, index: 0, edit: vi.fn(),
+  }));
+  const empty = fields({});
+  expect(empty).toMatch(/aria-label="Row 1 Name"[^>]*value=""/);
+  expect(empty).not.toContain("undefined");
+  const edited = fields({ type: "retailer", paymentTerms: "net15", saleChannelId: "Wholsale" });
+  expect(edited).toContain(">Retailer<");
+  expect(edited).toContain(">Net 15<");
+  expect(edited).toContain(">Wholsale<");
+  expect(edited).toContain('aria-haspopup="dialog"');
 });
 
 it("shows rejected-file errors beside the picker with an error attachment (#1395)", () => {
@@ -123,6 +126,40 @@ it("links each imported record to its page, and leaves kinds without one as text
   expect(blocked).not.toMatch(/<td[^>]*><a /);
 });
 
+it("keeps the bin name visible when a location change removes it from the choices", () => {
+  const binId = "a0000000-0000-4000-8000-000000000001";
+  const html = renderToStaticMarkup(createElement(ImportRowFields, {
+    kind: "opening_balances", index: 0, row: { locationId: "North", binId }, edit: vi.fn(),
+    lookups: { locations: [{ id: "north", name: "North" }], bins: [{ id: binId, name: "Cold", location_id: "south" }] },
+  }));
+  expect(html).toContain("Cold");
+  expect(html).not.toContain(`>${binId}<`);
+});
+
+it("keeps the left-out review row visible and correctable even when every sent row succeeded", () => {
+  const result = { committed: 2, blocked: 0, outcomes: [{ row: 1, status: "committed" as const }, { row: 2, status: "committed" as const }] };
+  const model = { ...importPreview, step: 3, previewRows: [1, 3], result };
+  const html = renderToStaticMarkup(createElement(ImportView, { model }));
+  expect(html).toContain("2 imported · 1 left out");
+  expect(html).not.toContain("0 blocked");
+  expect(html).toMatch(/>2<\/td><td[^>]*>Al’s Bar<\/td><td[^>]*>Left out: Sale channel is required<\/td>/);
+  const unnamed = { ...model, rows: [model.rows[0], { name: "" }, model.rows[2]], validation: [[], ["Name is required"], []] };
+  expect(renderToStaticMarkup(createElement(ImportView, { model: unnamed }))).toMatch(/\(no name\)[^]*Left out: Name is required/);
+  expect(html).toContain("Correct blocked rows in a new batch");
+  const recovered = renderToStaticMarkup(createElement(ImportView, { model: { ...model, rows: [], validation: [] } }));
+  expect(recovered).toContain("2 imported · 0 blocked");
+  expect(recovered).not.toContain("Correct blocked rows in a new batch");
+});
+
+it("shows review problems before ready editors and keeps both kinds of failure in results", () => {
+  const review = renderToStaticMarkup(createElement(ImportView, { model: importPreview }));
+  expect(review).toMatch(/Edit row 2 · Al’s Bar[^]*Sale channel is required[^]*Edit a ready row[^]*Edit row 1 · Ridgeline/);
+  const result = { committed: 1, blocked: 1, outcomes: [{ row: 1, status: "committed" as const }, { row: 2, status: "blocked" as const, error: "Duplicate customer" }] };
+  const html = renderToStaticMarkup(createElement(ImportView, { model: { ...importPreview, step: 3, previewRows: [1, 3], result } }));
+  expect(html).toContain("1 imported · 1 left out · 1 blocked");
+  expect(html).toMatch(/Left out: Sale channel is required[^]*Teresa’s[^]*Blocked: Duplicate customer/);
+});
+
 it("offers Discard for an unresolved batch only after a confirming step (#615)", () => {
   const unresolved = { ...importPreview, step: 3, batchId: "frozen-request", error: "Some rows may have committed" };
   expect(renderToStaticMarkup(createElement(ImportView, { model: unresolved, onDiscard: vi.fn() }))).toContain("Discard saved request");
@@ -184,7 +221,7 @@ it("blocks Review until every required column is matched and uses the singular r
 });
 
 it("uses friendly field labels and a readable import-kind fallback (#1315)", () => {
-  const model = { ...importPreview, kind: "channel_prices" as const, step: 2, rows: [{ unitPriceCents: "1.5" }], validation: [["Unit price (cents) must be a whole number"]] };
+  const model = { ...importPreview, kind: "channel_prices" as const, step: 2, rows: [{ unitPriceCents: "" }], validation: [["Unit price (cents) is required"]] };
   const html = renderToStaticMarkup(createElement(ImportView, { model }));
   expect(html).toContain("Sale channel");
   expect(html).toContain("Price group");
@@ -198,6 +235,9 @@ it("uses friendly field labels and a readable import-kind fallback (#1315)", () 
 
 it("labels review columns as problem and status in sentence case (#1497)", () => {
   const html = renderToStaticMarkup(createElement(ImportView, { model: importPreview }));
+  const counts = (view: string) => view.replaceAll("<!-- -->", "").match(/<p>(\d+ ready[^<]*)/)?.[1];
+  expect(counts(html)).toMatch(/^\d+ ready · [1-9]\d* blocked\. Fix blocked rows first, or they are left out\.$/);
+  expect(counts(renderToStaticMarkup(createElement(ImportView, { model: { ...importPreview, validation: importPreview.rows.map(() => []) } })))).toMatch(/^\d+ ready · 0 blocked$/);
   for (const header of ["Row", "Record", "Problem", "Status"]) expect(html).toMatch(new RegExp(`<th[^>]*>(<[^>]*>)*${header}<`));
   expect(html).not.toMatch(/<th[^>]*>(<[^>]*>)*(Match|State)</);
   expect(html).toMatch(/>Validated<\/td><td[^>]*>Ready<\/td>/);
@@ -206,7 +246,7 @@ it("labels review columns as problem and status in sentence case (#1497)", () =>
 });
 
 it("reads a finished batch as imported, tucks the request ID away, and drops Retry once results return (#1497)", () => {
-  const done = { ...importPreview, step: 3, batchId: "done-request", previewRows: [1], result: { committed: 1, blocked: 0, outcomes: [{ row: 1, status: "committed" as const }] } };
+  const done = { ...importPreview, rows: [importPreview.rows[0]], validation: [[]], step: 3, batchId: "done-request", previewRows: [1], result: { committed: 1, blocked: 0, outcomes: [{ row: 1, status: "committed" as const }] } };
   const html = renderToStaticMarkup(createElement(ImportView, { model: done }));
   expect(html).toContain("1 imported · 0 blocked");
   expect(html).not.toContain("committed");
@@ -215,21 +255,10 @@ it("reads a finished batch as imported, tucks the request ID away, and drops Ret
   expect(html).not.toContain("Retry same batch");
 });
 
-it("lists allowed values and picker options by their labels (#1497)", () => {
+it("lists allowed values by their labels when matching columns (#1497)", () => {
   const match = renderToStaticMarkup(createElement(ImportView, { model: { ...importPreview, step: 1 } }));
   expect(match).toContain("Distributor, Retailer, Brewery, Other");
   expect(match).toContain("Due on receipt (due_on_receipt), Net 15 (net15), Net 30 (net30)");
-  const pick = vi.spyOn(E, "pick");
-  try {
-    renderToStaticMarkup(createElement(ImportView, { model: { ...importPreview, rows: [{ ...importPreview.rows[0], paymentTerms: "net15" }], validation: [[]] } }));
-    const terms = pick.mock.calls.find(call => call[0].startsWith("Payment terms"))!;
-    expect(terms[2]).toContainEqual({ value: "net15", label: "Net 15" });
-    expect(terms[3]?.displayValue).toBeUndefined();
-    const type = pick.mock.calls.find(call => call[0].startsWith("Customer type"))!;
-    expect(type[2]).toContainEqual({ value: "retailer", label: "Retailer" });
-  } finally {
-    pick.mockRestore();
-  }
 });
 
 // #1497 owner decision: a blank name reads "(no name)", muted, in the Record
@@ -239,4 +268,34 @@ it("marks a blank-name row as (no name) in Record and keeps the editor title (#1
   expect(html).toMatch(/<span class="text-muted-foreground">\(no name\)<\/span>/);
   expect(html).not.toContain(">Row 1<");
   expect(html).toContain("Edit row 1 · Customers");
+});
+
+const stock = {
+  ...importPreview, kind: "opening_balances" as const,
+  lookups: { ...importPreview.lookups, skus: [{ id: "a0000000-0000-4000-8000-000000000001", name: "Night Ferry Stout · Sixtel keg" }], locations: [{ id: "wh", name: "Demo Warehouse" }], bins: [{ id: "cold", name: "Cold", location_id: "wh" }] },
+  rows: ["5", "500"].map(qty => ({ skuId: "a0000000-0000-4000-8000-000000000001", locationId: "Demo Warehouse", binId: "Cold", qty })), validation: [[], []],
+};
+const stockSummary = "Night Ferry Stout · Sixtel keg · Demo Warehouse / Cold · ";
+
+it("shows what each row will post in Review and on its Edit row line (#2473)", () => {
+  const html = renderToStaticMarkup(createElement(ImportView, { model: stock })).replaceAll("<!-- -->", "");
+  for (const [index, qty] of ["5", "500"].entries()) {
+    expect(html).toMatch(new RegExp(`>${index + 1}</td><td[^>]*>${stockSummary}${qty}</td><td[^>]*>Validated</td>`));
+    expect(html).toContain(`<summary>Edit row ${index + 1} · ${stockSummary}${qty}</summary>`);
+  }
+  expect(html).not.toContain("(no name)");
+});
+
+it("says (no name) only for a customer or product with a blank name (#2473)", () => {
+  const review = (kind: ImportKind) => renderToStaticMarkup(createElement(ImportView, { model: { ...stock, kind, rows: [{}], validation: [["Fix this row"]] } }));
+  for (const kind of ["customers", "products_skus"] as const) expect(review(kind), kind).toContain("(no name)");
+  for (const kind of ["ship_tos", "channel_prices", "opening_balances"] as const) expect(review(kind), kind).not.toContain("(no name)");
+});
+
+it("shows the same summary in the results, for imported and blocked rows (#2473)", () => {
+  const html = renderToStaticMarkup(createElement(ImportView, { model: { ...stock, step: 3, batchId: "done", previewRows: [1, 2], result: {
+    committed: 1, blocked: 1, outcomes: [{ row: 1, status: "committed", result: { id: "movement" } }, { row: 2, status: "blocked", error: "Bin is closed" }],
+  } } }));
+  expect(html).toMatch(new RegExp(`>1</td><td[^>]*>${stockSummary}5</td><td[^>]*>Imported</td>`));
+  expect(html).toMatch(new RegExp(`>2</td><td[^>]*>${stockSummary}500</td><td[^>]*>Blocked: Bin is closed</td>`));
 });

@@ -5,7 +5,7 @@
 "use client";
 import type { ReactNode } from "react";
 import { E } from "@/components/mgr/e";
-import { Qty, TabBar } from "@/components/mgr/qty";
+import { TabBar } from "@/components/mgr/qty";
 import { IrreversibleSubmit } from "@/components/mgr/irreversible-submit";
 import type { CycleCountViewModel } from "@/lib/mgr/cycle-count-view";
 
@@ -29,18 +29,24 @@ export function CycleCountView({ model, footer, onQuantity, onUnit, onLocation, 
         {E.pick("Bin", String(model.binId ?? ""), [{ value: "", label: "Select bin", disabled: true }, ...(model.bins?.map(bin => ({ value: bin.id, label: bin.name })) ?? [])], { onChange: onBin, required: true })}
       </div>}
       {model.empty && E.info(model.empty)}
-      {/* Each line is a named group, so every "Counted" field says which material it counts. */}
-      {model.lines.map(line => <div key={line.key} role="group" aria-label={line.material} className="flex flex-col gap-3">
-        {E.fld("Material", line.material)}
-        {/* One unit: the field's suffix names it. Two: the label says which tab is counting. */}
-        <Qty label={line.units.length === 1 ? "Counted" : `Counted (${line.units[line.unitIndex] ?? ""})`} value={line.qty} onChange={onQuantity && (value => onQuantity(line.key, value))} unit={line.units.length === 1 ? line.units[0] : <TabBar names={line.units} on={line.unitIndex} cls="w-fit" onChange={onUnit && (name => onUnit(line.key, line.units.indexOf(name)))} />} />
-        {E.info(line.preview)}
+      {model.lines.map(line => <div key={line.key} role="group" aria-label={line.material} className="flex flex-col gap-2 py-1">
+        <div className="flex items-start justify-between gap-3">
+          <div className="min-w-0 flex-1">
+            <span className="text-sm font-medium">{line.material}</span>
+            <p className="text-xs text-muted-foreground">{line.preview}</p>
+          </div>
+          <div className="flex w-32 shrink-0 items-center gap-2">
+            {E.edit(line.material, line.qty, "number", undefined, { hideLabel: true, compact: true, min: 0, onChange: onQuantity && (value => onQuantity(line.key, value)) })}
+            <span className="text-xs text-muted-foreground">{line.units[line.unitIndex]}</span>
+          </div>
+        </div>
+        {line.units.length > 1 && <TabBar label={`${line.material} count unit`} names={line.units} on={line.unitIndex} cls="w-fit" onChange={onUnit && (name => onUnit(line.key, line.units.indexOf(name)))} />}
         {line.adjustments?.map(adjustment => <div key={adjustment.key}>{E.fld(adjustment.lot, `before ${adjustment.expected.toLocaleString("en-US", { maximumFractionDigits: 4 })} · after ${adjustment.counted.toLocaleString("en-US", { maximumFractionDigits: 4 })} ${adjustment.unit} · adjustment ${adjustment.delta > 0 ? "+" : ""}${adjustment.delta.toLocaleString("en-US", { maximumFractionDigits: 4 })} ${adjustment.unit}`)}</div>)}
-        {line.adjustments?.length === 0 && E.info("No adjustment movements. This count will still be recorded.")}
+        {line.adjustments?.length === 0 && E.polite("No adjustment. This count will still be recorded.")}
       </div>)}
       {E.pin(E.submit("Preview count", { type: "button", variant: "secondary", onClick: onPreview, reason: previewReason, submitting: previewing, busy: "Previewing…", disabled: submitting || frozen }))}
     </fieldset>
-    {frozen && E.note("No trustworthy response arrived. The quantity, allocation and request are frozen. Retry this unchanged count to recover its original result.", "alert")}
+    {frozen && E.note("No trustworthy response arrived. Retry this unchanged count to recover its original result.", "alert")}
     {messages}
     {footer !== undefined ? footer : E.pin(<CycleCountFooter submitting={submitting} disabled={Boolean(previewReason)} />)}
   </>;

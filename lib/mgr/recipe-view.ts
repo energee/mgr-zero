@@ -47,7 +47,7 @@ import { submitReason } from "./submit-reason";
 import type { RecipeCostTable } from "./recipe-cost-view";
 import { MASH_PH_BOUNDS, READING_BOUNDS } from "@/lib/composer/offline-policy";
 import {
-  ingredientTiming, isBrewDayStage, isAmount, lineReady, materialLookup, optionalNumber, perBblDisplay, scheduleDays, timingOutOfRange, toIngredientFields,
+  ingredientTiming, isBrewDayStage, isAmount, lineReady, materialLookup, optionalNumber, perBblDisplay, scaledVolume, scheduleDays, timingOutOfRange, toIngredientFields,
   type FermentationStage, type IngredientLine, type IngredientStage, type MashStep, type ProcessColumns, type RecipeMaterial, type WaterDraft,
 } from "./recipe-process-view";
 /** A line's per-bbl amount with its material's pack: its size (base units per pack), base unit and pack word (hasPack says whether it has one). */
@@ -128,8 +128,6 @@ export type RecipeViewModel = {
   history?: RecipeHistoryRow[];
   /** The recipe's own note (not the change note, which is `notes`). */
   recipeNote?: string;
-  priceGroup?: string;
-  priceGroupOptions?: string[];
   ingredients?: RecipeIngredientView[];
   /** The batch the recipe is written for, in bbl, as field text; blank or absent means it has none, and amounts read per bbl only. */
   batchBbl?: string;
@@ -194,7 +192,28 @@ export type RecipeDraft = {
   batchBbl: string;
   numbers: Record<RecipeNumberKey, string>; notes: string; lines: IngredientLine[];
   mashSchedule: MashStep[]; fermentationSchedule: FermentationStage[]; water: WaterDraft;
+  /** Unrounded totals from before the first size edit, kept only until save or a manual change. */
+  resizeBasis?: { batchBbl: string; preBoil: string; water: WaterDraft };
 };
+
+/** Scale batch totals at their stored precision. Ingredient lines already hold rates per barrel. */
+export function resizeRecipe(draft: RecipeDraft, batchBbl: string): RecipeDraft {
+  const basis = draft.resizeBasis ?? { batchBbl: draft.batchBbl, preBoil: draft.numbers.preBoil, water: draft.water };
+  const from = batchSize(basis.batchBbl), to = batchSize(batchBbl);
+  if (!from) return { ...draft, batchBbl };
+  const { preBoil, water } = basis;
+  if (!to) return { ...draft, batchBbl, resizeBasis: basis };
+  if (from === to) return { ...draft, batchBbl, resizeBasis: basis, numbers: { ...draft.numbers, preBoil }, water };
+  const ratio = to / from;
+  return {
+    ...draft, batchBbl, resizeBasis: basis,
+    numbers: { ...draft.numbers, preBoil: scaledVolume(preBoil, ratio, 3) },
+    water: {
+      ...water, mashGal: scaledVolume(water.mashGal, ratio, 2), spargeGal: scaledVolume(water.spargeGal, ratio, 2),
+      additions: water.additions.map(a => ({ ...a, qty: batchQty(a.qty, ratio) })),
+    },
+  };
+}
 
 /** A stored number as its field text: "" when absent, and Number() drops a numeric's trailing zeros. */
 const text = (n: number | string | null | undefined) => (n === null || n === undefined ? "" : String(Number(n)));
@@ -287,11 +306,12 @@ export const pctToFraction = (s: string) => Number(s) / 100;
 /** What Save sends to create_recipe_version for this draft: the ready lines, the schedules, the batch size, the
  *  process numbers and water, and the two assumptions typed as percents, sent as fractions. A final recipe (one that
  *  starts from a base) sends no brew day: no mash schedule, boil time, water, process number but the batch size, or
- *  assumption, because the save refuses them and the page does not draw them. */
-export function versionInput(recipeId: string, draft: RecipeDraft, final: boolean) {
+ *  assumption, because the save refuses them and the page does not draw them. `expectedVersion` is the number of the
+ *  copy the draft started from, 0 for none; the save is refused when a newer one was saved since. */
+export function versionInput(recipeId: string, draft: RecipeDraft, final: boolean, expectedVersion: number) {
   const { batchBbl, numbers, notes, water } = draft;
   const shared = {
-    recipeId, fermentationSchedule: draft.fermentationSchedule, note: notes || undefined,
+    recipeId, expectedVersion, fermentationSchedule: draft.fermentationSchedule, note: notes || undefined,
     ingredients: draft.lines.filter(lineReady).map((l) => ({ materialId: l.materialId, perBblQty: Number(l.perBblQty), stage: l.stage, timingMinutes: l.timingMinutes ? Number(l.timingMinutes) : undefined })),
   };
   if (final) return { ...shared, mashSchedule: [], process: { batchBbl: optionalNumber(batchBbl) } };

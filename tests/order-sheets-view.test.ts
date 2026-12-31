@@ -29,10 +29,13 @@ import { shortPickNeeds, toShortPickViewProps } from "../lib/mgr/short-pick-view
 
 const html = (node: ReturnType<typeof createElement>) => renderToStaticMarkup(node);
 
-it("leaves unspecified return-source quantities blank", () => {
-  const markup = html(createElement(ReturnSourcesView, { groups: [{ key: "sku", name: "Pils", sources: [{ id: "source", label: "Shelf", shipped: 5 }] }] }));
-  expect(markup).toContain('value=""');
-  expect(markup).not.toContain('value="0"');
+it("asks for source quantities only where a line shipped from several sources (#2463)", () => {
+  const source = (id: string) => ({ id, label: `Lot ${id}`, shipped: 5 });
+  const draw = (sources: ReturnType<typeof source>[]) => html(createElement(ReturnSourcesView, { groups: [{ key: "sku", name: "Pils", sources }] }));
+  expect(draw([source("A")])).toBe("");
+  const split = draw([source("A"), source("B")]);
+  expect(split.match(/<input[^>]*value=""/g)).toHaveLength(2);
+  expect(split).not.toContain('value="0"');
 });
 
 describe("Short pick view", () => {
@@ -90,6 +93,20 @@ describe("Short pick view", () => {
     expect(markup).toMatch(/>Adjust order to 7 cases</);
     expect(markup).toContain('data-direction="forward"');
     expect(markup).not.toMatch(/[→›]/);
+  });
+
+  it("previews the count as it is typed, and does not read a cleared count as zero", () => {
+    const typed = (countedValue: string) => html(createElement(ShortPickView, { model: toShortPickViewProps(orderShortPick), countedValue }));
+    expect(typed("1")).toMatch(/Order line 10 [\s\S]* 1\. The missing quantity is cancelled, not backordered, and the customer sees “adjusted”\./);
+    expect(typed("0")).toContain("Nothing to pick? Ask Sales or Admin to remove the line or cancel the order.");
+    expect(typed("")).not.toMatch(/Nothing to pick|Order line/);
+  });
+
+  // #2879: Warehouse can cancel a taproom transfer itself. Removing a line still needs Sales or Admin.
+  it("says on a taproom transfer that the picker can cancel the order", () => {
+    const transfer = { ...orderShortPick, order: { ...orderShortPick.order, kind: "taproom_transfer", customers: null, to_location: { name: "Demo Taproom" } } };
+    const markup = html(createElement(ShortPickView, { model: toShortPickViewProps(transfer), countedValue: "0" }));
+    expect(markup).toContain("Nothing to pick? Ask Sales or Admin to remove the line, or cancel this taproom transfer yourself on its order page.");
   });
 
   it("marks the short reason required once, through the shared field marker", () => {
@@ -202,7 +219,7 @@ describe("Pick view", () => {
 
   it("shows the order's note, and says a pickup is a pickup", () => {
     const model = toPickViewProps({ ...orderPick, order: { ...orderPick.order, pickup: true, note: " Leave by the side door " } });
-    expect(model.subtitle).toBe("Ridgeline Tap Room · ships Sep 10, 2026 · pickup");
+    expect(model.subtitle).toBe("Ridgeline Tap Room · pickup · ships Sep 10, 2026");
     expect(html(createElement(PickView, { model }))).toContain("Leave by the side door");
     // A pasted link has no spaces, so it must be allowed to break on a phone.
     expect(html(createElement(PickView, { model }))).toContain('<span class="wrap-anywhere">Leave by the side door</span>');
@@ -248,13 +265,35 @@ describe("Ship view", () => {
     expect(model.title).toBe("Ship");
     expect(model.fulfillmentSource).toBe("Warehouse");
     expect(model.lines[1]).toMatchObject({ qty: 9, tone: "w", detail: "ordered 10 · picked 10" });
-    expect(model.shortNote).toMatch(/Shipping 9 of 10 Pils/);
+    expect(model.shortNote).toBe("Ships short. Cancelled, with no backorder: 1 Pils · 16 oz case.");
     expect(model.tape).toEqual([
       ["−4 Hazy IPA · ½ bbl keg · removed for sale · ships to PA", "2.00 bbl"],
       ["−9 Pils · 16 oz case · removed for sale · ships to PA", "0.87 bbl"],
       ["1 Pils · 16 oz case released · restock", ""],
       ["invoice number", "assigned on commit"],
     ]);
+  });
+
+  it("treats a line picked below ordered as short, even when all of the pick ships (#2528)", () => {
+    const lines = orderShipOnDelivery.lines.map(line => line.id === "l-pils" ? { ...line, qty_picked: 8, qty_shipped: 8 } : line);
+    const model = toShipViewProps({ ...orderShipOnDelivery, lines });
+    expect(model.lines.map(line => [line.detail, line.tone])).toEqual([["ordered 4 · picked 4", "ok"], ["ordered 10 · picked 8", "w"]]);
+    expect(model.shortNote).toBe("Ships short. Cancelled, with no backorder: 2 Pils · 16 oz case.");
+    // The whole pick ships, so nothing is staged to put back.
+    expect(model.tape.map(row => row[0]).join()).not.toMatch(/restock/);
+    expect(html(createElement(ShipView, { model }))).toContain('aria-label="Pils · 16 oz case shortage reason"');
+  });
+
+  it("names every short line with its package in the note, in exact quantities (#2821)", () => {
+    const amber = (format: string) => ({ name: format, brands: { name: "Copper Kettle Amber", alias: null }, formats: { name: format } });
+    const [first] = orderShipInvoice.lines;
+    const model = toShipViewProps({ ...orderShipInvoice, lines: [
+      { ...first, id: "case", qty_ordered: 3, qty_picked: 1, qty_shipped: 1, skus: amber("Case") },
+      { ...first, id: "keg", qty_ordered: 2, qty_picked: 1, qty_shipped: 1, skus: amber("Sixtel keg") },
+      { ...first, id: "loose", qty_ordered: 1.3, qty_picked: 1.3, qty_shipped: 1.1, skus: { name: "Pils case" } },
+    ] });
+    expect(model.shortNote).toBe("Ships short. Cancelled, with no backorder: 2 Copper Kettle Amber · Case, 1 Copper Kettle Amber · Sixtel keg, 0.2 Pils case.");
+    expect(model.tape).toContainEqual(["0.2 Pils case released · restock", ""]);
   });
 
   it("the invoice-now drawing still shows Reason required and Ship order", () => {
@@ -267,14 +306,24 @@ describe("Ship view", () => {
     expect(markup).not.toMatch(/data-disabled="true"/);
     expect(markup).toMatch(/Reason/);
     expect(markup).toMatch(/required/);
-    expect(markup).toMatch(/Shipping 9 of 10 Pils/);
+    expect(markup).toContain("Cancelled, with no backorder: 1 Pils · 16 oz case.");
     expect(markup).toMatch(/Carrier/);
-    expect(markup).toMatch(/Invoice now/);
+    expect(markup).toMatch(/>Now</);
+    expect(markup).toContain('aria-label="Invoice"');
     expect(markup).toMatch(/On delivery/);
     expect(markup).toMatch(/2\.00 bbl/);
     expect(markup).toMatch(/0\.87 bbl/);
     expect(markup).toMatch(/>Ship order</);
     expect(markup).toContain('data-variant="irreversible"');
+  });
+
+  it("keeps only Complete transfer's barrel figures together on narrow screens", () => {
+    const model = toCompleteTransferViewProps({
+      ...orderTransferComplete,
+      lines: [{ id: "sixtel", qty_ordered: 2, qty_picked: 2, bbl_per_unit: 0.16666667, skus: { name: "Pils sixtel" } }],
+    });
+    const markup = html(createElement(CompleteTransferView, { model }));
+    expect(markup).toMatch(/<span class="[^"]*whitespace-nowrap[^"]*">0\.33 bbl<\/span>/);
   });
 
   it("shows why Ship order and Complete transfer are disabled (#1385)", () => {
@@ -310,7 +359,8 @@ describe("Ship view", () => {
     expect(model.invoiceTiming).toBe("now");
     expect(model.tape.at(-1)).toEqual(["invoice number", "assigned on commit"]);
     const markup = html(createElement(ShipView, { model }));
-    expect(markup).toMatch(/Invoice now/);
+    expect(markup).toMatch(/>Now</);
+    expect(markup).toContain('aria-label="Invoice"');
     expect(markup).not.toMatch(/On delivery/);
     expect(markup).toContain("A pickup order is invoiced when it ships.");
     const delivered = html(createElement(ShipView, { model: toShipViewProps(orderShipOnDelivery) }));
@@ -361,10 +411,10 @@ describe("Shipment done view", () => {
     expect(model.tape[0][0]).toContain("one keg dented");
     expect(model.tape[0][0]).not.toMatch(/\b[A-Z]{2}\b/);
   });
-  it("names each line by brand and format, and names no destination on a pickup order", () => {
+  it("names each line by brand and format, then its destination as the Ship page does", () => {
     const lines = [{ ...orderShipmentDone.lines[0], skus: { name: "Amphibian #6 · Case", brands: { name: "Dart Frog #6", alias: "Amphibian #6" }, formats: { name: "Case" } } }];
-    const pickup = toShipmentDoneViewProps({ ...orderShipmentDone, order: { ...orderShipmentDone.order, pickup: true, ship_tos: { country: "US", state: "PA" } }, lines });
-    expect(pickup.tape[0][0]).toBe("−4 Dart Frog #6 · Case · removed for sale");
+    const model = toShipmentDoneViewProps({ ...orderShipmentDone, order: { ...orderShipmentDone.order, ship_tos: { country: "US", state: "PA" } }, lines });
+    expect(model.tape[0][0]).toBe("−4 Dart Frog #6 · Case · removed for sale · ships to PA");
   });
   it("#815 shows saved shell shortages without inventing warnings on legacy receipts", () => {
     // Two short pools at one location must read differently: pool and size are named.
@@ -413,7 +463,7 @@ describe("Shipment done view", () => {
   });
 
   it("the drawing still names Return shipment as the correction", () => {
-    const markup = html(createElement(ShipmentDoneView, { model: toShipmentDoneViewProps(orderShipmentDone) }));
+    const markup = html(createElement(ShipmentDoneView, { model: toShipmentDoneViewProps({ ...orderShipmentDone, canReturn: true }) }));
     expect(markup).toMatch(/INV-1042 · assigned/);
     expect(markup).toMatch(/2\.00 bbl/);
     expect(markup).toMatch(/To correct this shipment, use Return shipment\./);
@@ -444,6 +494,19 @@ describe("Return and credit view", () => {
     expect(tape).toEqual([["+1 Keg · return in", expect.any(String)], ["1 Keg · one-way keg fee", "−$10.00"], ["Credit memo (number assigned on save)", "−$100.00"]]);
   });
 
+  it("itemizes mixed refused keg credits before a reason is chosen", () => {
+    const beer = { ...orderReturnCredit.lines[0], unit_price_cents: 9000 };
+    const oneWay = { ...beer, id: "one-way", skus: { name: "One-way" }, one_way_fee_cents: 1000 };
+    const { tape } = toReturnCreditViewProps({ ...orderReturnCredit, refusedDeliveryId: "stop", reason: "", lines: [oneWay, beer, orderReturnCredit.lines[1]] });
+    expect(tape).toEqual([
+      ["1 One-way · beer credit", "−$90.00"],
+      ["1 One-way · one-way keg fee", "−$10.00"],
+      ["1 Hazy IPA · ½ bbl keg · beer credit", "−$90.00"],
+      ["1 Keg deposit · ½ bbl · deposit refund", "−$30.00"],
+      ["Credit memo (number assigned on save)", "−$220.00"],
+    ]);
+  });
+
   it("credits the beer and the refunded keg deposit in one memo, in whole kegs, with no stock for the deposit", () => {
     const model = toReturnCreditViewProps(orderReturnCredit);
     expect(model.title).toBe("Beer return");
@@ -453,6 +516,7 @@ describe("Return and credit view", () => {
     expect(model.returnTo).toBe("Warehouse · original fulfillment source");
     expect(model.creditInfo).toMatch(/INV-1042/);
     expect(model.tape).toEqual([
+      ["1 Hazy IPA · ½ bbl keg · beer credit", "−$150.00"],
       ["+1 Hazy IPA · ½ bbl keg · return in", "Warehouse"],
       ["−1 Hazy IPA · ½ bbl keg · loss · damaged", "not sellable"],
       ["1 Keg deposit · ½ bbl · deposit refund", "−$30.00"],
@@ -481,6 +545,11 @@ describe("Return and credit view", () => {
     expect(refund).not.toContain('aria-label="Reason"');
     expect(refund).not.toContain("Return to");
     expect(refund).toContain("Check in empty kegs with this refund");
+    expect(refund).toContain("Turn on only if empty kegs are arriving now, not if they were already recorded.");
+    // What becomes of the beer is said only when beer is coming back.
+    expect(refund).not.toContain(model.note);
+    const beer = toReturnCreditViewProps(orderReturnCredit);
+    expect(html(createElement(ReturnCreditView, { model: beer }))).toContain(beer.note);
     expect(model.tape.at(-1)).toEqual(["Credit memo (number assigned on save)", "−$30.00"]);
     const checkIn = html(createElement(ReturnCreditView, { model, returnEmptyKegs: true, bins: [{ id: "cold", name: "Cold" }] }));
     expect(checkIn).toContain("Return to bin");
@@ -582,6 +651,20 @@ describe("Return shipment names what it waits for (#1485)", () => {
       .toBe("Still needed: a return location and a return bin.");
   });
 
+  it("waits for shipped sources to add up to the line, and names the beer (#2463)", () => {
+    const sent = (qty: number, ...sources: number[]) => [{ invoiceLineId: "beer", qty, sources: sources.map(n => ({ qty: n })) }];
+    const needs = "Still needed: shipped source quantities that add up to 3 for Hazy IPA.";
+    for (const sources of [[], [2], [2, 2], [4, NaN]]) expect(returnCreditReason({ ...ready, quantities: { beer: "3" }, returning: sent(3, ...sources) })).toBe(needs);
+    expect(returnCreditReason({ ...ready, quantities: { beer: "3" }, returning: sent(3, 2, 1) })).toBeNull();
+    // 0.1 + 0.2 is not 0.3 in floating point, but it is 0.3 of a case.
+    expect(returnCreditReason({ ...ready, quantities: { beer: "0.3" }, returning: sent(0.3, 0.1, 0.2) })).toBeNull();
+    expect(returnCreditReason({ ...ready, quantities: { beer: "0.3" }, returning: sent(0.3, 0.1, 0.19) })).toBe("Still needed: shipped source quantities that add up to 0.3 for Hazy IPA.");
+    // Last in form order, and silent while the line's own quantity is wrong.
+    expect(returnCreditReason({ ...ready, binMissing: true, quantities: { beer: "3" }, returning: sent(3) }))
+      .toBe("Still needed: a return bin and shipped source quantities that add up to 3 for Hazy IPA.");
+    expect(returnCreditReason({ ...ready, quantities: { beer: "5" }, returning: sent(5) })).toBe("Still needed: a valid quantity for Hazy IPA.");
+  });
+
   it("prints the reason beside the withheld button and a bad quantity under its field", () => {
     const model = toReturnCreditViewProps({ ...orderReturnCredit, lines: orderReturnCredit.lines.map(line => ({ ...line, qty_returning: -1 })) });
     const markup = html(createElement(ReturnCreditView, { model, blockedReason: "Still needed: a valid quantity for Hazy IPA." }));
@@ -593,8 +676,7 @@ describe("Return shipment names what it waits for (#1485)", () => {
 
 it("labels refused-delivery returns separately from accepted beer returns", () => {
   const model = toReturnCreditViewProps({ ...orderReturnCredit, refusedDeliveryId: "delivery-id" });
-  expect(model.note).toContain("refused beer");
-  expect(model.note).toContain("accepted beer");
+  expect(model.note).toBe("Refused beer only. Return accepted beer from the invoice.");
 });
 
 it("bounds refusal returns by the outstanding quantity without changing shipped facts", () => {

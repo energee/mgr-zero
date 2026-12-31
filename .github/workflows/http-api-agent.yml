@@ -43,7 +43,6 @@ jobs:
     permissions:
       contents: read
       pull-requests: read
-      id-token: write
     outputs:
       changed: ${{ steps.validate.outputs.changed }}
       publishable: ${{ steps.pending.outputs.publishable }}
@@ -60,7 +59,7 @@ jobs:
           fetch-depth: 0
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with: { node-version: 22 }
+        with: { node-version: 24 }
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with: { bun-version-file: ".bun-version" }
       - run: bun install --frozen-lockfile
@@ -69,7 +68,6 @@ jobs:
         id: pending
         env:
           GH_TOKEN: ${{ github.token }}
-          DAILY: ${{ github.event.schedule == '17 11 * * *' }}
         run: bash scripts/rolling-docs.sh prepare docs/http-api
 
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -177,12 +175,20 @@ jobs:
         run: bash "$RUNNER_TEMP/validate-docs.sh" api 2
 
       - name: Save the maintained reference
+        id: patch
         if: steps.validate.outputs.changed == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: http-api-reference
           path: api-reference.patch
           if-no-files-found: error
+
+      - name: Alert the watchdog about an unpublished API correction
+        id: blocked
+        if: steps.patch.outcome == 'success' && steps.pending.outputs.publishable == 'false' && github.event.schedule != '17 11 * * *'
+        run: |
+          echo "::error::Publication blocked. Review the http-api-reference artifact and the pending PR named in the run summary."
+          exit 1
 
       # Report findings even if prose validation rejects this run's patch.
       - name: Save API documentation findings

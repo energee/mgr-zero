@@ -8,6 +8,10 @@ import { plural } from "./plural";
 import { sentenceCase } from "./labels";
 import { money } from "./money";
 
+/** New wholesale accounts and the price grid start on the same sale channel. */
+export const defaultChannel = (channels: { id: string; name: string }[]) =>
+  channels.find(c => c.name === "Wholesale")?.id ?? channels[0]?.id ?? "";
+
 export type SaleChannelsRowView = {
   key: string;
   title: string;
@@ -22,7 +26,7 @@ export type SaleChannelsRowView = {
  *  channel_prices and pos_menus all reference the channel, and each foreign
  *  key blocks the delete; delete_sale_channel also refuses the system Taproom
  *  channel (lib/commands/catalog.ts). */
-export const CHANNEL_IN_USE_RULE = "A channel used by any movement, customer, order, price cell or Square menu cannot be deleted. The system Taproom channel can never be deleted.";
+export const CHANNEL_IN_USE_RULE = "A channel in use cannot be deleted, nor can the system Taproom channel.";
 
 export type SaleChannelsViewModel = {
   backHref?: string;

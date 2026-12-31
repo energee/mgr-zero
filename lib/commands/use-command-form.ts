@@ -117,7 +117,7 @@ export function useCommandAction(actionTarget?: string, validationFields: readon
     } catch (err) {
       let detail = classifyCommandFailure(err, saved?.resumed);
       try {
-        if (saved && detail.kind === "definitive") finishRecovery(sessionStorage, saved.attempt);
+        if (saved && detail.kind === "definitive") finishRecovery(sessionStorage, saved.attempt, detail.message);
         else if (saved && typeof window !== "undefined") window.dispatchEvent(new Event(RECOVERY_CHANGED)); // finishRecovery already notifies.
       } catch (cause) {
         detail = { kind: "unknown", message: cause instanceof Error ? cause.message : "The saved request could not be updated." };
@@ -148,9 +148,6 @@ export function useFields<T extends Record<string, string>>(initial: T) {
   const patch = (p: Partial<T>) => setV((s) => ({ ...s, ...p }));
   return { v, set, patch, reset: () => setV(initial) };
 }
-
-/** An optional field is sent only when filled. */
-export const orUndef = (s: string) => s || undefined;
 
 /**
  * reset runs on open as well as on close: an edit sheet's fields are seeded

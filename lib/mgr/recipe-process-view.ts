@@ -47,6 +47,10 @@ export const scheduleDays = (stages: readonly { days: number }[]) => stages.redu
 
 /** The sheet's fields: timing as typed, in days for timedInDays stages and minutes otherwise. */
 export type IngredientFields = Omit<IngredientLine, "timingMinutes"> & { timing: string };
+/** A different timing unit is a new question, not a conversion of the number the brewer typed. */
+export const withIngredientStage = (fields: IngredientFields, stage: IngredientStage): IngredientFields => ({
+  ...fields, stage, timing: timedInDays(fields.stage) === timedInDays(stage) ? fields.timing : "",
+});
 export const toIngredientFields = ({ timingMinutes, ...line }: IngredientLine): IngredientFields => ({
   ...line, timing: timingMinutes !== "" && timedInDays(line.stage) ? String(Number(timingMinutes) / MINUTES_PER_DAY) : timingMinutes,
 });
@@ -127,8 +131,8 @@ export const EMPTY_WATER: WaterDraft = { targetProfileId: "", sourceProfileId: "
 export const WATER_VOLUME_UNITS = ["gal", "L"] as const;
 /** A typed volume times `factor`, rounded to `digits` places. Empty or unreadable text comes back as typed, so the
  *  field's own check names the problem. */
-const scaledVolume = (text: string, factor: number, digits: number) =>
-  text.trim() === "" || !Number.isFinite(Number(text)) ? text : String(Number((Number(text) * factor).toFixed(digits)));
+export const scaledVolume = (text: string, factor: number, digits: number) =>
+  !isNumber(text) ? text : String(Number((Number(text) * factor).toFixed(digits)));
 /** Typed liters as the gallons a recipe stores: two places, the column's scale. */
 export const waterGallons = (liters: string) => scaledVolume(liters, 1 / LITERS_PER_GALLON, 2);
 /** Stored gallons as liters to one place. A hundredth of a gallon is 0.04 L, so liters typed to a tenth read back unchanged. */
@@ -183,7 +187,11 @@ export type ProcessColumns = {
 // server component can call them: a "use client" module
 // cannot export a function the server invokes.
 export type MashStepFields = { name: string; kind: string; tempF: string; minutes: string };
-export const toMashStepFields = (s?: MashStep): MashStepFields => ({ name: s?.name ?? "", kind: s?.kind ?? "infusion", tempF: s ? String(s.tempF) : "", minutes: s ? String(s.minutes) : "" });
+export const toMashStepFields = (s?: MashStep): MashStepFields => ({ name: s?.name ?? "Infusion", kind: s?.kind ?? "infusion", tempF: s ? String(s.tempF) : "", minutes: s ? String(s.minutes) : "" });
+/** Follow a picked type's name only while the brewer has not supplied a different name. */
+export const scheduleKindPatch = (fields: { name: string; kind: string }, kind: string) => ({
+  kind, name: !fields.name.trim() || fields.name === sentenceCase(fields.kind) ? sentenceCase(kind) : fields.name,
+});
 /** A schedule temperature in plain notation within the reading range (25 to 212 °F), as the schema requires (#1478). */
 const scheduleTempOk = (s: string) => !numberNotationError(s) && isNumber(s) && Number(s) >= READING_BOUNDS.tempF.min && Number(s) <= READING_BOUNDS.tempF.max;
 const TEMP_NEED = `a temperature from ${READING_BOUNDS.tempF.min} to ${READING_BOUNDS.tempF.max} °F`;
@@ -193,7 +201,7 @@ export const mashStepReason = (f: MashStepFields) => submitReason([
   ...(isAmount(f.minutes) && Number.isInteger(Number(f.minutes)) ? [] : ["a whole number of minutes above zero"]),
 ]);
 export type FermentationStageFields = { name: string; kind: string; tempF: string; days: string };
-export const toStageFields = (s?: FermentationStage): FermentationStageFields => ({ name: s?.name ?? "", kind: s?.kind ?? "primary", tempF: s ? String(s.tempF) : "", days: s ? String(s.days) : "" });
+export const toStageFields = (s?: FermentationStage): FermentationStageFields => ({ name: s?.name ?? "Primary", kind: s?.kind ?? "primary", tempF: s ? String(s.tempF) : "", days: s ? String(s.days) : "" });
 export const stageReason = (f: FermentationStageFields) => submitReason([
   ...(f.name.trim() ? [] : ["a stage name"]),
   ...(scheduleTempOk(f.tempF) ? [] : [TEMP_NEED]),
@@ -209,7 +217,7 @@ export const additionReason = (f: WaterAdditionFields) => submitReason([
 /** A profile option the Water screen can compute from. */
 export type WaterProfileIons = { id: string; name: string; ions: Ions };
 /** A material as the Water screen sees it: `salt` undefined means the schema carries none yet, null means not a salt. */
-export type SaltMaterial = { id: string; name: string; salt?: Salt | null };
+export type SaltMaterial = { id: string; name: string; category?: string; salt?: Salt | null };
 
 /** A list_water_profiles row (and the catalog fixture): a name and six ions in ppm columns. */
 export type WaterProfileRow = { id: string; name: string } & Record<`${keyof Ions}_ppm`, number>;

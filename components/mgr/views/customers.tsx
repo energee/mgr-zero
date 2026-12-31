@@ -7,13 +7,13 @@ import type { ReactNode } from "react";
 import { E } from "@/components/mgr/e";
 import { CUSTOMER_SHEET_PARAM } from "@/lib/mgr/order-sheet";
 import type { CustomersViewModel } from "@/lib/mgr/customers-view";
-import { portalEmailWorkflow } from "@/lib/mgr/administration-workflow";
 import { RecordTable } from "./record-table";
 
 export function CustomersView({
   model,
   createAction,
   search,
+  toggleMissingHref,
   linkRows,
   backHref,
   sheet,
@@ -22,6 +22,8 @@ export function CustomersView({
   createAction?: ReactNode;
   /** The search strip (components/mgr/list-controls.tsx). */
   search?: ReactNode;
+  /** Shows only customers without a portal login email, or all of them again. */
+  toggleMissingHref?: string;
   linkRows?: boolean;
   backHref?: string;
   /** Live: the customer sheet the page opened from ?customer= (app/(app)/customers/customer-sheet.tsx), drawn over the list. */
@@ -30,8 +32,9 @@ export function CustomersView({
   return (
     <>
       {E.back("More", "Customers", createAction !== undefined ? createAction : E.btn("New customer"), backHref)}
-      {model.missingPortalEmail && E.info(`Customers without a current portal login email. ${portalEmailWorkflow(true).recovery}`)}
+      {model.missingPortalEmail && E.info("Customers without a portal login email. Open one and use Invite to add a buyer.")}
       {search}
+      {toggleMissingHref && E.link(model.missingPortalEmail ? "All customers" : "Missing a portal login email", toggleMissingHref)}
       {model.empty
         ? E.blank(model.empty)
         : (

@@ -14,14 +14,17 @@ export type RefusedReturnModel = {
 };
 export type RefusedReturnEntry = { qty: number; binId: string; damaged: boolean };
 
-/** Check in when there is nothing to enter: all of it is checked in already, or the shipment was invoiced at ship. */
-export function RefusedReturnStatusView({ invoiceNow = false, returnHref, backHref }: { invoiceNow?: boolean; returnHref?: string | null; backHref?: string }) {
+/** Explain completed returns or the role and correction the outstanding beer needs. */
+export function RefusedReturnStatusView({ invoiceNow = false, checkInRequired = false, returnHref, backHref }: { invoiceNow?: boolean; checkInRequired?: boolean; returnHref?: string | null; backHref?: string }) {
+  let status = E.status("No refused beer awaiting check-in", "ok");
+  if (invoiceNow) status = <>
+    {E.note("This shipment has a live invoice billed at ship. Admin or Sales records Return and credit when the beer physically returns.")}
+    {returnHref !== null && E.btn("Return and credit", "p", returnHref)}
+  </>;
+  else if (checkInRequired) status = E.note("No credit is needed. Ask Admin or Warehouse to check in the beer that physically returned.");
   return <>
     {E.back("Confirm delivery", "Check in refused beer", undefined, backHref)}
-    {invoiceNow ? <>
-      {E.note("This shipment was invoiced at ship. Admin or Sales records Return and credit when the beer physically returns.")}
-      {returnHref !== null && E.btn("Return and credit", "p", returnHref)}
-    </> : E.status("No refused beer awaiting check-in", "ok")}
+    {status}
   </>;
 }
 
@@ -83,8 +86,8 @@ export function RefusedReturnFormView({ model, busy, blocked = false, error, onS
   }
   return <>
     {E.back("Confirm delivery", model.title, undefined, model.backHref)}
-    {E.note("Record only beer physically received. Choose its shipped source and destination bin. Damaged beer is checked in and posted as loss together.")}
-    {blocked && E.note("An earlier check-in may have completed. Use Retry saved request before changing quantities or checking in again.")}
+    {E.note("Record only beer physically received.")}
+    {blocked && E.note("An earlier attempt may have gone through. Use Retry saved request before changing anything here.")}
     <fieldset disabled={disabled} className="flex min-w-0 flex-col gap-2">
     {E.pick("Return location", locationId, model.locations, { onChange: (id) => { setLocationId(id); setEntries(defaultRefusedEntries(model, id)); }, required: true })}
     {model.lines.map((l) => <Fragment key={l.id}>

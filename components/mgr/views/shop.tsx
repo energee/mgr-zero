@@ -35,7 +35,7 @@ export function ShopView({ model, footer, controls = {}, quantities, quantityErr
   details?: DeliveryDetailsOpen;
   /** Which page this is: absent draws Order (what can ship now); "pre-order" draws the Pre-order page (packages released from a planned batch, then planned beers not open yet). Both show the one order summary. */
   section?: "pre-order";
-  /** Whether Order now and Pre-order fill this same cart. False for a draft, reorder or pending-request cart: this browser does not keep those between the two pages, so the row that says the cart is shared is not drawn. */
+  /** Whether Order now and Pre-order fill this same cart. False for a draft, which is its own cart, and for a pending request, so the row that says the cart is shared is not drawn. */
   sharedCart?: boolean;
   /** The live Shop's brand heading: BrandHeading with the label and reference sheet. Absent draws the plain BrandHeading. `anchor` is the heading's id; `order` is the brand's package rows, for ordering from its sheet. */
   brandHeading?: (group: ShopGroupView, view: { anchor?: string; order: ReactNode }) => ReactNode;
@@ -102,14 +102,13 @@ export function ShopView({ model, footer, controls = {}, quantities, quantityErr
   })}</div>;
   let body: ReactNode;
   if (section === "pre-order") body = model.preOrder ? <>
-    {E.polite("Order ahead from planned batches. Each ship date becomes its own order, which the brewery confirms.")}
+    {E.polite("Each ship date becomes its own order.")}
     {model.preOrder.note ? <p className="text-sm text-muted-foreground">{model.preOrder.note}</p> : null}
     {brands(model.preOrder.groups)}
     {model.preOrder.planned.map(row => <Fragment key={row.key}>{E.row(row.title, row.detail)}</Fragment>)}
   </> : E.blank({ title: "Nothing open for pre-order yet" });
   else if (model.empty) body = E.blank(model.empty);
   else body = model.groups.length ? <>
-    {E.polite(model.summary.lines.length ? "Beer available from stock." : "Beer available from stock. Use + or type a quantity to start your order.")}
     {brands(model.groups)}
   </> : E.blank({ title: "Nothing available to ship now" });
   return <>
@@ -120,8 +119,8 @@ export function ShopView({ model, footer, controls = {}, quantities, quantityErr
           {body}
         </fieldset>
         {sharedCart && (section === "pre-order"
-          ? E.nav("Order now", "Your cart is shared. Stock beer and pre-orders keep the ship dates shown in your order summary.", "", undefined, "/portal")
-          : E.nav("Pre-order", "Browse planned beer by ship date. Your cart is shared with Order now.", "", undefined, "/portal/pre-order"))}
+          ? E.nav("Order now", "Beer in stock. Same cart.", "", undefined, "/portal")
+          : E.nav("Pre-order", "Planned beer by ship date. Same cart.", "", undefined, "/portal/pre-order"))}
       </div>
       {footer !== undefined ? footer : <OrderSummary model={model} controls={controls} locked={locked} disabled={disabled} preparing={preparing} messages={messages} typing={typing} details={details} />}
     </div>

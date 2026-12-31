@@ -1,14 +1,19 @@
 import { PG_INT_MAX } from "@/lib/mgr/quantity-input";
 // The CSV map and its preview/command validation use the same field contract.
 import { z } from "zod";
+import { brandAbvError } from "@/lib/mgr/brand-abv";
 import { COUNTRY_CODES, CUSTOMER_TYPES, PAYMENT_TERMS, US_STATE_CODES } from "@/lib/mgr/enums";
+import { paymentTermLabel, sentenceCase } from "@/lib/mgr/labels";
+import { money } from "@/lib/mgr/money";
+import { shipToZipError } from "@/lib/mgr/ship-to-view";
+import { upcError } from "@/lib/mgr/upc";
 export const IMPORT_ROW_CAP = 5000;
 /** The row cap as operators read it ("5,000"), in the upload help and the over-cap error. */
 export const IMPORT_ROW_CAP_LABEL = IMPORT_ROW_CAP.toLocaleString("en-US");
 export const IMPORT_KINDS = ["customers", "ship_tos", "products_skus", "channel_prices", "opening_balances"] as const;
 export type ImportKind = typeof IMPORT_KINDS[number];
 
-/** Display labels only; CSV headers and command payloads keep their stable keys. */
+/** Uploads accept these labels as well as the stable template and command keys. */
 export const IMPORT_FIELD_LABELS = {
   name: "Name", type: "Customer type", state: "State", saleChannelId: "Sale channel",
   licenseNumber: "License number", paymentTerms: "Payment terms", country: "Country", alias: "Alias",
@@ -48,6 +53,22 @@ export function importTemplateCsv(kind: ImportKind): string {
   const fields = IMPORT_FIELDS[kind], example = IMPORT_TEMPLATE_EXAMPLES[kind];
   return `${fields.map(field => field.name).join(",")}\r\n${fields.map(field => example[field.name] ?? "").join(",")}\r\n`;
 }
+
+export function importColumnMapping(kind: ImportKind, headers: string[]): Record<string, number> {
+  const normalized = headers.map(header => header.trim().toLowerCase());
+  return Object.fromEntries(IMPORT_FIELDS[kind].map(({ name }) => {
+    const exact = headers.indexOf(name);
+    if (exact >= 0) return [name, exact];
+    const key = name.toLowerCase(), label = IMPORT_FIELD_LABELS[name].toLowerCase();
+    const matches = (header: string) => header === key || header === label;
+    const first = normalized.findIndex(matches);
+    return [name, first >= 0 && first === normalized.findLastIndex(matches) ? first : -1];
+  }));
+}
+
+export const importChoiceLabel = (field: string, value: string) => field === "paymentTerms" ? paymentTermLabel(value) : sentenceCase(value);
+const choices = new Intl.ListFormat("en-GB", { type: "disjunction" });
+export const CUSTOMER_EXISTS = "A customer with this name already exists";
 
 /** State is mandatory only when at least one row uses a US address. */
 export function canReviewImport(kind: ImportKind, mapping: Record<string, number>, headers: string[], rows: Record<string, string>[]): boolean {
@@ -99,36 +120,96 @@ const openingQty = z.number().positive().multipleOf(0.01);
 export const isImportUuid = (value?: string) =>
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value?.trim() ?? "");
 
+/** True when a price cell is whole cents its column can store. */
+const isWholeCents = (value: string) => /^[0-9]+$/.test(value) && Number(value) <= PG_INT_MAX;
+
+/** A selected ID can still be known after the row's location or price group changes. */
+export function importReferenceLabel(items: ImportLookups[string] | undefined, value: string) {
+  if (!isImportUuid(value)) return value;
+  return items?.find(item => item.id.toLowerCase() === value.toLowerCase())?.name ?? value;
+}
+
+/** One line saying what a row adds, for Review and the results: a customer's or brand's name, a ship-to's
+ * customer and label, or a price or stock count with the records it is for. An ID reads as its record's name.
+ * An unknown ID and an invalid price read as typed. Blank cells are left out. */
+export function importRowSummary(kind: ImportKind, row: Record<string, string>, lookups: ImportLookups): string {
+  const cell = (field: string) => row[field]?.trim() ?? "";
+  const named = (field: string, lookup: string) => importReferenceLabel(lookups[lookup], cell(field));
+  const join = (parts: string[], separator = " · ") => parts.filter(Boolean).join(separator);
+  switch (kind) {
+    case "customers": return cell("name");
+    case "products_skus": return cell("product");
+    case "ship_tos": return join([named("customerId", "customers"), cell("label")]);
+    case "channel_prices": {
+      const typed = cell("unitPriceCents"), price = isWholeCents(typed) ? money(Number(typed)) : typed;
+      return join([named("saleChannelId", "channels"), named("priceGroupId", "groups"), named("formatId", "formats"), price]);
+    }
+    case "opening_balances": {
+      const place = join([named("locationId", "locations"), named("binId", "bins")], " / ");
+      return join([named("skuId", "skus"), place, cell("qty")]);
+    }
+  }
+}
+
+function matchingItems(items: ImportLookups[string], value: string) {
+  const needle = value.trim().toLowerCase();
+  const uuid = isImportUuid(needle);
+  return items.filter(item => (uuid ? item.id : item.name.trim()).toLowerCase() === needle);
+}
+
+/** The editor and preview must agree on which location's bins and which group's pours are eligible. */
+export function importLookupItems(kind: ImportKind, lookup: string, lookups: ImportLookups, row: Record<string, string>) {
+  const items = lookups[lookup] ?? [];
+  if (lookup === "bins") {
+    const locations = matchingItems(lookups.locations ?? [], row.locationId ?? "");
+    return locations.length === 1 ? items.filter(item => item.location_id === locations[0].id) : [];
+  }
+  if (lookup === "formats") {
+    const groups = kind === "channel_prices" ? matchingItems(lookups.groups ?? [], row.priceGroupId ?? "") : [];
+    return items.filter(item => item.basis === "packaged" || (groups.length === 1 && item.price_group_id === groups[0].id));
+  }
+  return items;
+}
+
 /** Reference cells keep their raw UUID/name for durable replay. With lookup data,
  * preview requires one trimmed, case-insensitive exact match; the RPC resolves
  * references authoritatively when lookup data is absent. */
 export function validateImportRow(kind: ImportKind, row: Record<string, string>, lookups?: ImportLookups): string[] {
   const errors: string[] = Object.keys(row).filter(key => !IMPORT_FIELDS[kind].some(f => f.name === key)).map(key => `unknown CSV field ${key}`);
   const references: Record<string, ImportLookups[string][number]> = {};
-  const us = (row.country?.trim() || "US") === "US";
+  const country = row.country?.trim() || "US";
+  const us = country === "US";
   for (const f of IMPORT_FIELDS[kind]) {
     const value = row[f.name]?.trim() ?? "", label = IMPORT_FIELD_LABELS[f.name];
     if (!value) { if (f.required || (f.type === "state" && us)) errors.push(`${label} is required`); continue; }
     if (f.type === "state" && !us) { errors.push("State is for a US address only; leave it blank for another country"); continue; }
-    if (f.values && !f.values.includes(value)) errors.push(`${label}: choose ${f.values.join(", ")}`);
+    if (f.values && !f.values.includes(value)) errors.push(`${label}: choose ${choices.format(f.values.map(code => importChoiceLabel(f.name, code)))}`);
     // Preview resolves identities only for validation; the RPC receives the original cells.
     if (f.lookup && lookups) {
-      const uuid = isImportUuid(value);
-      let candidates = lookups[f.lookup] ?? [];
-      if (f.lookup === "bins" && !uuid) candidates = candidates.filter(item => item.location_id?.toLowerCase() === references.locationId?.id.toLowerCase());
-      if (f.lookup === "formats") candidates = candidates.filter(item => item.basis === "packaged" || (kind === "channel_prices" && item.price_group_id === references.priceGroupId?.id));
-      const matches = candidates.filter(item => uuid
-        ? item.id.toLowerCase() === value.toLowerCase()
-        : item.name.trim().toLowerCase() === value.toLowerCase());
-      if (!matches.length) errors.push(`${label} was not found`);
+      // An explicit bin ID can name a real bin at the wrong location. Explain that mismatch below.
+      const candidates = f.lookup === "bins" && isImportUuid(value) ? lookups.bins ?? [] : importLookupItems(kind, f.lookup, lookups, row);
+      const matches = matchingItems(candidates, value);
+      if (!matches.length) errors.push(`${label} "${importReferenceLabel(lookups[f.lookup], value)}" was not found`);
       else if (matches.length > 1) errors.push(`${label}: "${value}" matches ${matches.length} records; use the ID`);
       else references[f.name] = matches[0];
     }
     if (f.type === "state" && !(US_STATE_CODES as readonly string[]).includes(value)) errors.push(`${label} must be a US state code, such as PA`);
     if (f.type === "country" && !(COUNTRY_CODES as readonly string[]).includes(value)) errors.push(`${label} must be a two-letter country code, such as JP`);
     if (["number", "positive", "cents"].includes(f.type ?? "")) {
-      if (!/^[+-]?[0-9]+(\.[0-9]+)?$/.test(value) || !Number.isFinite(Number(value)) || (f.type === "positive" && !openingQty.safeParse(Number(value)).success) || (f.type === "cents" && (!/^[0-9]+$/.test(value) || Number(value) > PG_INT_MAX))) errors.push(`${label} must be ${f.type === "positive" ? "a positive number with at most two decimal places" : f.type === "cents" ? "a whole number from 0 to 2,147,483,647 (100 cents = $1)" : "a decimal"}`);
+      if (!/^[+-]?[0-9]+(\.[0-9]+)?$/.test(value) || !Number.isFinite(Number(value)) || (f.type === "positive" && !openingQty.safeParse(Number(value)).success) || (f.type === "cents" && !isWholeCents(value))) errors.push(`${label} must be ${f.type === "positive" ? "a positive number with at most two decimal places" : f.type === "cents" ? "a whole number from 0 to 2,147,483,647 (100 cents = $1)" : "a decimal"}`);
+      else if (f.name === "abv") {
+        const outOfRange = brandAbvError(value);
+        if (outOfRange) errors.push(outOfRange);
+      }
     }
+  }
+  if (kind === "products_skus") {
+    const issue = upcError(row.upc ?? "");
+    if (issue) errors.push(`${IMPORT_FIELD_LABELS.upc}: ${issue}`);
+  }
+  if (kind === "ship_tos") {
+    const issue = shipToZipError({ country, zip: row.zip ?? "" });
+    if (issue) errors.push(`${IMPORT_FIELD_LABELS.zip}: ${issue}`);
   }
   if (kind === "opening_balances" && references.binId && references.locationId && references.binId.location_id?.toLowerCase() !== references.locationId.id.toLowerCase()) errors.push("Bin must belong to Location");
   return errors;
@@ -138,13 +219,17 @@ export function validateImportRow(kind: ImportKind, row: Record<string, string>,
  * serialization keys of other kinds. Only otherwise-ready rows reserve a name. */
 export function validateImportRows(kind: ImportKind, rows: Record<string, string>[], lookups?: ImportLookups): string[][] {
   const customers = new Map<string, number>();
+  if (kind === "customers") {
+    for (const customer of lookups?.customers ?? []) customers.set(customer.name, 0);
+  }
   return rows.map((row, index) => {
     const errors = validateImportRow(kind, row, lookups);
     if (kind !== "customers" || errors.length) return errors;
-    const key = importRowKey(kind, row, index);
+    const key = row.name.trim();
     const first = customers.get(key);
-    if (first !== undefined) return [`Duplicate of row ${first + 1}: customer name`];
-    customers.set(key, index);
+    if (first === 0) return [CUSTOMER_EXISTS];
+    if (first !== undefined) return [`Duplicate of row ${first}: customer name`];
+    customers.set(key, index + 1);
     return errors;
   });
 }
@@ -160,12 +245,34 @@ export function readyImportRowNumbers(validation: string[][]): number[] {
   return validation.flatMap((errors, index) => errors.length ? [] : [index + 1]);
 }
 
-/** Matched cells by field. A fixed-choice cell (customer type, payment terms) is trimmed and
- *  lower-cased, so "Retailer" or "NET30" previews, sends and replays as the stored value. */
+/** After reload only the sent rows survive. Otherwise keep the original order, including unsent edits. */
+export function importCorrectionRows(rows: Record<string, string>[], batch: { rows: Record<string, string>[]; previewRows: number[] }, outcomes: ImportOutcome[]) {
+  if (!rows.length) return outcomes.filter(o => o.status === "blocked").map(o => batch.rows[o.row - 1]);
+  const imported = new Set(outcomes.filter(o => o.status === "committed").map(o => batch.previewRows[o.row - 1]));
+  return rows.filter((_, index) => !imported.has(index + 1));
+}
+
+/** Normalize fixed choices before freezing the batch. Keep other cells exactly as supplied. */
 export function mapCsvRows(kind: ImportKind, rows: string[][], mapping: Record<string, number>): Record<string, string>[] {
-  const choices = new Set<string>(IMPORT_FIELDS[kind].filter(f => f.values).map(f => f.name));
-  const cell = (field: string, value = "") => choices.has(field) ? value.trim().toLowerCase() : value;
-  return rows.map(row => Object.fromEntries(Object.entries(mapping).filter(([, index]) => index >= 0).map(([field, index]) => [field, cell(field, row[index])])));
+  const columns = IMPORT_FIELDS[kind].filter(field => mapping[field.name] >= 0).map(({ name, values }) => ({
+    name, index: mapping[name],
+    labels: values && new Map(values.map(code => [importChoiceLabel(name, code).toLowerCase(), code])),
+  }));
+  return rows.map(row => Object.fromEntries(columns.map(({ name, index, labels }) => {
+    const value = row[index] ?? "";
+    if (!labels) return [name, value];
+    const choice = value.trim().toLowerCase();
+    return [name, labels.get(choice) ?? choice];
+  })));
+}
+
+/** Excel's plain CSV on Western Windows uses Windows-1252. Never replace an undecodable name with U+FFFD. */
+export function decodeCsv(bytes: ArrayBuffer): string {
+  try { return new TextDecoder("utf-8", { fatal: true }).decode(bytes); }
+  catch (error) {
+    if (!(error instanceof TypeError)) throw error;
+    return new TextDecoder("windows-1252").decode(bytes);
+  }
 }
 
 export function parseCsv(input: string): { headers: string[]; rows: string[][] } {

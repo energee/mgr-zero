@@ -36,7 +36,7 @@ export function CellarLossMenu({ sources, today }: { sources: TransferOccupancy[
         <DropdownMenu.Content align="end" sideOffset={4} collisionPadding={8} onCloseAutoFocus={event => { if (form.open || releaseSource) event.preventDefault(); }}
           className="z-50 max-h-(--radix-dropdown-menu-content-available-height) max-w-[calc(100vw-1rem)] overflow-y-auto rounded-lg bg-popover p-1 text-popover-foreground shadow-md ring-1 ring-foreground/10">
           <DropdownMenu.Group>
-            <DropdownMenu.Label className="px-2 py-1 text-xs text-muted-foreground">Emptied — packaging pending</DropdownMenu.Label>
+            <DropdownMenu.Label className="px-2 py-1 text-xs text-muted-foreground">Free a tank, count packages later</DropdownMenu.Label>
             {sources.map(tank => <DropdownMenu.Item key={tank.occupancy_id} asChild onSelect={() => {
               trigger.current?.focus();
               setReleaseSource(tank);
@@ -47,7 +47,7 @@ export function CellarLossMenu({ sources, today }: { sources: TransferOccupancy[
             </DropdownMenu.Item>)}
           </DropdownMenu.Group>
           {lossSources.length > 0 && <DropdownMenu.Group>
-            <DropdownMenu.Label className="px-2 py-1 text-xs text-muted-foreground">Record remaining loss</DropdownMenu.Label>
+            <DropdownMenu.Label className="px-2 py-1 text-xs text-muted-foreground">Record what is left as loss</DropdownMenu.Label>
             {lossSources.map(tank => <DropdownMenu.Item key={tank.occupancy_id} asChild onSelect={() => {
               trigger.current?.focus();
               setSource(tank);
@@ -65,7 +65,7 @@ export function CellarLossMenu({ sources, today }: { sources: TransferOccupancy[
       setReleaseSource(null);
       trigger.current?.focus();
     }} />}
-    {source && <CommandForm open={form.open} onOpenChange={form.setOpen} title="Record remaining loss"
+    {source && <CommandForm open={form.open} onOpenChange={form.setOpen} title="Record what is left as loss"
       footer={E.pin(<IrreversibleSubmit formId={formId} label={`Record ${source.bbl} bbl as loss`} reason={reason} submitting={form.submitting} />)}>
       <form id={formId} onSubmit={event => {
         if (reason || form.submitting) { event.preventDefault(); return; }
@@ -73,7 +73,7 @@ export function CellarLossMenu({ sources, today }: { sources: TransferOccupancy[
       }}>
         <fieldset className="flex flex-col gap-3" disabled={form.submitting}>
           {E.fld(source.vessel_name ?? "Source tank", occupancyIdentity(source))}
-          <p>This empties only this tank. The batch stays open and beer in other tanks is unchanged. Do not count packaged beer as loss. This cannot be undone.</p>
+          <p>This cannot be undone. Do not count packaged beer as loss.</p>
           {E.edit("Lost on", lostOn, "date", undefined, { max: today, required: true, onChange: day => { setLostOn(day); setConfirmed(false); } })}
           <label className="flex items-center justify-between gap-3">
             {source.vessel_name} is empty. All {source.bbl} bbl were lost.

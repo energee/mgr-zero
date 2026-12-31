@@ -6,9 +6,10 @@ import { MATERIAL_QTY_MAX, MATERIAL_QTY_MIN, PG_INT_MAX } from "@/lib/mgr/quanti
 // marking a PO sent is an attestation, so no email leaves here (§1).
 import { z } from "zod";
 import { email } from "@/lib/mgr/email";
-import { isoDate, completeRows, defineCommand, defineQuery, cents, inChunks, priceCents, PAGE_SIZE, phone, unwrap, CommandError } from "./registry";
+import { isoDate, completeRows, defineCommand, defineQuery, cents, inChunks, priceCents, PAGE_SIZE, phone, unwrap, CommandError, type Ctx } from "./registry";
 import { MATERIAL_CATEGORIES, PACK_NAMES, PAYMENT_TERMS, UOMS, type PackName } from "@/lib/mgr/enums";
 import type { LabelBrand } from "@/lib/mgr/labels";
+import type { MaterialDraft } from "@/lib/mgr/planning-view";
 import { OPEN_PO_STATUSES } from "@/lib/mgr/receive-po-view";
 import { escapeRegex } from "@/lib/escape-regex";
 import { poNo } from "@/lib/mgr/doc-no";
@@ -175,7 +176,7 @@ defineQuery({
   }), roles: [...PURCHASING],
   handler: async (ctx, i) => {
     let vendorQuery = ctx.db.from("vendors").select("id, name, email, phone, payment_terms, lead_time_days, active", { count: "exact" }).eq("brewery_id", ctx.breweryId).order("name").order("id");
-    let contractQuery = ctx.db.from("material_contracts").select("id, vendor_id, material_id, contract_no, unit_cost_cents, starts_on, ends_on, materials(name, purchase_uom)", { count: "exact" }).eq("brewery_id", ctx.breweryId).order("created_at").order("id");
+    let contractQuery = ctx.db.from("material_contracts").select("id, vendor_id, material_id, contract_no, unit_cost_cents, starts_on, ends_on, materials(name, purchase_uom, pack_name)", { count: "exact" }).eq("brewery_id", ctx.breweryId).order("created_at").order("id");
     let balanceQuery = ctx.db.from("contract_balances").select("contract_id, qty_committed, qty_received, qty_on_order, qty_available", { count: "exact" }).eq("brewery_id", ctx.breweryId).order("contract_id");
     let observedQuery = ctx.db.from("vendor_lead_times").select("vendor_id, sent_via, n, avg_lead_days, avg_first_lead_days, avg_late_days", { count: "exact" }).eq("brewery_id", ctx.breweryId).order("vendor_id").order("sent_via");
     if (i.q) vendorQuery = vendorQuery.regexIMatch("name", escapeRegex(i.q));
@@ -225,9 +226,9 @@ defineQuery({
       contracts: (contractsBy.get(v.id as string) ?? []).map(({ materials, ...c }) => {
         const b = balance.get(c.id as string);
         if (!b) throw new CommandError("Contracts changed while loading. Reload and try again.", 409, "conflict");
-        const material = materials as unknown as { name: string; purchase_uom: string } | null;
+        const material = materials as unknown as { name: string; purchase_uom: string; pack_name: string | null } | null;
         return {
-          ...c, material_name: material?.name ?? null, purchase_uom: material?.purchase_uom ?? null,
+          ...c, material_name: material?.name ?? null, purchase_uom: material?.purchase_uom ?? null, pack_name: material?.pack_name ?? null,
           qty_committed: Number(b.qty_committed), qty_received: Number(b.qty_received),
           qty_on_order: Number(b.qty_on_order), qty_available: Number(b.qty_available),
         };
@@ -289,19 +290,22 @@ defineQuery({
   },
 });
 
-// On hand per material at bin grain (material_bin_on_hand), optionally one
-// location or one material: Materials on hand reads it, Cycle count snapshots
-// it as qty_expected, and Receive PO starts on the bin holding the most of the
-// PO's first material (#1507).
 defineQuery({
-  name: "get_material_on_hand", description: "Material on hand by location and bin, in base units; optionally one location or one material",
-  input: z.object({ locationId: z.string().uuid().optional(), materialId: z.string().uuid().optional() }), roles: [...PURCHASING],
-  handler: (ctx, i) => completeRows("Material stock", start => {
-    let q = ctx.db.from("material_bin_on_hand").select("material_id, location_id, bin_id, qty", { count: "exact" }).eq("brewery_id", ctx.breweryId);
-    if (i.locationId) q = q.eq("location_id", i.locationId);
-    if (i.materialId) q = q.eq("material_id", i.materialId);
-    return q.order("material_id").order("location_id").order("bin_id").range(start, start + PAGE_SIZE - 1);
-  }),
+  name: "get_material_on_hand", description: "Material on hand by location and bin, in base units. Filters for location, one material and a set of materials apply together.",
+  input: z.object({
+    locationId: z.string().uuid().optional(), materialId: z.string().uuid().optional(),
+    materialIds: z.array(z.string().uuid()).min(1).optional(),
+  }), roles: [...PURCHASING],
+  handler: (ctx, i) => {
+    const read = (ids?: string[]) => completeRows("Material stock", start => {
+      let q = ctx.db.from("material_bin_on_hand").select("material_id, location_id, bin_id, qty", { count: "exact" }).eq("brewery_id", ctx.breweryId);
+      if (i.locationId) q = q.eq("location_id", i.locationId);
+      if (i.materialId) q = q.eq("material_id", i.materialId);
+      if (ids) q = q.in("material_id", ids);
+      return q.order("material_id").order("location_id").order("bin_id").range(start, start + PAGE_SIZE - 1);
+    });
+    return i.materialIds ? inChunks([...new Set(i.materialIds)], read) : read();
+  },
 });
 
 const poLine = z.object({
@@ -401,14 +405,17 @@ defineCommand({
   compensation: "Reverse with correct_purchase_receipt until its lots are used.",
   input: z.object({
     poId: z.string().uuid(), locationId: z.string().uuid(), binId: z.string().uuid(), receivedOn: isoDate.optional(),
-    // Only a new receipt takes a crop year: a correction keeps the lot's recorded facts.
-    lines: z.array(receiptCountLine.extend({ cropYear: z.number().int().min(1900).max(2100).optional().describe("The lot's crop year, such as 2026; kept when the lot already has one") })).min(1),
+    // Only a new receipt takes a crop year: a correction works out the new lot's year in SQL.
+    lines: z.array(receiptCountLine.extend({
+      cropYear: z.number().int().min(1900).max(2100).optional().describe("The lot's crop year, such as 2026; kept when the lot already has one"),
+      qtyDue: z.number().nonnegative().optional().describe("What the caller saw still due on this line, in purchase units; the receipt is refused if it has changed"),
+    })).min(1),
   }),
   roles: [...PO_ROLES],
   handler: (ctx, i, execution) => unwrap(ctx.db.rpc("receive_purchase_order", {
     p_brewery: ctx.breweryId, p_po: i.poId, p_location: i.locationId, p_bin: i.binId, p_received_on: i.receivedOn ?? null,
-    // crop_year is sent only when given, so a request recorded before it existed still replays as the same request.
-    p_lines: i.lines.map((l) => ({ po_line_id: l.poLineId, qty_counted: l.qtyCounted, ...(l.unitCostCents === undefined ? {} : { unit_cost_cents: l.unitCostCents }), lot_code: l.lotCode ?? null, best_by: l.bestBy ?? null, ...(l.cropYear === undefined ? {} : { crop_year: l.cropYear }) })),
+    // Optional additions are sent only when given, so older saved requests keep the same canonical payload.
+    p_lines: i.lines.map((l) => ({ po_line_id: l.poLineId, qty_counted: l.qtyCounted, ...(l.unitCostCents === undefined ? {} : { unit_cost_cents: l.unitCostCents }), lot_code: l.lotCode ?? null, best_by: l.bestBy ?? null, ...(l.cropYear === undefined ? {} : { crop_year: l.cropYear }), ...(l.qtyDue === undefined ? {} : { qty_due: l.qtyDue }) })),
     p_request_id: execution.requestId,
   })),
 });
@@ -459,7 +466,7 @@ defineQuery({
         .eq("brewery_id", ctx.breweryId).eq("po_id", i.poId).order("seq").range(start, start + PAGE_SIZE - 1)),
       completeRows("Purchase order balances", start => ctx.db.from("po_open_balances").select("po_line_id, qty_received, qty_open", { count: "exact" })
         .eq("brewery_id", ctx.breweryId).eq("po_id", i.poId).order("po_line_id").range(start, start + PAGE_SIZE - 1)),
-      completeRows("Purchase receipts", start => ctx.db.from("receipts").select("id, received_on, received_by, note, corrects_receipt_id, correction_reason, location_id, bin_id, qbo_bill_id, qbo_bill_request_id, qbo_bill_status, qbo_bill_error", { count: "exact" })
+      completeRows("Purchase receipts", start => ctx.db.from("receipts").select("id, received_on, received_by, note, corrects_receipt_id, correction_reason, location_id, bin_id, locations(name), bins(name), qbo_bill_id, qbo_bill_request_id, qbo_bill_status, qbo_bill_error", { count: "exact" })
         .eq("brewery_id", ctx.breweryId).eq("po_id", i.poId).order("received_on").order("id").range(start, start + PAGE_SIZE - 1)),
     ]);
     if (!po) throw new CommandError("purchase order not found", 404, "not_found");
@@ -526,13 +533,33 @@ defineQuery({
   },
 });
 
+/** The draft purchase orders holding each material, with how much of it, in purchase units. */
+async function draftsByMaterial(ctx: Ctx, materialIds: string[]): Promise<Map<string | null, MaterialDraft[]>> {
+  const lines = await inChunks(materialIds, chunk => completeRows("Draft order lines", start =>
+    ctx.db.from("purchase_order_lines").select("po_id, material_id, qty_ordered, purchase_orders!inner(po_no)", { count: "exact" })
+      .eq("brewery_id", ctx.breweryId).eq("purchase_orders.status", "draft").in("material_id", chunk)
+      .order("id").range(start, start + PAGE_SIZE - 1)));
+  const drafts = new Map<string | null, MaterialDraft[]>();
+  for (const line of lines) {
+    const held = drafts.get(line.material_id) ?? [];
+    drafts.set(line.material_id, held);
+    // A contract splits one material into two lines of the same order.
+    const same = held.find(draft => draft.poId === line.po_id);
+    if (same) same.qty += Number(line.qty_ordered);
+    else held.push({ poId: line.po_id, poNumber: poNo(line.purchase_orders.po_no), qty: Number(line.qty_ordered) });
+  }
+  return drafts;
+}
+
 // Planning's material gaps: the material_requirements view (demand, supply,
 // gap, needed-by, buy-by and whether it is already out of reach, resolved
 // vendor and contract, names, the vendor's typed lead time, and whether the
-// material is a brand's label).
+// material is a brand's label). A short material also names the draft orders
+// that already hold it, from any vendor. A draft never lowers the shortage:
+// only a sent order is supply.
 defineQuery({
   name: "get_material_requirements",
-  description: "Material gaps for Planning: required including projected order and batch packaging demand and the planned brew-day use of turns with ingredients pending, projected portion, on hand, on order, short (base units), whole purchase units short, needed-by and buy-by dates (buy-by is the vendor's lead time in business days before the need), and resolved vendor and contract, and whether the material is a brand's label; a null vendor, an out-of-reach buy-by, or a label cannot draft",
+  description: "Material gaps for Planning: required including projected order and batch packaging demand and the planned brew-day use of turns with ingredients pending, projected portion, on hand, on order, short (base units), whole purchase units short, needed-by and buy-by dates (buy-by is the vendor's lead time in business days before the need), and resolved vendor and contract, and whether the material is a brand's label; a short material lists the draft purchase orders that already hold it, with the quantity in purchase units, and a draft does not lower short; a null vendor, an out-of-reach buy-by, or a label cannot draft",
   input: z.object({ shortOnly: z.boolean().optional().describe("Keep only materials with something short (short > 0)") }), roles: [...PURCHASING],
   handler: async (ctx, i) => {
     const rows = await completeRows("Material requirements", start => {
@@ -542,8 +569,10 @@ defineQuery({
       if (i.shortOnly) q = q.gt("short", 0);
       return q.range(start, start + PAGE_SIZE - 1);
     });
-    return (rows ?? []).map((r) => ({
-      ...r, required: Number(r.required), projected: Number(r.projected), on_hand: Number(r.on_hand), on_order: Number(r.on_order), short: Number(r.short),
+    const shortIds = rows.filter(r => Number(r.short) > 0).map(r => r.material_id).filter(id => id !== null);
+    const drafts = await draftsByMaterial(ctx, shortIds);
+    return rows.map((r) => ({
+      ...r, drafts: drafts.get(r.material_id) ?? [], required: Number(r.required), projected: Number(r.projected), on_hand: Number(r.on_hand), on_order: Number(r.on_order), short: Number(r.short),
       purchase_units_short: Number(r.purchase_units_short),
     }));
   },
@@ -592,7 +621,7 @@ defineQuery({
 
 defineCommand({
   name: "draft_purchase_order_from_requirements",
-  description: "Draft one purchase order per vendor for the chosen material gaps, quantities rounded up to whole purchase units, contract price up to the available commitment; labels, materials with no vendor, and those past their buy-by are skipped and named with the reason (label, no_vendor, out_of_reach)",
+  description: "Draft one purchase order per vendor for the chosen material gaps, rounded up to whole purchase units and expected today plus the vendor's lead time; draws the vendor's contracts in force, soonest to end first, each at its own price, and leaves the rest unpriced; labels, materials with no vendor, and those past their buy-by are skipped and named with the reason (label, no_vendor, out_of_reach)",
   compensation: "Reverse with cancel_purchase_order on each draft.",
   input: z.object({ materialIds: z.array(z.string().uuid()).min(1) }),
   roles: [...PO_ROLES],
@@ -668,7 +697,7 @@ const materialCountInput = z.object({
 });
 
 defineQuery({
-  name: "get_material_count_preview", description: "Preview exact base-unit lot adjustments and the stock revision required to record a material count; refuses a material planned for a brew turn whose ingredients are pending, and names the turn to reconcile",
+  name: "get_material_count_preview", description: "Preview exact base-unit lot adjustments and the stock revision required to record a material count; refuses a material planned for a brew turn whose ingredients are pending or used by a started packaging run, and names the turn to reconcile or the run to close",
   input: materialCountInput, roles: [...PURCHASING],
   handler: (ctx, i) => unwrap(ctx.db.rpc("get_material_count_preview", {
     p_brewery: ctx.breweryId, p_location: i.locationId, p_bin: i.binId,

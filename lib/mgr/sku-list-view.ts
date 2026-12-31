@@ -4,6 +4,7 @@ import type { EmptyState } from "./empty-state";
 import { formatVolume } from "@/lib/volume";
 import { effectiveBbl } from "./format-view";
 import { barcodeOf, type PriceGroupBarcode } from "./price-groups-view";
+import { kegPoolWarning } from "./sku-view";
 
 export type SkuListRowView = {
   key: string;
@@ -54,12 +55,12 @@ export function toSkuListViewProps({ brand, skus, pours = [], barcodes, backHref
     rows: [...skus.map((s) => {
       const bbl = s.formats ? effectiveBbl(s.formats) : null;
       const volume = bbl != null ? formatVolume(bbl) : "—";
-      const warn = s.formats?.package_type === "keg" && !s.keg_pool_id;
+      const warning = kegPoolWarning(s.formats?.package_type, s.keg_pool_id);
       return {
         key: s.id,
         title: s.formats?.name ?? s.name,
-        detail: [volume, s.active ? "active" : "inactive", barcodeDetail(s.upc, barcodeOf(barcodes, brand.price_group_id, s.format_id)), warn && "No keg pool, no deposit"].filter(Boolean).join(" · "),
-        warn,
+        detail: [volume, s.active ? "active" : "inactive", barcodeDetail(s.upc, barcodeOf(barcodes, brand.price_group_id, s.format_id)), warning].filter(Boolean).join(" · "),
+        warn: Boolean(warning),
       };
     }), ...pours.map((p) => ({ key: `pour:${p.id}`, kind: "poured" as const, title: p.name, detail: `${Number(p.ounces)} oz · pour · drawn from keg` }))],
   };

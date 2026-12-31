@@ -8,33 +8,37 @@ import type * as ReactModule from "react";
 const harness = vi.hoisted(() => ({ values: [] as unknown[], setters: [] as ReturnType<typeof vi.fn>[], run: vi.fn(), setError: vi.fn(), busy: false }));
 vi.mock("react", async importOriginal => ({
   ...await importOriginal<typeof ReactModule>(),
+  useEffect: () => {},
   useState: (initial: unknown) => {
     const set = vi.fn();
     harness.setters.push(set);
     return [harness.values.length ? harness.values.shift() : typeof initial === "function" ? initial() : initial, set];
   },
 }));
+vi.mock("@/lib/brewery-provider", () => ({ useCommandContext: () => ({ actorId: "actor", breweryId: "brewery" }) }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }) }));
+vi.mock("@/components/mgr/query-provider", () => ({ useCommandQuery: () => ({ data: undefined, error: null }) }));
 vi.mock("@/lib/commands/use-command-form", () => ({ useCommandAction: () => ({
   busy: harness.busy, error: null, run: harness.run, setError: harness.setError,
 }) }));
 
+import { ConfirmOrderForm } from "@/app/(app)/orders/[id]/confirm/confirm-buttons";
 import { OrderLinesEditor } from "@/app/(app)/orders/[id]/order-lines-form";
-import { orderConfirmedWholesale } from "./fixtures/orders";
+import { orderConfirmedWholesale, orderSubmittedRidgeline } from "./fixtures/orders";
 import { toOrderViewProps } from "@/lib/mgr/order-view";
 
 beforeEach(() => { harness.values = []; harness.setters = []; harness.busy = false; vi.clearAllMocks(); });
 
 const lines = [{ id: "line", sku_id: "sku", qty_ordered: 5 }, { id: "gone", sku_id: "old", qty_ordered: 1 }];
 
-/** useLineQuantities' state, in its useState order: quantities, reason (the note), added lines, removed line ids,
- *  reason code. The Order page edits only confirmed or picked orders, so a change there names a reason code. */
+/** OrderLinesEditor's state, in its useState order: the kept-changes notice, then useLineQuantities' edits. The Order
+ *  page edits only confirmed or picked orders, so a change there names a reason code. */
 function submit(state: { qtys?: Record<string, string>; reason?: string; code?: string; added?: { key: string; skuId: string }[]; removed?: string[] }, nested = false) {
-  const form = {};
+  const form = { querySelector: () => null };
   const event = { preventDefault: vi.fn(), target: nested ? {} : form, currentTarget: form } as unknown as FormEvent<HTMLFormElement>;
-  harness.values = [state.qtys ?? { line: "2", gone: "1" }, state.reason ?? "", state.added ?? [], state.removed ?? [], state.code ?? "customer_request"];
+  harness.values = [null, { qtys: state.qtys ?? { line: "2", gone: "1" }, reason: state.reason ?? "", added: state.added ?? [], removed: state.removed ?? [], reasonCode: state.code ?? "customer_request" }];
   OrderLinesEditor({
-    orderId: "order", lines, editable: true, skus: [], warnings: [], onSaved: vi.fn(),
+    orderId: "order", lines, editable: true, skus: [{ id: "new", label: "New SKU" }], warnings: [], onSaved: vi.fn(),
     model: toOrderViewProps(orderConfirmedWholesale),
   }).props.onSubmit(event);
 }
@@ -64,6 +68,12 @@ describe("order line edit submit boundaries", () => {
   it("leaves a blank note out", () => {
     submit({ reason: "  ", code: "short" });
     expect(harness.run.mock.calls[0][1]).toEqual({ orderId: "order", expectedLines: { line: 5, gone: 1 }, reasonCode: "short", lines: [{ skuId: "sku", qty: 2 }, { skuId: "old", qty: 1 }] });
+  });
+
+  it("holds a kept added line whose SKU is no longer offered: the picker shows it blank", () => {
+    submit({ qtys: { line: "5", gone: "1", n1: "3" }, added: [{ key: "n1", skuId: "retired" }] });
+    expect(harness.run).not.toHaveBeenCalled();
+    expect(harness.setError).toHaveBeenCalledWith("Choose a SKU for each added line, or remove it.");
   });
 
   it("leaves a removed line out and sends an added one with its quantity", () => {
@@ -96,10 +106,19 @@ describe("order line edit submit boundaries", () => {
   });
 });
 
-/** The Pickup switch's state, after useLineQuantities' six: seeded from the order, held locally so a click
+it("confirms the lines the page shows, so a coworker's change is refused (#2755)", () => {
+  const { footer } = ConfirmOrderForm({ snapshot: orderSubmittedRidgeline }).props.children.props;
+  const [, confirm] = footer.props.children[0].props.children;
+  confirm.props.onClick();
+  expect(harness.run.mock.calls[0].slice(0, 2)).toEqual(["confirm_order", {
+    orderId: orderSubmittedRidgeline.order.id, expectedLines: Object.fromEntries(orderSubmittedRidgeline.lines.map(line => [line.id, line.qty_ordered])),
+  }]);
+});
+
+/** The Pickup switch's state, after the notice and useLineQuantities' two: seeded from the order, held locally so a click
  *  between the save and its refresh sends the new value, not the server's old one. */
 function pickupSwitch(local?: boolean) {
-  harness.values = [{ line: "5", gone: "1" }, "", [], [], "", lines, ...(local === undefined ? [] : [local])];
+  harness.values = [null, { qtys: { line: "5", gone: "1" }, reason: "", added: [], removed: [], reasonCode: "" }, lines, ...(local === undefined ? [] : [local])];
   harness.setters = [];
   const form = OrderLinesEditor({
     orderId: "order", lines, editable: true, skus: [], warnings: [], onSaved: vi.fn(),
@@ -116,8 +135,8 @@ describe("order pickup switch", () => {
     expect(pickup.value).toBe(false);
     pickup.onChange(true);
     expect(harness.run.mock.calls[0].slice(0, 2)).toEqual(["set_order_pickup", { orderId: "order", pickup: true }]);
-    expect(harness.setters[6]).not.toHaveBeenCalled();
+    expect(harness.setters[3]).not.toHaveBeenCalled();
     harness.run.mock.calls[0][2]();
-    expect(harness.setters[6]).toHaveBeenCalledWith(true);
+    expect(harness.setters[3]).toHaveBeenCalledWith(true);
   });
 });

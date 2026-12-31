@@ -1,5 +1,5 @@
 // Exercises the documentation workflow's real publication shell across an intervening dev update.
-import { spawnSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -8,10 +8,11 @@ import { describe, expect, it } from "vitest";
 // yaml is installed through fumadocs, as in dreaming-workflow.test.ts; no new dependency.
 import { parse } from "yaml";
 import { backlog } from "../scripts/documentation-backlog";
+import { selectReplay } from "../scripts/guide-replay";
 import { installMdxValidation } from "./doc-validation-fixture";
 
 const load = (source: string) => parse(source) as Workflow;
-type Step = { id?: string; name?: string; uses?: string; run?: string; env?: Record<string, string>; with?: { path?: string; ref?: string; "fetch-depth"?: number } };
+type Step = { id?: string; name?: string; uses?: string; run?: string; if?: string; env?: Record<string, string>; with?: { path?: string; ref?: string; "fetch-depth"?: number } };
 type Workflow = {
   on: { pull_request: { branches: string[] } };
   jobs: {
@@ -2056,6 +2057,45 @@ describe("documentation validation repairs", () => {
     }
   }, 30_000);
 
+  it.each(["correction only", "mixed evidence"])("keeps a private replay when the final passage fails: %s", mode => {
+    const root = mkdtempSync(join(tmpdir(), "guide-replay-"));
+    try {
+      const gpg = (...args: string[]) => execFileSync("gpg", ["--no-options", "--batch", "--homedir", root, ...args],
+        { encoding: "utf8", stdio: "pipe" });
+      gpg("--pinentry-mode", "loopback", "--passphrase", "", "--quick-generate-key", "Test <test@example.invalid>", "rsa2048", "cert,encrypt", "0");
+      const recipient = gpg("--armor", "--export", "test@example.invalid");
+      const repo = join(root, "repo");
+      mkdirSync(join(repo, "content/docs"), { recursive: true });
+      installMdxValidation(repo, "guides");
+      git(repo, "init", "-b", "dev");
+      git(repo, "add", ".");
+      git(repo, "-c", "core.hooksPath=/dev/null", "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "commit", "-m", "baseline");
+      writeFileSync(join(repo, guides[1]), "- Wrong heading\n- Second label\n- Confirmed label\n");
+      git(repo, "add", guides[1]);
+      const prepare = spawnSync("bun", ["scripts/guide-accuracy.ts", "prepare", "HEAD", "2"], {
+        cwd: repo, encoding: "utf8", env: { ...env, RUNNER_TEMP: root, GITHUB_OUTPUT: join(root, "output") },
+      });
+      expect(prepare.status, prepare.stderr).toBe(0);
+      const mixed = mode === "mixed evidence";
+      const first = reviewGuide(repo, 2, mixed ? "Private correction" : "", { incompleteId: mixed ? 2 : 1, correctionId: 1 });
+      expect(first.status, first.stderr).toBe(0);
+      const last = reviewGuide(repo, 2, mixed ? "" : "Private correction", { retry: true, recipient, incompleteId: mixed ? 2 : undefined });
+      expect(last.status).toBe(1);
+      expect(existsSync(join(repo, "customer-guide.patch"))).toBe(false);
+      const report = last.stdout + last.stderr + readFileSync(join(root, "summary"), "utf8");
+      expect(report).toContain("Guide changes still needing correction: 1");
+      expect(report).not.toMatch(/Private correction|Wrong heading|Second label|settings\.tsx/);
+      const record = gpg("--decrypt", join(root, "guide-replay-3.gpg"));
+      expect(selectReplay(record, 1).claim).toMatchObject({
+        diff: ["+- Wrong heading"], sources: ["components/mgr/views/settings.tsx"],
+      });
+      if (mixed) expect(selectReplay(record, 2).claim.missing).toContain("incomplete review");
+      expect(record).not.toMatch(/Private correction|Confirmed label/);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   it("requires a real guide edit and fresh evidence for previously unresolved passages after a mixed review", () => {
     const root = mkdtempSync(join(tmpdir(), "mixed-review-"));
     try {
@@ -2159,6 +2199,28 @@ describe("documentation agent workflow", () => {
     expect(checkout(agent.jobs.publish.steps)["fetch-depth"]).toBe(0);
   });
 
+  it.each(["documentation-agent", "http-api-agent"])("%s alerts the watchdog only after saving a blocked non-daily patch", file => {
+    const { steps } = load(readFileSync(`.github/workflows/${file}.yml`, "utf8")).jobs.maintain;
+    const upload = steps.findIndex(step => step.uses?.startsWith("actions/upload-artifact"));
+    const patch = steps[upload];
+    const alert = steps.slice(upload + 1).find(step => step.id === "blocked")!;
+    const shouldUpload = new Function("steps", `return (${patch.if});`);
+    const shouldFail = new Function("steps", "github", `return (${alert.if});`);
+    for (const schedule of [undefined, "0 10 * * 1", "17 11 * * *"]) {
+      const github = { event: { schedule } };
+      function alerts(publishable: boolean, changed: boolean) {
+        const pending = { outputs: { publishable: String(publishable) } };
+        const validate = { outputs: { changed: String(changed) } };
+        const outcome = shouldUpload({ validate }) ? "success" : "skipped";
+        return shouldFail({ pending, [patch.id!]: { outcome } }, github);
+      }
+      expect(alerts(false, true)).toBe(schedule !== "17 11 * * *");
+      expect(alerts(false, false)).toBe(false);
+      expect(alerts(true, true)).toBe(false);
+    }
+    expect(command(process.cwd(), "bash", ["-ec", alert.run!]).status).toBe(1);
+  });
+
   it("adds a new task without dropping another guide's pending correction or a later dev edit", () => {
     const root = mkdtempSync(join(tmpdir(), "docs-cumulative-"));
     try {
@@ -2196,7 +2258,7 @@ describe("documentation agent workflow", () => {
     ["documentation-agent", "edit", "documentation/user-guide", guides[1], guides[2]],
     ["documentation-agent", "rename", "documentation/user-guide", "docs/setup.md", guides[2]],
     ["http-api-agent", "edit", "docs/http-api", "content/docs/api/orders.mdx", "content/docs/api/team.mdx"],
-  ])("%s keeps daily triage on clean dev after a conflicting %s without publishing over the PR", (file, change, branch, path, other) => {
+  ])("%s reviews clean dev after a conflicting %s without publishing over the PR", (file, change, branch, path, other) => {
     const root = mkdtempSync(join(tmpdir(), "docs-conflict-"));
     try {
       const repo = join(root, "repo");
@@ -2219,13 +2281,11 @@ describe("documentation agent workflow", () => {
       git(repo, "switch", "dev");
       writeFileSync(join(root, "gh"), `#!/bin/sh\necho 33:${tip}:dev\n`, { mode: 0o755 });
       const { maintain, publish } = load(readFileSync(`.github/workflows/${file}.yml`, "utf8")).jobs;
-      const pending = maintain.steps.find(step => step.id === "pending")!;
-      const daily = new Function("github", `return (${pending.env!.DAILY.slice(3, -2)});`);
       const output = join(root, "output");
       const summary = join(root, "summary");
-      const prepare = (schedule: string) => spawnSync("bash", [resolve("scripts/rolling-docs.sh"), "prepare", branch], {
+      const prepare = () => spawnSync("bash", [resolve("scripts/rolling-docs.sh"), "prepare", branch], {
         cwd: repo, encoding: "utf8", env: { ...env, PATH: `${root}:${env.PATH}`, RUNNER_TEMP: root,
-          GITHUB_OUTPUT: output, GITHUB_STEP_SUMMARY: summary, DAILY: String(daily({ event: { schedule } })) },
+          GITHUB_OUTPUT: output, GITHUB_STEP_SUMMARY: summary },
       });
       const canPublish = new Function("needs", "cancelled", `return (${publish.if});`);
       function publishAfterEdit() {
@@ -2237,7 +2297,7 @@ describe("documentation agent workflow", () => {
         return canPublish({ maintain: { result: "success", outputs: job } }, () => false);
       }
 
-      const clean = prepare("17 11 * * *");
+      const clean = prepare();
       expect(clean.status, clean.stderr).toBe(0);
       expect(readFileSync(join(repo, other), "utf8")).toBe("Independent pending correction\n");
       expect(publishAfterEdit()).toBe(true);
@@ -2247,16 +2307,14 @@ describe("documentation agent workflow", () => {
       else writeFileSync(join(repo, path), "New instructions on dev\n");
       git(repo, "commit", "-am", "Overlapping change");
       rmSync(output);
-      const conflict = prepare("17 11 * * *");
+      const conflict = prepare();
       expect(conflict.status, conflict.stderr).toBe(0);
       expect(git(repo, "status", "--porcelain")).toBe("");
       expect(readFileSync(output, "utf8")).toContain(`tree=${git(repo, "rev-parse", "HEAD^{tree}")}\n`);
       expect(readFileSync(summary, "utf8")).toContain("#33");
       expect(publishAfterEdit()).toBe(false);
 
-      rmSync(output);
-      expect(prepare("0 10 * * 1").status).not.toBe(0);
-      expect(existsSync(output)).toBe(false);
+      expect(git(repo, "rev-parse", `refs/remotes/origin/${branch}`)).toBe(tip);
     } finally {
       rmSync(root, { recursive: true, force: true });
     }

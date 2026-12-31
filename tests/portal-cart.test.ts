@@ -5,22 +5,16 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 // Render the hydrated cart: the server snapshot would only show the loading note.
 vi.mock("react", async importOriginal => ({ ...await importOriginal<typeof import("react")>(), useSyncExternalStore: () => true }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
-import { Cart, submissionFailureMessage } from "@/app/(portal)/portal/cart";
-import { cartActionsDisabled, cartDoneMessage, cartLines, cartMissingInput, cartQtyError, MAX_LINE_QTY, planDraftSync, requestedDateError, sentRequestedDate, unsentQty, workingCartKey } from "@/lib/portal-cart";
-
-describe("portal cart recovery", () => {
-  it("does not claim an order is still a draft when submission may have committed", () => {
-    expect(submissionFailureMessage("network failed", "order-id")).toBe(
-      "Order saved, but submission could not be confirmed (network failed). View the order status before retrying, or contact the brewery.",
-    );
-    expect(submissionFailureMessage("network failed", null)).toBe("network failed");
-  });
-});
+import { Cart } from "@/app/(portal)/portal/cart";
+import { cartActionsDisabled, cartDoneMessage, cartLines, cartMissingInput, cartQtyError, MAX_LINE_QTY, planDraftSync, requestedDateError, sentRequestedDate, unsentCart, workingCartKey } from "@/lib/portal-cart";
 
 describe("portal cart split across orders", () => {
   it("keeps what one order did not send, so a retried order never drops the orders after it", () => {
-    expect(unsentQty({ a: "2", b: "3", c: "0" }, [{ skuId: "a" }])).toEqual({ b: "3" });
-    expect(unsentQty({ a: "2" }, [{ skuId: "a" }])).toEqual({});
+    const fields = { shipToId: "dock", poNumber: "", note: "", requestedShipDate: null };
+    const line = (skuId: string, qty: string) => ({ skuId, name: skuId, qty });
+    const order = { fields: { ...fields, lines: [{ skuId: "a", qty: 2 }] } };
+    expect(unsentCart({ fields, lines: [line("a", "2"), line("b", "3"), line("c", "0")] }, order).lines).toEqual([line("b", "3")]);
+    expect(unsentCart({ fields, lines: [line("a", "2")] }, order).lines).toEqual([]);
   });
 });
 
@@ -52,9 +46,9 @@ describe("portal cart confirmation", () => {
 describe("portal cart disabled reason (#768)", () => {
   it("names the missing ship-to and quantity that keep Save draft and Review order disabled", () => {
     expect(cartMissingInput({ shipToId: "s", lineCount: 1 })).toBeNull();
-    expect(cartMissingInput({ shipToId: "", lineCount: 1 })).toBe("Before saving or reviewing this order, choose a ship-to.");
-    expect(cartMissingInput({ shipToId: "s", lineCount: 0 })).toBe("Before saving or reviewing this order, enter a quantity above zero.");
-    expect(cartMissingInput({ shipToId: "", lineCount: 0 })).toBe("Before saving or reviewing this order, choose a ship-to and enter a quantity above zero.");
+    expect(cartMissingInput({ shipToId: "", lineCount: 1 })).toBe("Still needed: a ship-to.");
+    expect(cartMissingInput({ shipToId: "s", lineCount: 0 })).toBe("Still needed: a quantity above zero.");
+    expect(cartMissingInput({ shipToId: "", lineCount: 0 })).toBe("Still needed: a ship-to and a quantity above zero.");
   });
 });
 
@@ -77,8 +71,8 @@ describe("portal cart messages (#904)", () => {
     expect(invalid).toContain("Removed unavailable or unpriced items: Old IPA");
     // Every buyer starts with an empty cart, so what it still needs is said quietly.
     const empty = render("0");
-    expect(empty).toContain("Before saving or reviewing this order, enter a quantity above zero.");
-    expect(alerts(empty)).not.toContain("Before saving or reviewing this order");
+    expect(empty).toContain("Still needed: a quantity above zero.");
+    expect(alerts(empty)).not.toContain("Still needed");
     expect(empty).not.toContain("bg-warning");
     expect(empty).toContain("Your cart is empty");
   });

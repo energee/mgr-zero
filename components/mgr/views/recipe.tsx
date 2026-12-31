@@ -58,7 +58,6 @@ import Link from "next/link";
 import { CommandFormMessage } from "@/components/mgr/command-form";
 import { E } from "@/components/mgr/e";
 import { Button } from "@/components/ui/button";
-import { FieldDescription } from "@/components/ui/field";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { plural } from "@/lib/mgr/plural";
 import { assumptions, brewDayBand, brewDayFacts, brewDayMoments, cellarFacts, cellarMoments, cellarProfile, scheduleReadOut, sentence, type Fact, type GoesInMoment, type GoesInRow } from "@/lib/mgr/recipe-day-view";
@@ -68,6 +67,7 @@ import type { RecipeCostTable } from "@/lib/mgr/recipe-cost-view";
 import { rowLinkPrefetch } from "@/lib/mgr/row-link-prefetch";
 import { andList } from "@/lib/mgr/submit-reason";
 import { cn } from "@/lib/utils";
+import { SaveBar } from "./brew-prep";
 import { AddBrandButton } from "./new-recipe";
 import { StepLine } from "./step-line";
 
@@ -233,7 +233,7 @@ export type RecipeControls = {
   error?: string | null;
   /** The sheet differs from what is saved, or the recipe is still being created; the save bar is drawn only then. */
   dirty: boolean;
-  /** Puts the sheet back to what is saved. Without it the bar has no Discard: a recipe being created has nothing to go back to. */
+  /** Puts the sheet back to what is saved. Without it the bar has no Discard, as on a new recipe with nothing filled in. */
   onDiscard?: () => void;
   /** Set while the unchanged sheet would predict other figures from current Materials (materialsNowGive): the line
    *  saying so, and the save that freezes them. */
@@ -282,7 +282,7 @@ export function RecipeView({
   const facts = (parts: Fact[]) => parts.map((part, i) => (typeof part === "string" ? part : fact(part.text, part.opens, String(i))));
   // An action under a block: a quiet button, as Refresh from Materials is. `said` names what it acts on after its
   // words, for a screen reader.
-  const act = (label: string, said = "") => <Button type="button" variant="outline" size="sm">{label}{said ? <span className="sr-only"> {said}</span> : null}</Button>;
+  const act = (label: string, said = "") => <Button type="button" variant="outline" size="sm">{said ? E.verb(label, said) : label}</Button>;
   const sheet = (key: SheetKey, trigger: ReactNode) => (slots.sheet ? slots.sheet(key, trigger) : trigger);
   const add = (stage: IngredientStage, said: string) => {
     const trigger = act("Add ingredient", said);
@@ -413,6 +413,8 @@ export function RecipeView({
           <section className="@container flex min-w-0 flex-col gap-2">
             <h2 className={heading}>Goes in on brew day</h2>
             {brewDayLine.length && !final ? <p className={quiet}>{facts(brewDayLine)}</p> : null}
+            {!final && !bbl && (model.preBoil || model.water?.mashGal || model.water?.spargeGal || model.water?.additions.length) ?
+              E.note("No batch size: water, salts and pre-boil volume are not scaled.") : null}
             {grain.length > 1 ? (
               <div role="img" aria-label={`Share of the grain bill by weight: ${andList(grain.map((row) => `${row.title} ${wholePercent(row.share!)}`))}`} className="mt-1 flex h-3 gap-0.5">
                 {grain.map((row, i) => <span key={row.key} style={{ flexGrow: row.share }} className={cn("rounded-sm", GRAIN_TINTS[Math.min(i, GRAIN_TINTS.length - 1)])} />)}
@@ -445,14 +447,6 @@ export function RecipeView({
           </section>
         ) : null}
       </div>
-
-      {model.priceGroupOptions && !readOnly ? (
-        <div className="mt-8 max-w-xs">
-          {E.pick("Default price group · optional", model.priceGroup ?? "", model.priceGroupOptions, {
-            description: <FieldDescription>A pre-fill for the brand a batch packages into. Changing it does not change the recipe.</FieldDescription>,
-          })}
-        </div>
-      ) : null}
 
       {model.cost || model.actuals || model.history?.length ? (
         <div className="mt-8 border-t">
@@ -494,7 +488,7 @@ export function RecipeView({
                     {/* The copy being shown is named, not linked to itself. */}
                     {h.selected ? <span className="ml-auto text-muted-foreground">Shown</span> : (
                       <Link href={h.href ?? "#"} prefetch={rowLinkPrefetch(h.href ?? "#")} className="ml-auto rounded-sm text-primary underline-offset-4 hover:underline">
-                        Open<span className="sr-only"> the recipe as brewed in {h.title}</span>
+                        {E.verb("Open", `the recipe as brewed in ${h.title}`)}
                       </Link>
                     )}
                   </li>
@@ -510,9 +504,7 @@ export function RecipeView({
     <>
       {sheetBody}
       {controls?.dirty ? (
-        // Stuck to the bottom of the page's scroll at every width, so the verb is in reach wherever the change was made.
-        // The negative offsets reach the page column's padding (app-shell: p-4, md:px-8 md:py-6), as BrewFooter's do on the phone.
-        <div className="sticky -bottom-4 z-10 -mx-4 flex flex-col gap-2 border-t bg-background px-4 py-3 md:-bottom-6 md:-mx-8 md:flex-row md:items-end md:justify-end md:gap-4 md:px-8">
+        <SaveBar>
           <div role="status">{E.polite(controls.blockedReason)}</div>
           <CommandFormMessage error={controls.error} />
           {/* The change note is asked for with the save it describes: above the buttons on a phone, beside them on the desk. */}
@@ -522,7 +514,7 @@ export function RecipeView({
             {controls.onDiscard ? E.btn("Discard", "g", undefined, controls.onDiscard) : null}
             <Button type="submit" className="w-full md:w-fit" disabled={controls.busy || Boolean(controls.blockedReason)}>{controls.busy ? "Saving…" : controls.submitLabel ?? "Save changes"}</Button>
           </div>
-        </div>
+        </SaveBar>
       ) : null}
     </>
   );

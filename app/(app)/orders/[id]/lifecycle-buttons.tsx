@@ -60,7 +60,7 @@ export function LifecycleButtons({
 
   return (
     <>
-      {canSell && orderAllows("submit_order", status) && E.btn("Submit", busy ? "p disabled" : "p", undefined, () => void action.run("submit_order", { orderId }, () => router.push(`/orders/${orderId}/confirm`)))}
+      {canSell && orderAllows("submit_order", status) && E.btn("Submit", busy ? "p disabled" : "p", undefined, () => void action.run("submit_order", { orderId }, () => router.push(`/orders/${orderId}/confirm`), { target: orderId }))}
       {canFulfill && orderAllows("ship_order", status) && E.btn(transfer ? "Complete transfer" : "Ship", fulfil, `/orders/${orderId}/${transfer ? "complete" : "ship"}`)}
       {canFulfill && orderAllows("record_pick", status) && E.btn("Record pick", status === "confirmed" ? fulfil : "g", `/orders/${orderId}/pick`)}
       {error ? <div className="basis-full"><CommandFormMessage error={error} /></div> : null}
@@ -68,11 +68,11 @@ export function LifecycleButtons({
   );
 }
 
-/** Cancel order with its required reason, for Admin and Sales before the order ships; nothing otherwise. */
-export function CancelOrderAction({ orderId, status, canSell }: { orderId: string; status: OrderStatus; canSell: boolean }) {
+/** Cancel order with its required reason, for a role that may cancel this order, before it ships; nothing otherwise. */
+export function CancelOrderAction({ orderId, status, canCancel }: { orderId: string; status: OrderStatus; canCancel: boolean }) {
   const router = useRouter();
   const action = useOrderAction();
-  if (!canSell || !orderAllows("cancel_order", status)) return null;
+  if (!canCancel || !orderAllows("cancel_order", status)) return null;
   return (
     <OrderCancelRow>
       <CancelOrderDialog orderId={orderId} action={action} trigger={<CancelOrderButton disabled={action.busy} />} onCancelled={() => router.refresh()} />

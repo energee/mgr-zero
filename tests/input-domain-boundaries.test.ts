@@ -72,7 +72,7 @@ describe("water storage guidance", () => {
     for (const [key] of IONS) fields[key] = "0";
     fields.calcium_ppm = "1e3";
     const html = renderToStaticMarkup(createElement(WaterProfileView, { fields, onChange: () => {}, validationAttempted: true }));
-    for (const label of ["Calcium (ppm)", "Alkalinity as CaCO3 (ppm)", "Water pH"]) {
+    for (const label of ["Calcium (ppm)", "Alkalinity as CaCO3 (ppm) · optional", "Water pH · optional"]) {
       const input = [...html.matchAll(/<input\b[^>]*>/g)].find(([tag]) => tag.includes(`aria-label="${label}"`))?.[0];
       expect(input).toContain('aria-invalid="true"');
       const descriptions = input?.match(/aria-describedby="([^"]+)"/)?.[1].split(" ") ?? [];

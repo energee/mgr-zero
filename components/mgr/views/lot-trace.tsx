@@ -27,7 +27,7 @@ export function LotTraceView({
       {E.fld("Drawn", model.drawn)}
       {E.ttl("Ingredients")}
       {model.pendingTurns.length > 0 && <>
-        {E.note("Ingredient trace incomplete. These member-batch turns have unreconciled ingredient use. Missing material lots and quantities are unknown; reconcile the turns before relying on this ingredient list.")}
+        {E.note("Ingredient trace incomplete. These turns have unreconciled ingredients, so material lots may be missing from this list. Reconcile them before relying on it.")}
         {model.pendingTurns.map(row => <Fragment key={row.key}>{E.fld(row.title, row.detail ?? "")}</Fragment>)}
       </>}
       {model.ingredients.length ? model.ingredients.map(row => <Fragment key={row.key}>{row.tracked ? E.nav(row.title, row.detail, "", undefined, row.href) : E.fld(row.title, row.detail ?? "")}</Fragment>) : E.blank("No recorded ingredient lots")}
@@ -67,8 +67,9 @@ export function LotRecipients({ recipients, empty }: { recipients: LotTraceRecip
     {E.fld("Order", linked(recipient.orderNo, recipient.orderHref))}
     {recipient.customer && E.fld("Customer", linked(recipient.customer.name, recipient.customer.href))}
     {recipient.shipTo && E.fld("Ship to", recipient.shipTo)}
+    {recipient.received.length > 0 && E.fld("Received", <div>{recipient.received.map((line, index) => <p key={index}>{line}</p>)}</div>)}
     {recipient.shipments.map(shipment => <Fragment key={shipment.id}>
-      {E.fld("Shipment", shipment.label)}
+      {shipment.label && E.fld("Shipment", shipment.label)}
       {shipment.invoices.map(invoice => <Fragment key={invoice.id}>{E.fld("Invoice", linked(invoice.number, invoice.href))}</Fragment>)}
     </Fragment>)}
   </div>) : empty ? E.blank(empty) : null;

@@ -1,8 +1,8 @@
 import type { ParsViewModel } from "./pars-view";
 
-export type ReplenishmentSuggestion = { skuId: string; sku: string; par: number; onHand: number; suggested: number };
+export type ReplenishmentSuggestion = { skuId: string; sku: string; par: number; onHand: number; onOrder: number; suggested: number };
 export type ReplenishmentAllocation = { id: string; skuId: string; sku: string; qty: number };
-export type ReplenishmentShortfall = { skuId: string; onHand: number; allocated: number; atp: number; detail: ParsViewModel };
+export type ReplenishmentShortfall = { skuId: string; onHand: number; onTap?: number; allocated: number; atp: number; detail: ParsViewModel };
 
 export type ReplenishmentViewModel = {
   backHref?: string;
@@ -14,6 +14,7 @@ export type ReplenishmentViewModel = {
   suggestions: ReplenishmentSuggestion[];
   allocations: ReplenishmentAllocation[];
   shortfalls: ReplenishmentShortfall[];
+  /** May set pars and set or release standing allocations. Every role that opens the page can create the order. */
   canEdit: boolean;
   skuFilter?: string;
   locationsHref?: string;

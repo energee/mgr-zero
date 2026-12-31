@@ -1,12 +1,13 @@
 import { PG_INT_MAX } from "@/lib/mgr/quantity-input";
 import { z } from "zod";
 import { BRAND_ABV } from "@/lib/mgr/brand-abv";
-import { cents, completeRows, defineCommand, defineQuery, latestOf, PAGE_SIZE, unwrap, CommandError, STAFF_ROLES, type Ctx } from "./registry";
+import { cents, completeRows, defineCommand, defineQuery, expectedColumns, latestOf, PAGE_SIZE, unwrap, CommandError, STAFF_ROLES, type Ctx } from "./registry";
 import { quotedSearchPattern } from "@/lib/escape-regex";
 import { recipeVersionCost, type RecipeVersionCost } from "./recipe-cost";
 import { BRAND_SORTS, KEG_SIZES, LOCATION_USES, PACKAGE_TYPES } from "@/lib/mgr/enums";
 import { UPC_MESSAGE, UPC_PATTERN } from "@/lib/mgr/upc";
 import { TAX_TREATMENTS } from "@/lib/mgr/tax-treatments";
+import { BRAND_COLUMNS } from "@/lib/mgr/saved-columns";
 import { BATCH_SHARE_MIN, ouncesRangeError } from "@/lib/mgr/sku-view";
 import { FORMAT_QTY_MIN } from "@/lib/format-edit-rules";
 
@@ -45,18 +46,29 @@ defineCommand({
 // brewery's own styles list; description, category, price group and hops are
 // the optional Brand-screen facts.
 defineCommand({
-  name: "upsert_brand", description: "Create or edit a brand: name, style (added to the brewery's styles when new), ABV, and optional description, category, price group, hops, and an alias (an informal name such as a series number, shown muted under the brand name on order screens and in the portal); every field is replaced, so omit the alias to clear it",
+  name: "upsert_brand", description: "Create or edit a brand: name, style (added to the brewery's styles when new), ABV, and optional description, category, price group, hops, and an alias (an informal name shown under the brand name on order screens and in the portal). Omit priceGroupId to keep its assignment, null to clear; only Admin or Pricing Manager may change it. Other fields are replaced, so omit the alias to clear it",
   compensation: "Reverse an edit with upsert_brand and the previous values; a new brand cannot be deleted.",
   input: z.object({
     id: z.string().uuid().optional().describe("The brand to edit; omit to create one"), name: z.string().trim().min(1).describe("The brand's name"), style: z.string().optional(), abv: z.number().min(BRAND_ABV.min, BRAND_ABV.message).max(BRAND_ABV.max, BRAND_ABV.message).optional(),
-    description: z.string().optional(), category: z.string().optional().describe("The brand's catalog category"), priceGroupId: z.string().uuid().optional(), hops: z.string().optional(),
+    description: z.string().optional(), category: z.string().optional().describe("The brand's catalog category"), priceGroupId: z.string().uuid().nullable().optional().describe("Admin or Pricing Manager only: omit to keep the price group, null to clear it"), hops: z.string().optional(),
     alias: z.string().trim().min(1).optional(),
+    expected: expectedColumns(BRAND_COLUMNS).optional().describe("For an edit, the brand's saved columns as list_brands last returned them; the save is refused if one has changed since; omit to save without the check"),
   }),
   roles: ["admin", "sales"],
   handler: (ctx, i, execution) => unwrap(ctx.db.rpc("upsert_brand", {
     p_brewery: ctx.breweryId, p_id: i.id ?? null, p_name: i.name, p_style: i.style ?? null, p_abv: i.abv ?? null,
     p_description: i.description ?? null, p_category: i.category ?? null, p_price_group: i.priceGroupId ?? null, p_hops: i.hops ?? null,
-    p_alias: i.alias ?? null, p_request_id: execution.requestId,
+    p_alias: i.alias ?? null, p_keep_price_group: i.priceGroupId === undefined, p_request_id: execution.requestId, p_expected: i.expected,
+  })),
+});
+
+defineCommand({
+  name: "set_brand_price_group", description: "Assign a brand to a price group, or clear its assignment without editing other catalog fields",
+  compensation: "Restore the previous price group with set_brand_price_group.",
+  input: z.object({ brandId: z.string().uuid(), priceGroupId: z.string().uuid().nullable().describe("The brand's price group; null leaves it unpriced") }),
+  roles: ["admin", "pricing_manager"],
+  handler: (ctx, i, execution) => unwrap(ctx.db.rpc("set_brand_price_group", {
+    p_brewery: ctx.breweryId, p_brand: i.brandId, p_price_group: i.priceGroupId, p_request_id: execution.requestId,
   })),
 });
 
@@ -90,7 +102,7 @@ defineCommand({
 // Formats (§16.2): the physical shape, and the only place bbl_per_unit is
 // typed. A poured format holds no stock and carries no package facts.
 defineCommand({
-  name: "create_composed_format", description: "Create a packaged format and its atomic child quantities together; volume is always derived, never stored on the parent",
+  name: "create_composed_format", description: "Create a packaged format and its atomic child quantities together; volume and units_per_case always come from the children",
   compensation: "Reverse with delete_format while the format is unused.",
   input: z.object({ name: z.string().trim().min(1).describe("The format's name"), packageType: z.enum(PACKAGE_TYPES), components: z.array(z.object({ childFormatId: z.string().uuid(), qty: formatQty.describe("How many of this child format make one unit of the parent") })).min(1) }).strict(),
   roles: ["admin", "sales"],
@@ -101,19 +113,19 @@ defineCommand({
 });
 
 defineCommand({
-  name: "delete_format", description: "Delete an unused format and its own contents and materials; refuse formats referenced by SKUs, other packages, prices or history. Sales may delete an unused pour; packaged formats stay admin.",
+  name: "delete_format", description: "Delete an unused format and its own contents and materials; refuse formats referenced by SKUs, other packages, prices or history. Deleting a pour requires Admin or both Sales and Pricing Manager. Only Admin can delete packaged formats.",
   compensation: "Reverse by creating it again with upsert_format or create_composed_format, then replace_format_bom; it gets a new ID.",
   input: z.object({ formatId: z.string().uuid() }), roles: ["admin", "sales"],
   handler: (ctx, i, execution) => unwrap(ctx.db.rpc("delete_format", { p_brewery: ctx.breweryId, p_id: i.formatId, p_request_id: execution.requestId })),
 });
 
 defineCommand({
-  name: "upsert_format", description: "Create or edit a format: packaged (holds stock; atomic ones carry bbl_per_unit) or poured (priceGroupId and ounces from 0.0001 to 999.9999 required; no package facts, never stock). A format in use keeps its basis: one used by a SKU, component or BOM stays packaged; one used by a POS mapping, menu or sale stays poured. The same use also fixes its bblPerUnit, unitsPerCase and ounces; a rename still saves. palletFit and palletFitMixed (advisory, packaged only) are Admin only: omit to keep, null to clear",
+  name: "upsert_format", description: "Create or edit a format: packaged (holds stock; atomic ones carry bbl_per_unit) or poured (priceGroupId and ounces from 0.0001 to 999.9999 required; no package facts, never stock). Creating, editing or converting a pour requires Admin or both Sales and Pricing Manager. A format in use keeps its basis: one used by a SKU, component or BOM stays packaged; one used by a POS mapping, menu or sale stays poured. The same use also fixes its bblPerUnit, unitsPerCase and ounces; a rename still saves. palletFit and palletFitMixed (advisory, packaged only) are Admin only: omit to keep, null to clear",
   compensation: "Reverse an edit with upsert_format and the previous values, or remove an unused new format with delete_format.",
   input: z.object({
     id: z.string().uuid().optional().describe("The format to edit; omit to create one"), name: z.string().trim().min(1).describe("The format's name"), basis: z.enum(["packaged", "poured"]),
     packageType: z.enum(PACKAGE_TYPES).optional(), kegSize: z.enum(KEG_SIZES).optional(),
-    unitsPerCase: z.number().int().positive().optional(), bblPerUnit: z.number().min(0.00000001, "Enter a volume of at least 0.00000001 bbl.").optional(),
+    unitsPerCase: z.number().int().positive().optional().describe("How many containers make one unit of this format. A composed format's count comes from its contents: send the saved units_per_case"), bblPerUnit: z.number().min(0.00000001, "Enter a volume of at least 0.00000001 bbl.").optional(),
     priceGroupId: z.string().uuid().optional(), ounces: z.number().superRefine((ounces, issue) => {
       const message = ouncesRangeError(ounces);
       if (message) issue.addIssue({ code: "custom", message });
@@ -141,7 +153,7 @@ defineCommand({
 });
 
 defineCommand({
-  name: "replace_format_components", description: "Replace a composed format's atomic packaged children. Once the format is in use, preserve its volume; do not clear a derived volume.",
+  name: "replace_format_components", description: "Replace a composed format's atomic packaged children. Once the format is in use, preserve its volume and units_per_case; do not clear a derived volume. units_per_case is recalculated from the children, and is null while any child has none.",
   compensation: "Reverse with replace_format_components and the previous children.",
   input: z.object({ formatId: z.string().uuid(), components: z.array(z.object({ childFormatId: z.string().uuid(), qty: formatQty.describe("How many of this child format make one unit of the parent") })) }),
   roles: ["admin", "sales"],
@@ -167,7 +179,7 @@ async function brandPriceGroupId(ctx: Ctx, brandId: string): Promise<string | nu
 
 defineQuery({
   name: "list_formats", description: "Formats alphabetical; brandId filters pours on that brand's price group",
-  input: z.object({ basis: z.enum(["packaged", "poured"]).optional(), brandId: z.string().uuid().optional() }), roles: ["admin", "sales", "warehouse", "taproom"],
+  input: z.object({ basis: z.enum(["packaged", "poured"]).optional(), brandId: z.string().uuid().optional() }), roles: ["admin", "sales", "warehouse", "taproom", "pricing_manager"],
   handler: async (ctx, i) => {
     const groupId = i.brandId ? await brandPriceGroupId(ctx, i.brandId) : undefined;
     if (groupId === null) return [];
@@ -197,7 +209,7 @@ defineCommand({
 });
 
 defineCommand({
-  name: "update_location", description: "Rename a location or change what it is used for (any of warehouse, taproom, storage); movement history is untouched",
+  name: "update_location", description: "Rename a location or change what it is used for (any of warehouse, taproom, storage); movement history is untouched. Refused if it would stop being a taproom while a keg is on tap there",
   compensation: "Reverse with update_location and the previous name and uses.",
   input: z.object({ locationId: z.string().uuid(), name: locationName, uses: z.array(z.enum(LOCATION_USES)).min(1) }),
   roles: ["admin"],
@@ -206,17 +218,27 @@ defineCommand({
   })),
 });
 
+defineCommand({
+  name: "set_taproom_bin", description: "Name the bin that holds a taproom's beer, for a place that is also a warehouse. Weekly count then lists only that bin, a tapped keg moves into it, and a kick takes its keg from there first; null clears it, so all stock at the location is the taproom's",
+  compensation: "Reverse with set_taproom_bin and the previous bin, or null.",
+  input: z.object({ locationId: z.string().uuid(), binId: z.string().uuid().nullable().describe("The taproom's bin at this location; null when every bin there holds taproom beer") }),
+  roles: ["admin"],
+  handler: (ctx, i, execution) => unwrap(ctx.db.rpc("set_taproom_bin", {
+    p_brewery: ctx.breweryId, p_location: i.locationId, p_bin: i.binId, p_request_id: execution.requestId,
+  })),
+});
+
 // Bins subdivide a location (spec 2026-09-06 Decision 1). Reads go through
 // RLS; the three writes are the idempotent RPCs. A location never drops below
-// one bin, and a bin that ever recorded stock or that a POS menu uses (#421) is not
-// deleted — delete_bin raises all three.
+// one bin. A bin that ever recorded stock, that a POS menu uses (#421), or that holds
+// a taproom's beer is not deleted — delete_bin raises each of these.
 defineQuery({
   // Brewers read bins too: packaging output lands in one.
-  name: "list_bins", description: "Bins of one location (or all), alphabetical",
+  name: "list_bins", description: "Bins of one location (or all), alphabetical; `for_taproom` marks the one that holds a taproom's beer (set_taproom_bin)",
   input: z.object({ locationId: z.string().uuid().optional() }), roles: STAFF_ROLES,
   // Paged past PostgREST's 1000-row cap (#475); id breaks name ties.
   handler: (ctx, i) => completeRows("Bin list", start => {
-    let q = ctx.db.from("bins").select("id, location_id, name", { count: "exact" }).eq("brewery_id", ctx.breweryId).order("name").order("id");
+    let q = ctx.db.from("bins").select("id, location_id, name, for_taproom", { count: "exact" }).eq("brewery_id", ctx.breweryId).order("name").order("id");
     if (i.locationId) q = q.eq("location_id", i.locationId);
     return q.range(start, start + PAGE_SIZE - 1);
   }),
@@ -261,7 +283,7 @@ defineCommand({
 // Taproom channel is never deleted (#1207).
 defineQuery({
   name: "list_sale_channels", description: "Sale channels with their tax treatment, one-way keg fee in cents and pallets (whether their orders ship on pallets), alphabetical; in_use says a record references the channel, and system_code 'taproom' marks the system Taproom channel",
-  input: z.object({}), roles: ["admin", "sales", "warehouse"],
+  input: z.object({}), roles: ["admin", "sales", "warehouse", "pricing_manager"],
   handler: (ctx) => unwrap(ctx.db.rpc("list_sale_channels", { p_brewery: ctx.breweryId })),
 });
 
@@ -302,7 +324,7 @@ defineCommand({
 // format. Warehouse reads them (they name a brand's price group) but never prices.
 defineQuery({
   name: "list_price_groups", description: "Rows of the price grid in position order",
-  roles: ["admin", "sales", "warehouse"],
+  roles: ["admin", "sales", "warehouse", "pricing_manager"],
   input: z.object({}),
   handler: (ctx) => unwrap(ctx.db.from("price_groups").select("*").eq("brewery_id", ctx.breweryId).order("position")),
 });
@@ -334,7 +356,7 @@ defineQuery({
 defineCommand({
   name: "upsert_price_group", description: "Create or rename a price group (a row of the price grid), set its position and optional cost ceiling",
   compensation: "Reverse an edit with upsert_price_group and the previous values, or remove an unused new group with delete_price_group.",
-  roles: ["admin", "sales"],
+  roles: ["admin", "pricing_manager"],
   input: z.object({ id: z.string().uuid().optional().describe("The price group to edit; omit to create one"), name: z.string().trim().min(1).describe("The price group's name"), position: z.number().int().positive().max(PG_INT_MAX), costCeilingCents: cents.optional() }),
   handler: (ctx, i, execution) => unwrap(ctx.db.rpc("upsert_price_group", {
     p_brewery: ctx.breweryId, p_id: i.id ?? null, p_name: i.name, p_position: i.position, p_cost_ceiling_cents: i.costCeilingCents ?? null, p_request_id: execution.requestId,
@@ -345,7 +367,7 @@ defineCommand({
 // brand's SKU list both call it.
 defineQuery({
   name: "list_price_group_barcodes", description: "Every price group × packaged format UPC; brandId keeps that brand's group's: each SKU on the group scans as its format's code unless it has its own",
-  roles: ["admin", "sales"],
+  roles: ["admin", "sales", "pricing_manager"],
   input: z.object({ brandId: z.string().uuid().optional() }),
   handler: async (ctx, i) => {
     const groupId = i.brandId ? await brandPriceGroupId(ctx, i.brandId) : undefined;
@@ -361,7 +383,7 @@ defineQuery({
 defineCommand({
   name: "set_price_group_barcode", description: "Set or clear a price group's UPC for one packaged format: every SKU on the group scans as it unless the SKU has its own UPC; null or blank clears it",
   compensation: "Reverse with set_price_group_barcode and the previous UPC, or null if there was none.",
-  roles: ["admin", "sales"],
+  roles: ["admin", "pricing_manager"],
   input: z.object({ priceGroupId: z.string().uuid(), formatId: z.string().uuid(), upc: upc.nullable() }),
   handler: (ctx, i, execution) => unwrap(ctx.db.rpc("set_price_group_barcode", {
     p_brewery: ctx.breweryId, p_price_group: i.priceGroupId, p_format: i.formatId, p_upc: i.upc || null, p_request_id: execution.requestId,
@@ -371,7 +393,7 @@ defineCommand({
 defineCommand({
   name: "delete_price_group", description: "Remove a price group no brand sits on, no pour belongs to and no cell prices",
   compensation: "Reverse by creating the group again with upsert_price_group; it gets a new ID.",
-  roles: ["admin", "sales"],
+  roles: ["admin", "pricing_manager"],
   input: z.object({ priceGroupId: z.string().uuid() }),
   handler: async (ctx, i, execution) => {
     const result = await ctx.db.rpc("delete_price_group", { p_brewery: ctx.breweryId, p_id: i.priceGroupId, p_request_id: execution.requestId });
@@ -416,18 +438,20 @@ defineQuery({
 // Replacement inputs must include the entire set, even beyond PostgREST's row cap.
 // Format editing needs only material identity/unit, not purchasing details.
 defineQuery({
-  name: "get_format_composition", description: "One format with its components, packaging BOM, atomic child options, and material names and base units",
+  name: "get_format_composition", description: "One format with its components, packaging BOM, atomic child options, material names and base units, and whether any active SKU uses it (hasActiveSku)",
   input: z.object({ formatId: z.string().uuid() }), roles: ["admin", "sales", "warehouse"],
   handler: async (ctx, i) => {
     const format = await unwrap(ctx.db.from("formats").select("*, price_groups(name)").eq("brewery_id", ctx.breweryId).eq("id", i.formatId).maybeSingle());
     if (!format) throw new CommandError("Format not found", 404, "not_found");
-    const [components, lines, formats, materials, parents] = await Promise.all([
+    const [components, lines, formats, materials, parents, activeSku] = await Promise.all([
       completeRows("Format", start => ctx.db.from("format_components").select("child_format_id, qty", { count: "exact" }).eq("brewery_id", ctx.breweryId).eq("parent_format_id", i.formatId).order("child_format_id").range(start, start + PAGE_SIZE - 1)),
       completeRows("Format", start => ctx.db.from("format_bom").select("material_id, qty_per_unit, on_break", { count: "exact" }).eq("brewery_id", ctx.breweryId).eq("format_id", i.formatId).order("material_id").range(start, start + PAGE_SIZE - 1)),
       completeRows("Format", start => ctx.db.from("format_volumes").select("id, name, basis, bbl_per_unit, composed", { count: "exact" }).eq("brewery_id", ctx.breweryId).order("name").order("id").range(start, start + PAGE_SIZE - 1)),
       completeRows("Format", start => ctx.db.from("materials").select("id, name, base_uom, active", { count: "exact" }).eq("brewery_id", ctx.breweryId).order("name").order("id").range(start, start + PAGE_SIZE - 1)),
       unwrap(ctx.db.from("format_components").select("parent_format_id").eq("brewery_id", ctx.breweryId).eq("child_format_id", i.formatId).limit(1)),
+      format.basis === "packaged" && unwrap(ctx.db.from("skus").select("id").eq("brewery_id", ctx.breweryId)
+        .eq("format_id", i.formatId).eq("active", true).limit(1).maybeSingle()),
     ]);
-    return { format, components, lines, formats, materials, usedAsChild: (parents ?? []).length > 0 };
+    return { format, components, lines, formats, materials, usedAsChild: (parents ?? []).length > 0, hasActiveSku: Boolean(activeSku) };
   },
 });

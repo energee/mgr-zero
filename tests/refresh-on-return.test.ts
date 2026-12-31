@@ -1,4 +1,5 @@
-// tests/refresh-on-return.test.ts — Today and Work refresh when their tab is looked at again.
+// tests/refresh-on-return.test.ts — Today and Work refresh when their tab is looked at again
+// (Weekly count too: tests/multi-role-exclusions.test.ts).
 import { createElement, isValidElement, type ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";

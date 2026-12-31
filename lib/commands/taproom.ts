@@ -9,7 +9,7 @@
 // keg_deposit_balances. Tap board writes
 // and durable physical counts are implemented below.
 import { z } from "zod";
-import { isoDate, cents, completeRows, defineCommand, defineQuery, PAGE_SIZE, unwrap, CommandError, type Ctx } from "./registry";
+import { isoDate, cents, completeRows, defineCommand, defineQuery, inChunks, PAGE_SIZE, unwrap, CommandError, type Ctx } from "./registry";
 import { kegDepositRows, type DepositBalanceRow, type KegBalanceRow } from "@/lib/keg-deposits";
 import { KEG_SIZES, KEG_POOL_KINDS, KEG_EVENT_REASONS } from "@/lib/mgr/enums";
 
@@ -72,6 +72,12 @@ defineQuery({
   handler: (ctx) => listPools(ctx),
 });
 
+async function kegShortages(ctx: Ctx) {
+  const rows = await completeRows("Keg shortages", start => ctx.db.from("keg_location_shortages").select("pool, keg_size, location, short", { count: "exact" })
+    .eq("brewery_id", ctx.breweryId).order("pool_id").order("keg_size").order("location_id").range(start, start + PAGE_SIZE - 1));
+  return rows.map(r => ({ ...r, short: Number(r.short) }));
+}
+
 // The Keg fleet page: every pool, what each bin physically holds per pool ×
 // size, each pool/size/location netting below zero, and the customers holding kegs, in total and per pool × size. Zero rows are kept so a bin that
 // emptied still shows; a customer with nothing out is not listed. Page every
@@ -83,8 +89,7 @@ defineQuery({
       listPools(ctx),
       completeRows("Keg fleet", start => ctx.db.from("keg_bin_on_hand").select("pool_id, keg_size, location_id, bin_id, qty", { count: "exact" })
         .eq("brewery_id", ctx.breweryId).order("pool_id").order("keg_size").order("location_id").order("bin_id").range(start, start + PAGE_SIZE - 1)),
-      completeRows("Keg shortages", start => ctx.db.from("keg_location_shortages").select("pool, keg_size, location, short", { count: "exact" })
-        .eq("brewery_id", ctx.breweryId).order("pool_id").order("keg_size").order("location_id").range(start, start + PAGE_SIZE - 1)),
+      kegShortages(ctx),
       completeRows("Keg fleet locations", start => ctx.db.from("locations").select("id, name", { count: "exact" })
         .eq("brewery_id", ctx.breweryId).order("id").range(start, start + PAGE_SIZE - 1)),
       completeRows("Keg fleet bins", start => ctx.db.from("bins").select("id, name", { count: "exact" })
@@ -103,7 +108,7 @@ defineQuery({
     return {
       pools: pools ?? [],
       rows: (rows ?? []).map((r) => ({ ...r, qty: Number(r.qty), location_name: name(locations, r.location_id as string), bin_name: name(bins, r.bin_id as string) })),
-      shortages: (shortages ?? []).map((r) => ({ ...r, short: Number(r.short) })),
+      shortages,
       customers: [...kegsOut].filter(([, n]) => n !== 0).map(([customer_id, kegs_out]) => ({ customer_id, name: name(customers, customer_id), kegs_out }))
         .sort((a, b) => a.name.localeCompare(b.name)),
       balances,
@@ -162,11 +167,12 @@ defineQuery({
 // kegs on deposit disagree with kegs out plus kegs lost (#577, kegDepositRows).
 const AGE_BUCKETS = ["0-30", "31-60", "61-90", "90+"] as const;
 defineQuery({
-  name: "get_keg_report", description: "Keg fleet utilization per pool and size, unreturned kegs by age bucket with deposits at risk, the customers holding kegs over 90 days, customers whose kegs on deposit disagree with their kegs out, and how many pools are in service",
+  name: "get_keg_report", description: "Keg fleet utilization per pool and size, shell shortages by location, unreturned kegs by age bucket with deposits at risk, the customers holding kegs over 90 days, customers whose kegs on deposit disagree with their kegs out, and how many pools are in service",
   input: z.object({}), roles: ROLES,
   handler: async (ctx) => {
-    const [pools, totals, aged, kegs, deposits] = await Promise.all([
+    const [pools, shortages, totals, aged, kegs, deposits] = await Promise.all([
       listPools(ctx),
+      kegShortages(ctx),
       completeRows("Keg report totals", start => ctx.db.from("keg_fleet_totals").select("pool_id, keg_size, qty", { count: "exact" })
         .eq("brewery_id", ctx.breweryId).order("pool_id").order("keg_size").range(start, start + PAGE_SIZE - 1)),
       unwrap(ctx.db.rpc("get_keg_report_aging", { p_brewery: ctx.breweryId })),
@@ -187,7 +193,7 @@ defineQuery({
     })).sort((a, b) => a.pool_name.localeCompare(b.pool_name) || a.keg_size.localeCompare(b.keg_size));
     const out = bySize.reduce((n, r) => n + r.out, 0), total = bySize.reduce((n, r) => n + r.total, 0);
     return {
-      fleet: { out, total, utilization: total ? out / total : null }, bySize, aging,
+      fleet: { out, total, utilization: total ? out / total : null }, bySize, aging, shortages,
       activePools: (pools ?? []).filter((p) => p.active).length,
       customers: aged.customers.sort((a, b) => b.over_90 - a.over_90 || a.name.localeCompare(b.name)),
       mismatches: kegDepositRows((kegs ?? []) as KegBalanceRow[], (deposits ?? []) as DepositBalanceRow[], aged.lost)
@@ -200,7 +206,7 @@ defineQuery({
 
 const COUNT_ROLES = ["admin", "warehouse", "taproom"] as const;
 defineQuery({
-  name: "get_taproom_count_snapshot", description: "Prepare today's complete taproom count by bin, SKU and explicit lot UUID or null; includes zero buckets, safe brand/package-volume labels, prior count and revision, without POS or lot-label access",
+  name: "get_taproom_count_snapshot", description: "Prepare today's complete taproom count of the location's taproom bin, or of every bin when none is named (set_taproom_bin), by bin, SKU and explicit lot UUID or null; leaves out buckets at zero and includes safe brand/package-volume labels, prior count and revision, without POS or lot-label access",
   input: z.object({ locationId: z.string().uuid() }), roles: [...COUNT_ROLES],
   handler: (ctx, i) => unwrap(ctx.db.rpc("get_taproom_count_snapshot", { p_brewery: ctx.breweryId, p_location: i.locationId })),
 });
@@ -212,9 +218,21 @@ defineQuery({
   })),
 });
 defineQuery({
-  name: "get_taproom_count", description: "Read one logical saved taproom count resolved to its effective observations, correction audit, safe bin and SKU labels, prior count, movement identity and frozen depletion BBL",
+  name: "get_taproom_count", description: "Read one logical saved taproom count resolved to its effective observations, correction audit, safe bin and SKU labels, current beer identity and name, prior count, movement identity and frozen depletion BBL",
   input: z.object({ countId: z.string().uuid() }), roles: [...COUNT_ROLES],
-  handler: (ctx, i) => unwrap(ctx.db.rpc("get_taproom_count", { p_brewery: ctx.breweryId, p_count: i.countId })),
+  handler: async (ctx, i) => {
+    const receipt = (await unwrap(ctx.db.rpc("get_taproom_count", { p_brewery: ctx.breweryId, p_count: i.countId })))!;
+    const skus = await inChunks([...new Set(receipt.lines.map(line => line.sku_id))], chunk =>
+      completeRows("Saved count beers", start => ctx.db.from("skus")
+        .select("id, brand_id, brands(name)", { count: "exact" }).eq("brewery_id", ctx.breweryId).in("id", chunk)
+        .order("id").range(start, start + PAGE_SIZE - 1)));
+    const bySku = new Map(skus.map(sku => [sku.id, sku]));
+    return { ...receipt, lines: receipt.lines.map(line => {
+      const sku = bySku.get(line.sku_id);
+      // Missing catalog metadata must not remove a saved physical observation.
+      return { ...line, brand_id: sku?.brand_id ?? null, brand_name: sku?.brands?.name ?? null };
+    }) };
+  },
 });
 defineQuery({
   name: "list_taproom_counts", description: "Newest 50 logical physical-count occurrences at one owned taproom, with effective correction, observation, movement and depleted-unit totals",
@@ -222,7 +240,7 @@ defineQuery({
   handler: (ctx, i) => unwrap(ctx.db.rpc("list_taproom_counts", { p_brewery: ctx.breweryId, p_location: i.locationId })),
 });
 defineCommand({
-  name: "record_taproom_count", description: "Save today's complete explicit-bucket count of remaining whole packaged units using the prepared revision; partial kegs count as one until gone. Persist matching counts without movements; shortages post sold depletion by default or destruction when explicitly classified. Stale, incomplete, duplicate and overcounts are refused",
+  name: "record_taproom_count", description: "Save today's complete explicit-bucket count of remaining whole packaged units using the prepared revision; partial kegs count as one until gone. Matches and excesses leave stock unchanged. Excesses keep the physical count for Warehouse on Today. Shortages post sold depletion by default or destruction when explicitly classified. Stale, incomplete and duplicate counts are refused, and so is a count that takes a beer below its own kegs on tap: kick the empty ones first",
   compensation: "Reverse with correct_taproom_count while it is the latest count and its stock is unused.",
   input: z.object({ locationId: z.string().uuid(), countedOn: isoDate, revision: z.string().min(1),
     lines: z.array(z.object({ binId: z.string().uuid(), skuId: z.string().uuid(), lotId: z.string().uuid().nullable().describe("The finished-goods lot counted; null for stock with no lot"), qtyCounted: z.number().int().nonnegative().describe("Whole units left in this bin for this SKU and lot"), disposition: z.enum(["sold", "destroyed"]).optional().describe("What happened to missing units: sold by default, or destroyed") })) }),
@@ -234,7 +252,7 @@ defineCommand({
   })),
 });
 defineCommand({
-  name: "correct_taproom_count", description: "Admin-only replacement for the latest uncorrected Taproom count. Send changed root-line quantities in either direction plus a reason; the original stays immutable and linked depletion entries preserve reporting",
+  name: "correct_taproom_count", description: "Admin-only replacement for the latest uncorrected Taproom count. Send changed root-line quantities in either direction plus a reason; the original stays immutable and linked depletion entries preserve reporting. Refused when it would take a beer below its own kegs on tap now",
   compensation: "Cannot be undone; a count can be corrected only once.",
   input: z.object({ countId: z.string().uuid(), corrections: z.array(z.object({ lineId: z.string().uuid().describe("The root count line to correct"), qtyCounted: z.number().int().nonnegative().describe("The corrected count, in whole units") })).min(1), reason: z.string().trim().min(1).describe("Why the count is corrected") }),
   roles: ["admin"],
@@ -246,7 +264,7 @@ defineCommand({
 });
 
 const openingFill = z.union([z.literal(.25), z.literal(.5), z.literal(.6), z.literal(1)]);
-const closingFill = z.union([z.literal(0), z.literal(.25), z.literal(.5)]);
+const closingFill = z.union([z.literal(0), z.literal(.25), z.literal(.5), z.literal(.75), z.literal(1)]);
 const kegIdentity = z.union([
   z.object({ skuId: z.string().uuid(), label: z.never().optional().describe("Not used for an own keg"), nominalBbl: z.never().optional() }),
   z.object({ skuId: z.never().optional(), label: z.string().trim().min(1).max(200).describe("The guest keg's name"), nominalBbl: z.number().positive().finite() }),
@@ -255,21 +273,21 @@ const kegIdentity = z.union([
 // The database validates new tap numbers only after claiming/replaying them.
 const tapNumber = z.string().trim().min(1).max(80).optional();
 defineCommand({
-  name: "tap_keg", description: "Open a keg interval at an owned taproom. keg is {skuId} for an own packaged keg or {label, nominalBbl} for a guest; freezes size and flags absent stock. Optional tap numbers may repeat. Does not change inventory",
-  compensation: "Reverse with kick_keg.",
+  name: "tap_keg", description: "Open a keg interval at an owned taproom. keg is {skuId} for an own packaged keg or {label, nominalBbl} for a guest; freezes size. Optional tap numbers may repeat. When the location's taproom bin has no spare keg of that beer, one moves into it from another bin there, oldest lot first, never a keg picked for an order or transfer. not_in_inventory is true for a guest keg, and when the location had no free keg",
+  compensation: "Close a mistaken tap with kick_keg, reason Tapped by mistake, and the truthful closeFill (.25, .5, .75 or 1 when beer remains). A nonzero fill leaves stock alone; 0 would remove a keg. Return a keg the tap moved with move_stock_bin.",
   input: z.object({ locationId: z.string().uuid(), keg: kegIdentity, tapNumber, openingFill }), roles: [...COUNT_ROLES],
   handler: (ctx,i,e) => unwrap(ctx.db.rpc("tap_keg", { p_brewery: ctx.breweryId, p_location: i.locationId, p_sku: i.keg.skuId ?? null,
     p_label: i.keg.label ?? null, p_nominal_bbl: i.keg.nominalBbl ?? null, p_tap_number: i.tapNumber ?? null, p_opening_fill: i.openingFill, p_request_id: e.requestId })),
 });
 defineCommand({
-  name: "kick_keg", description: "Close an open keg interval with estimated remaining fill (empty, quarter or half) and a reason. An already-closed conflict returns its safe closer label and timestamp. Does not change inventory",
-  compensation: "Reverse by opening a new interval with tap_keg.",
+  name: "kick_keg", description: "Close an open keg interval with estimated remaining fill (empty, quarter, half, three quarters or full) and a reason. An own keg closed empty leaves finished goods as one taproom depletion: from the taproom bin first, oldest lot first, then from another bin there, never a keg picked for an open order or transfer, or held by another tap. movement_id is that depletion, or null when nothing left stock: a keg with beer remaining or a guest keg, or no such keg free. An already-closed conflict returns its safe closer label and timestamp",
+  compensation: "Reverse the stock with reverse_inventory_movement on movement_id, and open a new interval with tap_keg.",
   input: z.object({ openIntervalId: z.string().uuid(), closeFill: closingFill, reason: z.string().trim().min(1).max(200).describe("Why the keg came off tap") }), roles: [...COUNT_ROLES],
   handler: (ctx,i,e) => unwrap(ctx.db.rpc("kick_keg", { p_brewery: ctx.breweryId, p_interval: i.openIntervalId, p_closing_fill: i.closeFill, p_reason: i.reason, p_request_id: e.requestId })),
 });
 defineCommand({
-  name: "swap_keg", description: "Atomically close the outgoing interval and open its replacement at the same location. incomingKeg is {skuId} or {label, nominalBbl}; omission defaults to the outgoing own SKU, while guests require explicit identity. Exact retries return the original pair; an already-closed conflict returns its safe closer label and timestamp. Does not change inventory",
-  compensation: "Reverse with another swap_keg back to the outgoing keg.",
+  name: "swap_keg", description: "Atomically close the outgoing interval and open its replacement at the same location. incomingKeg is {skuId} or {label, nominalBbl}; omission defaults to the outgoing own SKU, while guests require explicit identity. Exact retries return the original pair; an already-closed conflict returns its safe closer label and timestamp. An own outgoing keg closed empty leaves finished goods as in kick_keg, with its depletion in outgoing.movement_id; an own incoming keg moves stock as in tap_keg",
+  compensation: "Reverse the stock with reverse_inventory_movement on outgoing.movement_id if it removed a keg, then swap back to the outgoing beer with reason Tapped by mistake and the truthful closeFill (.25, .5, .75 or 1 when beer remains). Return a keg the swap moved with move_stock_bin.",
   input: z.object({ openIntervalId: z.string().uuid(), incomingKeg: kegIdentity.optional(), tapNumber, incomingOpeningFill: openingFill,
     closeFill: closingFill, reason: z.string().trim().min(1).max(200).describe("Why the keg came off tap") }), roles: [...COUNT_ROLES],
   handler: (ctx,i,e) => unwrap(ctx.db.rpc("swap_keg", { p_brewery: ctx.breweryId, p_interval: i.openIntervalId, p_closing_fill: i.closeFill, p_reason: i.reason,

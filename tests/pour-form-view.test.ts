@@ -6,6 +6,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { pourOuncesError, pourReason, toSkuViewProps } from "@/lib/mgr/sku-view";
 import { SkuView } from "@/components/mgr/views/sku";
+import { helpTexts } from "./help-texts";
 
 describe("pourOuncesError", () => {
   it.each(["0.5", "16", "999.9999", "0.0001", "0.001", " 12 "])("accepts %j", value => {
@@ -31,10 +32,12 @@ describe("pourOuncesError", () => {
 });
 
 it("draws the serving-size error under the field of a pour sheet", () => {
-  const html = renderToStaticMarkup(createElement(SkuView, {
+  const view = createElement(SkuView, {
     model: { ...toSkuViewProps({ formats: [] }), kind: "poured", pourName: "", ounces: "1e1" },
     locked: true,
-  }));
+  });
+  expect(helpTexts(view)["Serving size · oz"]).toBe("Drawn from a keg. Glasses are not held as inventory.");
+  const html = renderToStaticMarkup(view);
   expect(html).toContain("exponent notation");
   expect(html).toMatch(/aria-invalid="true"/);
 });

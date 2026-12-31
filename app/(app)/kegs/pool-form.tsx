@@ -11,8 +11,8 @@ import { CommandForm, CommandFormFooter, CommandFormMessage, editTrigger } from 
 import { KegPoolFields } from "@/components/mgr/views/keg-fleet";
 import { E } from "@/components/mgr/e";
 import { useCommandForm } from "@/lib/commands/use-command-form";
-import { dollarsInput, toCents } from "@/lib/mgr/money";
-import { kegPoolFieldErrors, toKegOption, type KegPoolKind, type KegPoolValue } from "@/lib/mgr/keg-fleet-view";
+import { dollarsInput } from "@/lib/mgr/money";
+import { kegPoolFieldErrors, kegPoolInput, toKegOption, type KegPoolKind, type KegPoolValue } from "@/lib/mgr/keg-fleet-view";
 import { submitReason } from "@/lib/mgr/submit-reason";
 
 export type Pool = { id: string; name: string; kind: KegPoolKind; per_fill_cents: number | null; deposit_cents: number; active: boolean };
@@ -24,16 +24,16 @@ export function PoolForm({ pool, vendors }: { pool?: Pool & { vendor_id: string 
   });
   const [value, setValue] = useState(initial);
   const [attempted, setAttempted] = useState(false);
-  const errors = kegPoolFieldErrors(value);
+  const perFillSaved = pool?.per_fill_cents != null;
+  const errors = kegPoolFieldErrors(value, perFillSaved);
   const reason = submitReason([
     errors.name && "a pool name", errors.vendorId && "a vendor",
     errors.perFill && "a per-fill cost of zero or more, in dollars and cents",
     errors.deposit && "a deposit of zero or more, in dollars and cents",
   ].filter((need): need is string => Boolean(need)));
   const form = useCommandForm(pool ? "update_keg_pool" : "create_keg_pool", {
-    build: () => (pool
-      ? { poolId: pool.id, name: value.name, vendorId: value.vendorId || undefined, perFillCents: toCents(value.perFill), depositCents: toCents(value.deposit), active: value.active }
-      : { name: value.name, kind: value.kind, vendorId: value.kind === "owned" ? undefined : value.vendorId || undefined, perFillCents: toCents(value.perFill), depositCents: toCents(value.deposit) }),
+    target: pool?.id,
+    build: () => kegPoolInput(value, pool?.id),
     reset: () => { setValue(initial()); setAttempted(false); },
     // The pool row shows the name, kind, on hand and deposit, so a changed vendor or per-fill cost leaves
     // the page looking the same.
@@ -47,7 +47,7 @@ export function PoolForm({ pool, vendors }: { pool?: Pool & { vendor_id: string 
         if (reason) { event.preventDefault(); event.stopPropagation(); }
         else void form.submit(event);
       }} className="flex flex-col gap-4">
-        <KegPoolFields value={value} vendors={vendors.map(toKegOption)} editing={Boolean(pool)} onChange={setValue} attempted={attempted} />
+        <KegPoolFields value={value} vendors={vendors.map(toKegOption)} editing={Boolean(pool)} perFillSaved={perFillSaved} onChange={setValue} attempted={attempted} />
         <CommandFormMessage error={form.error} />
         <CommandFormFooter>
           {E.submit(pool ? "Save keg pool" : "Add keg pool", { reason, submitting: form.submitting })}

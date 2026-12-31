@@ -30,19 +30,19 @@ export const cellarMapBrewer: CellarMapViewModel = {
 export const batchesBrewer: BatchesSnapshot = {
   title: "Batches",
   planned: [
-    { key: "b0416", batchNo: "B-0416", brand: "Hazy IPA", recipe: "Hazy IPA", plannedOn: "Sep 4, 2026", plannedBbl: 15, vessel: null, overdue: true },
-    { key: "b0417", batchNo: "B-0417", brand: null, recipe: null, plannedOn: "Sep 8, 2026", plannedBbl: 10, vessel: null },
+    { key: "b0416", batchNo: "B-0416", brand: "Hazy IPA", recipe: "Hazy IPA", plannedOn: "Sep 4, 2026", barrels: 15, vessel: null, overdue: true },
+    { key: "b0417", batchNo: "B-0417", brand: null, recipe: null, plannedOn: "Sep 8, 2026", barrels: 10, vessel: null },
   ],
   active: [
-    { key: "b0409", batchNo: "B-0409", brand: "Pils", recipe: "Pils", plannedOn: "Aug 28, 2026", brewedOn: "Aug 28, 2026", plannedBbl: 15, vessel: "FV1", readings: [{ key: "pils-fv1", vessel: "FV1", reading: "No readings yet" }] },
-    { key: "b0413", batchNo: "B-0413", brand: "Stout", recipe: "Stout", plannedOn: "Aug 31, 2026", brewedOn: "Sep 1, 2026", plannedBbl: 15, vessel: "FV3, FV4", readings: [{ key: "stout-fv3", vessel: "FV3", reading: "0.0 °P · pH 4.2 · 2d ago" }, { key: "stout-fv4", vessel: "FV4", reading: "5.2 °P · 68 °F · 1d ago", abv: "5.4%", attenuation: "67%", state: "Fermenting" }] },
-    { key: "b0414", batchNo: "B-0414", brand: "Porter", recipe: "Robust porter", plannedOn: "Sep 1, 2026", brewedOn: "Sep 1, 2026", plannedBbl: 10, vessel: null, readings: [] },
+    { key: "b0409", batchNo: "B-0409", brand: "Pils", recipe: "Pils", plannedOn: "Aug 28, 2026", brewedOn: "Aug 28, 2026", barrels: 15, vessel: "FV1", readings: [{ key: "pils-fv1", vessel: "FV1", reading: "No readings yet" }] },
+    { key: "b0413", batchNo: "B-0413", brand: "Stout", recipe: "Stout", plannedOn: "Aug 31, 2026", brewedOn: "Sep 1, 2026", barrels: 15, vessel: "FV3, FV4", readings: [{ key: "stout-fv3", vessel: "FV3", reading: "0.0 °P · pH 4.2 · 2d ago" }, { key: "stout-fv4", vessel: "FV4", reading: "5.2 °P · 68 °F · 1d ago", abv: "5.4%", attenuation: "67%", state: "Fermenting" }] },
+    { key: "b0414", batchNo: "B-0414", brand: "Porter", recipe: "Robust porter", plannedOn: "Sep 1, 2026", brewedOn: "Sep 1, 2026", barrels: 10, vessel: null, readings: [] },
   ],
   completed: [
-    { key: "b0401", batchNo: "B-0401", brand: "Amber ale", recipe: "Amber ale", plannedOn: "Aug 2, 2026", completedOn: "Aug 23, 2026", plannedBbl: 10, vessel: null, abv: "5.6%", attenuation: "78%" },
+    { key: "b0401", batchNo: "B-0401", brand: "Amber ale", recipe: "Amber ale", plannedOn: "Aug 2, 2026", completedOn: "Aug 23, 2026", barrels: 10, vessel: null, abv: "5.6%", attenuation: "78%" },
   ],
   cancelled: [
-    { key: "b0412", batchNo: "B-0412", brand: null, recipe: "Pale ale", plannedOn: "Aug 30, 2026", plannedBbl: 15, vessel: null },
+    { key: "b0412", batchNo: "B-0412", brand: null, recipe: "Pale ale", plannedOn: "Aug 30, 2026", barrels: 15, vessel: null },
   ],
 };
 
@@ -142,9 +142,10 @@ const lineStock = quarryIngredients.flatMap(row => row.source ? [{
 
 const gypsumStock = [{ material_id: "gypsum", material_name: "Gypsum", unit: "g", location_id: "dry-storage", location_name: "Dry storage", bin_id: "d3", bin_name: "D3", lot_id: null, lot_code: null, qty: 5000 }];
 
-const quarryWater = waterAdditionRows({ waterAdditions: [{ id: "gypsum-mash", material_id: "gypsum", materialName: "Gypsum", qty: 40, unit: "g", stage: "mash", baseUnit: "g" }] }, gypsumStock).rows;
+const quarryWater = waterAdditionRows({ waterAdditions: [{ id: "gypsum-mash", material_id: "gypsum", materialName: "Gypsum", qty: 40, unit: "g", stage: "mash", baseUnit: "g" }] }, gypsumStock, 22).rows;
 
 export const brewTimelineQuarry: BrewTimelineViewModel = {
+  startingGravity: { text: "", unit: "plato" },
   title: brewPrepQuarry.title,
   planned: brewPrepQuarry.planned,
   sources: [...lineStock, ...chitStock, ...gypsumStock],
@@ -183,12 +184,13 @@ export const vesselNew: VesselDetailViewModel = {
 };
 
 const packagingPlan = {
-  revision: "fixture-plan", planned: [{ materialId: "cans", name: "Cans", unit: "each", lotTracked: false, qty: 2832, onHand: 3100, onOrder: 0, short: 0 }],
+  revision: "fixture-plan", planned: [{ materialId: "cans", name: "Cans", unit: "each", lotTracked: false, qty: 2832, onHand: 3100, onOrder: 0, short: 0, bom: [{ skuId: "cases", qtyPerUnit: 24 }] }],
   materials: [{ id: "cans", name: "Cans", unit: "each", lotTracked: false }], lots: [],
   sources: [{ materialId: "cans", locationId: "warehouse", binId: "dry", lotId: null, qty: 3100 }],
 };
 
 export const hazyCloseFields: PackagingCloseFieldsModel = {
+  packagedBbl: 11.8,
   bblDrawn: "40", outputs: [{ id: "cases", name: "Hazy cases", qty: "118", planned: 120, recorded: null }],
   lotCode: "L-260905-HZ", packagedOn: "2026-09-05", bestBy: "", locationId: "warehouse", binId: "dry",
   locations: [{ id: "warehouse", name: "Warehouse" }], bins: [{ id: "dry", location_id: "warehouse", name: "Dry" }],
@@ -208,7 +210,7 @@ export const runClosedHazy: RunClosedViewModel = {
   // The small heel in FV3 qualifies the batch for the Complete batch prompt.
   heel: heelPrompt("fv3-hazy", [{ occupancy_id: "fv3-hazy", vessel_name: "FV3", batch_id: "batch-0416", batch_no: 416, brand_name: "Hazy IPA", bbl: 0.3 }], [])?.text,
   lot: { id: "lot-hazy", code: "L-260905-HZ", packaged_on: "2026-09-05", best_by: null },
-  outputs: [{ sku_id: "cases", sku_name: "Hazy cases", qty_actual: 118 }],
+  outputs: [{ sku_id: "cases", sku_name: "Hazy cases", qty_actual: 118, bbl: 11.8 }],
   timeZone: DEMO_TIME_ZONE,
 };
 
@@ -316,8 +318,6 @@ export const recipeHazyV4: RecipeViewModel = {
   savedNote: "Whirlpool hard, knock out cold",
   recipeNote: "The flagship. Keep it soft and juicy.",
   brand: { value: "hazy", options: brandPickOptions(recipeBrandOptions, { value: "", label: "No brand yet" }) },
-  priceGroup: "3",
-  priceGroupOptions: ["Not decided", "1", "2", "3", "4", "5", "6", "7", "8"],
   // Each line is built as the live page builds it: its cells, its pack and, for a mash line, its share of the grain bill.
   ingredients: HAZY_LINES.map((l, i) => ({
     key: l.key, title: l.title, ...ingredientCells(l.stage, l.timing, l.perBbl, l.material.base_uom),

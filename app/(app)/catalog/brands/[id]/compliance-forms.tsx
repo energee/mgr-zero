@@ -23,21 +23,25 @@ import { ColaImage } from "../../cola-image";
 type Brand = { id: string; name: string };
 
 export function ApprovalForm({ brand, approval, approvals = [] }: { brand: Brand; approval?: Approval; approvals?: Approval[] }) {
-  // The expiry and note stay omitted, so saving visible fields keeps them.
   const { v, set, patch, reset } = useFields({
     kind: approval?.kind ?? "cola", ttbId: approval?.ttb_id ?? "", serialNumber: approval?.serial_number ?? "",
     approvedOn: approval?.approved_on ?? "", imageUrl: approval?.image_url ?? "",
   });
+  // Until staff type, display the latest saved note without sending it back on refresh.
+  const [note, setNote] = useState<string>();
   const search = useCommandAction();
   const [colas, setColas] = useState<ColaSearch>();
   const [details, setDetails] = useState<ColaDetails>();
   const [loadingCola, setLoadingCola] = useState(false);
+  // Its id is the approval this will edit, even from Add approval; a new one has none.
+  const input = approvalInput(brand.id, { ...v, note }, approval, approvals);
   const form = useCommandForm("upsert_brand_approval", {
-    build: () => approvalInput(brand.id, v, approval, approvals),
-    reset: () => { reset(); setColas(undefined); setDetails(undefined); search.setError(null); },
+    target: input.id,
+    build: () => input,
+    reset: () => { reset(); setNote(undefined); setColas(undefined); setDetails(undefined); search.setError(null); },
   });
   const busy = search.busy || form.busy;
-  const savedCola = approvals.find(row => row.kind === "cola" && row.ttb_id === v.ttbId.trim());
+  const match = !approval && input.id ? approvals.find(row => row.id === input.id) : undefined;
   const imageOptions = details?.images ?? (v.imageUrl ? [{ url: v.imageUrl, label: "Saved COLA label image" }] : []);
 
   async function loadCola(ttbId: string) {
@@ -68,13 +72,13 @@ export function ApprovalForm({ brand, approval, approvals = [] }: { brand: Brand
     brand: brand.name, kind: v.kind, kindOptions: APPROVAL_KINDS,
     number: v.ttbId, serialNumber: v.serialNumber, approvedOn: v.approvedOn,
     searching: search.busy && !loadingCola, colas, colaDetails: details,
-    imageUrl: v.imageUrl, loadingCola, busy,
+    imageUrl: v.imageUrl, note: note ?? approval?.note ?? "", loadingCola, busy,
     existingColaIds: approvals.filter(row => row.kind === "cola").map(row => row.ttb_id),
-    updatesExisting: !approval && Boolean(savedCola),
+    updatesExisting: Boolean(match), savedNote: match?.note,
   };
   const controls = {
     kind: (kind: string) => { set("kind")(kind); set("imageUrl")(""); setDetails(undefined); search.setError(null); },
-    number: changeNumber, serialNumber: set("serialNumber"),
+    number: changeNumber, serialNumber: set("serialNumber"), note: setNote,
     approvedOn: (value: string) => {
       set("approvedOn")(value);
       if (!value) { set("imageUrl")(""); setDetails(undefined); }
@@ -103,13 +107,16 @@ export function ApprovalForm({ brand, approval, approvals = [] }: { brand: Brand
   );
 }
 
-export function RegistrationForm({ brand, registration }: { brand: Brand; registration?: Registration }) {
+export function RegistrationForm({ brand, registration, registrations = [] }: { brand: Brand; registration?: Registration; registrations?: Registration[] }) {
   // state is locked when editing: a registration is addressed by brand and state, so changing it would add a row, not move it.
   // approved_on is not shown; registrationInput omits it, so the upsert keeps it (#438, #522).
   const { v, set, reset } = useFields({ state: registration?.state ?? "", registrationNo: registration?.registration_no ?? "", expiresOn: registration?.expires_on ?? "" });
+  const input = registrationInput(brand.id, v);
   const form = useCommandForm("upsert_state_registration", {
+    // Add registration for a state the brand already has edits that row.
+    target: (registration ?? registrations.find(row => row.state === input.state))?.id,
     validationFields: ["state"],
-    build: () => registrationInput(brand.id, v),
+    build: () => input,
     reset,
   });
   const model = {

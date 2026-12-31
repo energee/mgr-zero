@@ -5,7 +5,7 @@
 // the cellar map mounts the same forms with no tank chosen.
 import { E } from "@/components/mgr/e";
 import { runPageQuery } from "@/lib/mgr/page-query";
-import { breweryToday, type Ctx } from "@/lib/commands/registry";
+import { breweryToday, canRun, type Ctx } from "@/lib/commands/registry";
 import type { AdditionLot, AdditionMaterial } from "@/lib/mgr/cellar-addition-view";
 import { plannedBatchChoices, type CellarTransferViewModel, type TransferOccupancy, type TransferVessel } from "@/lib/mgr/cellar-transfer-view";
 import { CellarTransferForm } from "./cellar-transfer-form";
@@ -34,7 +34,7 @@ export async function OccupancyActions({ ctx, occupancyId, batch, readingHref, s
   return <>
     <div className="flex flex-wrap gap-2">
       {readingHref && E.btn("Reading", "g", readingHref)}
-      <CellarTransferForm occupancies={occupancies} vessels={vessels} plannedBatches={plannedBatchChoices(planned)} brands={brands} recipes={recipes} today={today} fromId={occupancyId} />
+      <CellarTransferForm occupancies={occupancies} vessels={vessels} plannedBatches={plannedBatchChoices(planned)} brands={brands} recipes={recipes} today={today} addVesselHref={canRun(ctx, "upsert_vessel") ? "/cellar/vessels/new" : null} fromId={occupancyId} />
       <CellarAdditionForm occupancies={occupancies} materials={choices.materials} lotsByMaterial={choices.lotsByMaterial} today={today} occupancyId={occupancyId} />
       {!separateCompletion && completion}
     </div>

@@ -1,5 +1,6 @@
 // Inline price editing: leaving a cell saves its amount, and leaving it empty
-// clears a saved price (#1516). Feedback survives refreshes.
+// clears a saved price (#1516). Escape puts the saved amount back (#2460).
+// Feedback survives refreshes.
 "use client";
 
 import { useRef, useState } from "react";
@@ -49,6 +50,16 @@ export function PriceCellForm({
     }
   }
 
+  /** Show new text in the cell; the last result no longer describes it. */
+  function edit(text: string) {
+    setDollars(text);
+    setStatus(null);
+    action.setError(null);
+  }
+
+  /** Escape: put the saved price back. A cell that is saving still hears keys, and keeps the amount it sent. */
+  const revert = () => { if (!sending.current) edit(persisted); };
+
   const commit = async () => {
     if (sending.current || action.busy || action.blocked) return;
     if (pending.kind === "invalid") {
@@ -63,7 +74,7 @@ export function PriceCellForm({
 
   return (
     <PriceCellInput label={`${groupName} · ${formatName} on ${channelName}`} value={dollars}
-      onChange={text => { setDollars(text); setStatus(null); action.setError(null); }} onCommit={commit}
-      disabled={action.busy || action.blocked} error={action.error} status={status} />
+      onChange={edit} onCommit={commit} onRevert={revert}
+      readOnly={action.busy} disabled={action.blocked} error={action.error} status={status} />
   );
 }

@@ -9,7 +9,7 @@ import { formatDate } from "@/lib/date-format";
 import { PackagingMaterialActuals } from "./packaging-materials";
 import { IrreversibleSubmit } from "@/components/mgr/irreversible-submit";
 import type { PackagingActualDraft } from "@/lib/mgr/packaging-actuals";
-import { countCorrectionReason, packagingCloseReason, type PackagingCloseFieldsModel, type PackagingCountCorrectionModel, type ClosePackagingRunViewModel } from "@/lib/mgr/close-packaging-run-view";
+import { countCorrectionReason, packagingBalance, packagingCloseReason, type PackagingCloseFieldsModel, type PackagingCountCorrectionModel, type ClosePackagingRunViewModel } from "@/lib/mgr/close-packaging-run-view";
 import { packageQtyError } from "@/lib/mgr/schedule-packaging-run-view";
 
 export function ClosePackagingRunView({
@@ -38,7 +38,7 @@ export function ClosePackagingRunView({
   return (
     <>
       {header}
-      {model.cancelled ? <PlanCancelled startedOn={model.startedOn} /> : <>
+      {model.cancelled ? <><PlanCancelled startedOn={model.startedOn} />{action}</> : <>
         {planActions}
         {action}
       </>}
@@ -58,7 +58,7 @@ function FinishedGoodsPicks({ model, disabled, onField }: {
 }) {
   return <>
     {E.pick("Finished goods location", model.locationId, model.locations.map(row => ({ value: row.id, label: row.name })), { disabled, required: true, onChange: value => onField?.("locationId", value) })}
-    {E.pick("Finished goods bin", model.binId, model.bins.filter(row => row.location_id === model.locationId).map(row => ({ value: row.id, label: row.name })), { disabled, required: true, onChange: value => onField?.("binId", value) })}
+    {E.pick("Finished goods bin", model.binId, model.bins.filter(row => row.location_id === model.locationId).map(row => ({ value: row.id, label: row.name })), { disabled: disabled || !model.locationId, placeholder: model.locationId ? "Choose…" : "Choose a location first", required: true, onChange: value => onField?.("binId", value) })}
   </>;
 }
 
@@ -86,10 +86,12 @@ export function PackagingCountCorrection({ model, disabled, retry, onField, onOu
  *  unchanged close needs no reason, since its saved request is resent as it was. Choosing a location fills its only bin.
  *  The live form re-reads the material plan when the verb is pressed, so there is no separate review button (#1508).
  *  Each output is one row with its actual on the right; the run's other fields share a two-column grid when the
- *  form is wide enough, and the materials follow as one row per source (PackagingMaterialActuals). */
-export function PackagingCloseFields({ model, disabled, retry, onField, onOutput, onActual, onAdd, onRemove, onSubmit, messages }: {
+ *  form is wide enough, and the materials follow as one row per source (PackagingMaterialActuals).
+ *  `addable` are the beer's packages this run did not plan; picking one adds its row at once. */
+export function PackagingCloseFields({ model, disabled, retry, addable = [], onAddPackage, onField, onOutput, onActual, onAdd, onRemove, onSubmit, messages }: {
   model: PackagingCloseFieldsModel; disabled?: boolean; retry?: boolean;
   onField?: (field: "bblDrawn" | "lotCode" | "packagedOn" | "bestBy" | "locationId" | "binId", value: string) => void;
+  addable?: { value: string; label: string }[]; onAddPackage?: (skuId: string) => void;
   onOutput?: (id: string, value: string) => void; onActual?: (key: string, patch: Partial<PackagingActualDraft>) => void;
   onAdd?: (materialId?: string) => void; onRemove?: (key: string) => void; onSubmit?: () => void; messages?: ReactNode;
 }) {
@@ -97,6 +99,7 @@ export function PackagingCloseFields({ model, disabled, retry, onField, onOutput
   return <div className="@container flex min-w-0 flex-col gap-3">
     {E.ttl("Outputs")}
     <OutputCounts outputs={model.outputs} disabled={disabled} onOutput={onOutput} />
+    {addable.length ? <div className="md:max-w-xs">{E.pick("Add package", "", addable, { hideLabel: true, placeholder: "Add package", disabled, onChange: onAddPackage })}</div> : null}
     <div className="grid gap-4 @min-[24rem]:grid-cols-2">
       {E.edit("Barrels drawn", model.bblDrawn, "number", undefined, { min: 0, step: "any", disabled, required: true, onChange: value => onField?.("bblDrawn", value) })}
       {E.edit("Lot code", model.lotCode, "text", undefined, { disabled, required: true, onChange: value => onField?.("lotCode", value) })}
@@ -106,6 +109,7 @@ export function PackagingCloseFields({ model, disabled, retry, onField, onOutput
     </div>
     <PackagingMaterialActuals plan={model.plan} rows={model.actuals} locations={model.locations} bins={model.bins} disabled={disabled} onChange={onActual} onAdd={onAdd} onRemove={onRemove} />
     {messages}
+    {model.outputs.every(row => row.qty.trim() && !packageQtyError(row.qty, row.whole)) ? E.info(packagingBalance(model.packagedBbl, model.bblDrawn)) : null}
     {E.pin(<IrreversibleSubmit label={retry ? "Retry unchanged close" : "Close packaging run"} type="button" reason={reason} disabled={disabled && !retry} onClick={onSubmit} />)}
   </div>;
 }

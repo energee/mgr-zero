@@ -4,9 +4,12 @@
 // An id with no name shows as an unrecognised record with a warning, never hidden.
 // Which kind an id field points to comes from `entity` in the field vocabulary.
 // ID_KINDS_BY_COMMAND covers the names that mean different things in different commands.
-// A command that edits a record by `id` also gets each top-level field's current value
+// A command that edits a record by its ID also gets each top-level field's current value
 // (`before`), read from the record's column of the same name, so the card shows what changes.
-// A filled field such an edit leaves out and so clears gets a row too (CLEARED_WHEN_OMITTED).
+// A filled field such an edit leaves out and so clears gets a row too (CLEARED_WHEN_OMITTED), as does a brew
+// reading a correction's readings leave out (READINGS_REPLACED).
+// A command that replaces every line of a record (LINES_REPLACED) is compared the same way, line by line,
+// and each current line it leaves out gets a row, because approving deletes that line or sets it to zero.
 import { getCommandDefinition, inChunks, rows, unwrap, type Ctx } from "@/lib/commands/registry";
 import { leafFields, valuesAt } from "@/lib/mgr/api-schema";
 import { lineLabel, type BrandedSku } from "@/lib/mgr/brand-lines";
@@ -14,8 +17,12 @@ import { FIELD_VOCABULARY, fieldMeaning, isIdField } from "@/lib/mgr/field-vocab
 import { sentenceCase } from "@/lib/mgr/labels";
 import { RECORD_LABELS, type RecordLabel, type Row } from "@/lib/mgr/record-labels";
 
-/** `before` is the field's value now, present only when the change edits a record that has that column. */
-export type ProposalRow = { field: string; meaning?: string; value: unknown; unit?: string; warning?: true; before?: unknown };
+/** `before` is the field's value now, present only when the change edits a record that has that column.
+ * `removed` names a current line the change drops; that row's `before` is what the line held (see `lost`).
+ * `record` marks the field naming the saved record and says whether MGR could read it to compare the proposed change. */
+export type ProposalRow = {
+  field: string; meaning?: string; value: unknown; unit?: string; warning?: true; before?: unknown; removed?: string; record?: "read" | "unread";
+};
 
 type Names = Map<string, string>;
 
@@ -28,7 +35,7 @@ const ID_KINDS_BY_COMMAND: Record<string, Record<string, string[]>> = {
     upsert_material: ["material"], upsert_material_contract: ["material_contract"], save_route: ["route"], upsert_brand_approval: ["brand_approval"],
   },
   lotId: {
-    record_movement: ["lot"], ship_order: ["lot"], record_repack: ["lot"], record_taproom_count: ["lot"],
+    record_movement: ["lot"], ship_order: ["lot"], record_repack: ["lot"], record_taproom_count: ["lot"], record_bin_count: ["lot"],
     close_packaging_run: ["material_lot"], record_late_packaging: ["material_lot"], correct_packaging_material_record: ["material_lot"], record_batch_addition: ["material_lot"],
     record_brew_day: ["material_lot"], save_batch_pulls: ["material_lot"], correct_brew_record: ["material_lot"],
     receive_stock_transfer: ["lot", "material_lot"],
@@ -42,7 +49,7 @@ const ID_KINDS_BY_COMMAND: Record<string, Record<string, string[]>> = {
   readingId: { void_fermentation_reading: ["fermentation_reading", "voided_reading"] },
   recordId: { correct_packaging_material_record: ["packaging_material_record"], correct_brew_record: ["brew_record"] },
   connectionId: { disconnect_qbo: ["qbo_connection"], disconnect_square: ["pos_connection"] },
-  deliveryId: { confirm_delivery: ["delivery"], leave_delivery_for_later: ["delivery"], check_in_refused_return: ["delivery"] },
+  deliveryId: { confirm_delivery: ["delivery"], leave_delivery_for_later: ["delivery"], check_in_refused_return: ["delivery"], correct_refused_delivery: ["delivery"] },
   previousCorrectionId: { correct_packaging_run_outputs: ["packaging_output_correction"] },
   userId: { revoke_customer_user: ["customer_user"] },
   inviteId: { accept_account_invitation: ["my_invitation"] },
@@ -109,7 +116,11 @@ async function namesForCard(ctx: Ctx, kind: string, ids: string[], input: unknow
   }
 }
 
-/** The optional fields each edit-by-`id` command clears when its input leaves them out, because its handler or
+/** Inputs that say what the agent last read, so the save is refused if the record has changed since. They change
+ * nothing, so they get no row on the card. */
+const OUTDATED_CHECKS = new Set(["expected", "expectedLines", "expectedVersion"]);
+
+/** The optional fields each edit clears when its input leaves them out, because its handler or
  * SQL replaces the column. A field a command keeps when left out is not listed. Remove an entry when its
  * command learns to keep it. A command's own basis rules (a keg has no case count) are not modelled:
  * a field that is already empty gets no row. */
@@ -120,9 +131,77 @@ export const CLEARED_WHEN_OMITTED: Record<string, string[]> = {
   upsert_customer: ["alias", "licenseNumber", "taxTreatment"],
   upsert_ship_to: ["address1", "address2", "city", "zip"],
   upsert_vendor: ["email", "phone", "leadTimeDays"],
+  upsert_water_profile: ["alkalinityPpm", "waterPh", "note"],
   upsert_material: ["defaultVendorId"],
   upsert_material_contract: ["unitCostCents", "startsOn", "endsOn", "contractNo"],
   save_route: ["name", "driverUserId", "vehicle", "note"],
+  update_purchase_order: ["expectedOn"],
+};
+
+/** The object input whose readings replace every one the edited record has, when it is sent. Left out, all are kept. */
+const READINGS_REPLACED: Record<string, string> = { correct_brew_record: "process" };
+
+/** The input fields of a command that replaces every line: the record's id, its list of lines, and each line's item and
+ * quantity. A line names one of `items`: a route's stop is a shipment or a transfer. `columns` gives the stored column of
+ * each line field the card compares. `lost` says what a removed line held, when that is not its quantity alone;
+ * undefined means the line held nothing, so the card does not list it. */
+type LinesReplaced = {
+  record: string; list: string; items: string[]; quantity: string; columns: Record<string, string>; lost?: (line: Row) => unknown;
+};
+const ORDER_LINES_REPLACED: LinesReplaced = { record: "orderId", list: "lines", items: ["skuId"], quantity: "qty", columns: { qty: "qty_ordered" } };
+
+/** Where a pulled or used material came from. */
+const MATERIAL_SOURCE = { lotId: "lot_id", locationId: "location_id", binId: "bin_id" };
+/** Prep and brew day find a pull by its recipe line, so a pull that loses the link disappears from them. */
+const BREW_LINE = { recipeIngredientId: "recipe_ingredient_id", ...MATERIAL_SOURCE };
+
+/** The commands whose removed lines the card lists. Their SQL drops every current line their list leaves out: it deletes
+ * the line, or for a correction sets it to nothing made or used. Only update_packaging_run may leave out the list itself,
+ * which keeps the lines. update_location also drops the uses its list leaves out, and the card does not compare them. */
+const LINES_REPLACED: Record<string, LinesReplaced> = {
+  update_draft_order: ORDER_LINES_REPLACED,
+  adjust_order_lines: ORDER_LINES_REPLACED,
+  update_purchase_order: {
+    record: "poId", list: "lines", items: ["materialId"], quantity: "qtyOrdered",
+    columns: { qtyOrdered: "qty_ordered", unitCostCents: "unit_cost_cents", contractId: "contract_id", expectedLotCode: "expected_lot_code" },
+  },
+  update_packaging_run: { record: "runId", list: "outputs", items: ["skuId"], quantity: "qtyPlanned", columns: { qtyPlanned: "qty_planned" } },
+  // The correction keeps an output it is not given, at 0, so one already there loses nothing.
+  correct_packaging_run_outputs: {
+    record: "runId", list: "outputs", items: ["skuId"], quantity: "qtyActual", columns: { qtyActual: "qty_actual" },
+    lost: line => line.qty_actual || undefined,
+  },
+  replace_format_bom: {
+    record: "formatId", list: "lines", items: ["materialId"], quantity: "qtyPerUnit", columns: { qtyPerUnit: "qty_per_unit", onBreak: "on_break" },
+  },
+  replace_format_components: { record: "formatId", list: "components", items: ["childFormatId"], quantity: "qty", columns: { qty: "qty" } },
+  save_batch_pulls: { record: "batchId", list: "lines", items: ["materialId"], quantity: "qty", columns: { qty: "qty", ...BREW_LINE } },
+  correct_brew_record: {
+    record: "recordId", list: "actuals", items: ["materialId"], quantity: "qty", columns: { qty: "confirmed_qty", stage: "stage", ...BREW_LINE },
+  },
+  correct_packaging_material_record: {
+    record: "recordId", list: "actuals", items: ["materialId"], quantity: "used",
+    columns: { used: "qty_used", loss: "qty_loss", unused: "qty_unused", ...MATERIAL_SOURCE },
+    lost: line => line.qty_used || line.qty_loss || line.qty_unused ? `${line.qty_used} used, ${line.qty_loss} lost, ${line.qty_unused} unused` : undefined,
+  },
+  // A stop has a place on its route, not a quantity: a bare 2 would read as two of something.
+  save_route: {
+    record: "id", list: "stops", items: ["shipmentId", "stockTransferId"], quantity: "stopNo", columns: { stopNo: "stop_no" },
+    lost: line => `Stop ${line.stop_no}`,
+  },
+};
+
+/** The current lines read with each kind of record LINES_REPLACED edits, each named as the input names its list.
+ * A batch's planned tank is also read under the input's name for it. */
+const CURRENT_LINES: Record<string, string> = {
+  order: "lines:order_lines(sku_id, qty_ordered)",
+  po: "lines:purchase_order_lines(material_id, qty_ordered, unit_cost_cents, contract_id, expected_lot_code)",
+  packaging_run: "outputs:packaging_run_outputs(sku_id, qty_planned, qty_actual, ...inventory_movements(location_id, bin_id))",
+  format: "lines:format_bom(material_id, qty_per_unit, on_break), components:format_components!format_components_parent_format_id_brewery_id_fkey(child_format_id, qty)",
+  batch: "vessel_id:planned_vessel_id, lines:brew_pulls(material_id, recipe_ingredient_id, qty, lot_id, location_id, bin_id)",
+  brew_record: "actuals:batch_additions(recipe_ingredient_id, confirmed_qty, stage, ...material_movements(material_id, lot_id, location_id, bin_id))",
+  packaging_material_record: "actuals:packaging_material_actuals(material_id, qty_used, qty_loss, qty_unused, lot_id, location_id, bin_id)",
+  route: "stops:deliveries(shipment_id, stock_transfer_id, stop_no)",
 };
 
 const column = (field: string) => field.replace(/[A-Z]/g, letter => `_${letter.toLowerCase()}`);
@@ -137,10 +216,62 @@ function nameReadKey(kind: string, input: unknown) {
   return `${kind}:${customerId}`;
 }
 
+function recordField(command: string) {
+  return command === "upsert_water_profile" ? "profileId" : LINES_REPLACED[command]?.record;
+}
+
 function editedRecord({ command, input, before = true }: Proposal) {
-  const id = input && typeof input === "object" && "id" in input ? input.id : undefined;
-  const kind = idFieldKinds(command, "id").find(kind => kind in LABELS);
+  const field = recordField(command) ?? "id";
+  const id = input && typeof input === "object" ? (input as Row)[field] : undefined;
+  const kind = idFieldKinds(command, field).find(kind => kind in LABELS);
   return before && typeof id === "string" && kind ? { id, kind } : null;
+}
+
+/** Whether an input's id and a stored one name the same record. The database compares ids in any letter case. */
+const sameId = (id: unknown, stored: unknown) => (typeof id === "string" ? id.toLowerCase() : null) === stored;
+
+/** Matches each proposed line to the current line it replaces. `befores` holds what each compared field is now, by
+ * its place in the input ("lines[0].qty"). `omitted` are the fields a kept line leaves out that the save clears, or
+ * sets from a contract. `removed` are the current lines left unmatched. One material may be on several
+ * lines, so every exact match is paired first, then lines of the same quantity, then the rest in order. When several
+ * lines of one material change, a row may therefore show another line's old values. The number of lines removed is
+ * right either way. */
+function compareLines({ list, items, quantity, columns, lost = line => line[columns[quantity]] }: LinesReplaced, input: Row, record: Row) {
+  const befores = new Map<string, unknown>();
+  const omitted: { at: string; name: string; value: unknown }[] = [];
+  const proposed = input[list] as Row[] | undefined;
+  if (!proposed) return { befores, omitted, removed: [] };
+
+  const stored = { ...Object.fromEntries(items.map(item => [item, column(item)])), ...columns };
+  const isSame = (line: Row, current: Row, name: string) =>
+    (isIdField(name) ? sameId(line[name], current[stored[name]]) : (line[name] ?? null) === current[stored[name]]);
+  const unmatched = [...record[list] as Row[]];
+  const matches = new Map<number, Row>();
+  for (const names of [[...items, ...Object.keys(columns)], [...items, quantity], items]) {
+    for (const [index, line] of proposed.entries()) {
+      const current = matches.has(index) ? undefined : unmatched.find(candidate => names.every(name => isSame(line, candidate, name)));
+      if (!current) continue;
+      matches.set(index, current);
+      unmatched.splice(unmatched.indexOf(current), 1);
+    }
+  }
+
+  for (const [index, current] of matches) for (const name of Object.keys(columns)) {
+    const at = `${list}[${index}].${name}`;
+    const line = proposed[index];
+    const held = current[columns[name]];
+    befores.set(at, held);
+    // Some fields are optional, such as a purchase order line's cost or a pull's lot, and the save clears one left out.
+    // The exception is a cost: a line that names a contract takes the contract's price, which may be unset.
+    if (line[name] !== undefined) continue;
+    if (name === "unitCostCents" && line.contractId) omitted.push({ at, name, value: "Contract price, if it has one" });
+    else if (held !== null) omitted.push({ at, name, value: null });
+  }
+  const removed = unmatched.filter(line => lost(line) !== undefined).map(line => {
+    const item = items.find(name => line[column(name)] !== null)!;
+    return { item, id: line[column(item)] as string, held: lost(line) };
+  });
+  return { befores, omitted, removed };
 }
 
 /** A proposal's input as rows for its approval card, one per value the input holds. Pass `before: false` once
@@ -165,7 +296,7 @@ export async function labelProposals(ctx: Ctx, proposals: Proposal[]): Promise<P
       // Include the label's embeds along with current columns, so naming the
       // edited record never requires a second lookup.
       const found = await inChunks([...ids], chunk => rows<Row>(
-        ctx.db.from(table as "skus").select(`*,${select}`).eq("brewery_id", ctx.breweryId).in(key as "id", chunk)));
+        ctx.db.from(table as "skus").select(["*", select, CURRENT_LINES[kind]].filter(Boolean).join()).eq("brewery_id", ctx.breweryId).in(key as "id", chunk)));
       records.set(kind, new Map(found.map(row => [row[key] as string, row])));
       names.set(kind, new Map(found.map(row => [row[key] as string, label(row)])));
     } catch (error) {
@@ -175,7 +306,7 @@ export async function labelProposals(ctx: Ctx, proposals: Proposal[]): Promise<P
   }));
   const prepared = proposals.map(proposal => {
     const record = editedRecord(proposal);
-    return prepareProposal(proposal.command, proposal.input, record ? records.get(record.kind)?.get(record.id.toLowerCase()) ?? null : null);
+    return prepareProposal(proposal.command, proposal.input, record ? records.get(record.kind)?.get(record.id.toLowerCase()) ?? null : undefined);
   });
   const reads = new Map<string, { kind: string; ids: Set<string>; input: unknown }>();
   for (const card of prepared) for (const [kind, ids] of card.idsByKind) {
@@ -193,25 +324,54 @@ export async function labelProposals(ctx: Ctx, proposals: Proposal[]): Promise<P
   return prepared.map(card => card.render(names));
 }
 
-function prepareProposal(commandName: string, input: unknown, record: Row | null) {
+/** `record` is the edited record as it is now: null when it could not be read, undefined when there is none to compare. */
+function prepareProposal(commandName: string, input: unknown, record: Row | null | undefined) {
   const definition = getCommandDefinition(commandName);
   if (!definition) throw new Error(`proposal labels: unknown command ${commandName}`);
   // A union lists a field once per alternative shape, so keep one entry per place in the input.
   // `id` stays null for a null id: that means "no record", not an unrecognised one.
-  const leaves = leafFields(definition.input);
-  const entries = [...new Map(leaves.flatMap(field =>
+  const leaves = leafFields(definition.input).filter(leaf => !OUTDATED_CHECKS.has(leaf.path[0]));
+  const found = new Map(leaves.flatMap(field =>
     valuesAt(input, field.path).map(({ at, value }) => [at, {
       at, value, field, id: isIdField(field.name) && typeof value === "string" ? value : null,
-    }] as const))).values()];
+    }] as const)));
+
+  const replaced = LINES_REPLACED[commandName];
+  const recordKey = recordField(commandName);
+  const lines = replaced && record ? compareLines(replaced, input as Row, record) : null;
+  // An emptied list is an entry of its own, with nothing to say beside a row for each line it removes.
+  if (lines) found.delete(replaced.list);
+  const entries = [...found.values()];
+  for (const { at, name, value } of lines?.omitted ?? []) entries.push({ at, value, field: leaves.find(leaf => leaf.name === name)!, id: null });
+
+  // The recorded readings by their place in the input ("process.boilMinutes"), when the input replaces them.
+  const readings = new Map<string, unknown>();
+  const readingsField = READINGS_REPLACED[commandName];
+  if (record && readingsField && Object.hasOwn(input as object, readingsField)) {
+    const recorded = record[readingsField] as Row;
+    for (const field of leaves.filter(leaf => leaf.path[0] === readingsField)) {
+      const at = field.path.join("."), before = recorded[field.name] ?? null;
+      readings.set(at, before);
+      if (before !== null && !found.has(at)) entries.push({ at, value: null, field, id: null });
+    }
+  }
 
   // A top-level field (its place is its name) has a before when the edited record has its column. A value the
   // record keeps as another record (a brand's style, in style_id) reads from `<column>_id`, named by that kind.
   // `kinds` says which records can name the before, when it is an id.
   const beforeOf = (at: string): { before?: unknown; kinds: string[] } => {
     if (at === "id" || !record) return { kinds: [] };
+    if (lines?.befores.has(at)) {
+      const name = at.split(".").at(-1)!;
+      return { before: lines.befores.get(at), kinds: isIdField(name) ? idFieldKinds(commandName, name) : [] };
+    }
+    if (readings.has(at)) return { before: readings.get(at), kinds: [] };
     if (column(at) in record) return { before: record[column(at)], kinds: isIdField(at) ? idFieldKinds(commandName, at) : [] };
     const viaId = `${column(at)}_id`;
-    return viaId in record && at in LABELS ? { before: record[viaId], kinds: [at] } : { kinds: [] };
+    if (viaId in record && at in LABELS) return { before: record[viaId], kinds: [at] };
+    // A run's packages went into one bin, so its location and bin are on each line that made stock.
+    const line = lines && (record[replaced.list] as Row[]).find(line => line[column(at)]);
+    return line ? { before: line[column(at)], kinds: idFieldKinds(commandName, at) } : { kinds: [] };
   };
 
   // A filled field the edit leaves out, which its command then clears, is a row too: nothing else shows the loss.
@@ -230,19 +390,33 @@ function prepareProposal(commandName: string, input: unknown, record: Row | null
     want(idFieldKinds(commandName, field.name), id);
     want(held.kinds, held.before);
   }
+  for (const { item, id } of lines?.removed ?? []) want(idFieldKinds(commandName, item), id);
   return {
     idsByKind, input,
     render(names: Map<string, Names>): ProposalRow[] {
       const nameIn = (kinds: string[], id: string) => kinds.map(kind => names.get(nameReadKey(kind, input))?.get(id)).find(Boolean);
-      return entries.map(({ at, value, field, id }) => {
+      const inputRows = entries.map(({ at, value, field, id }): ProposalRow => {
         const { before: held, kinds } = beforeOf(at);
         const row: ProposalRow = { field: at, ...fieldMeaning(field), value, ...(held !== undefined && { before: held }) };
+        if (at === recordKey && record !== undefined) row.record = record ? "read" : "unread";
         // Whatever the new value is: clearing a record field must still show the record it had.
         if (kinds.length && typeof held === "string") row.before = nameIn(kinds, held) ?? `Unrecognised record ${held}`;
         if (id === null) return row;
         const name = nameIn(idFieldKinds(commandName, field.name), id);
-        return name ? { ...row, value: name } : { ...row, value: `Unrecognised record ${id}`, warning: true };
+        if (!name) return { ...row, value: `Unrecognised record ${id}`, warning: true };
+        // Two records can share a name, as contracts with no number do. The card must not call that unchanged.
+        if (row.before === name && !sameId(id, held)) row.before = `${name} (a different record)`;
+        return { ...row, value: name };
       });
+      const removedRows = (lines?.removed ?? []).map(({ item, id, held }, index): ProposalRow => {
+        const quantity = leaves.find(leaf => leaf.name === replaced.quantity)!;
+        const row: ProposalRow = { field: `removed[${index}]`, ...fieldMeaning(quantity), value: null, before: held };
+        // Words such as "24 used, 2 lost" say what each amount is, and a unit would follow only the last.
+        if (typeof held === "string") delete row.unit;
+        const name = nameIn(idFieldKinds(commandName, item), id);
+        return name ? { ...row, removed: name } : { ...row, removed: `Unrecognised record ${id}`, warning: true };
+      });
+      return [...inputRows, ...removedRows];
     },
   };
 }
