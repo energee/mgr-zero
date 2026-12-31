@@ -1,19 +1,19 @@
 # Dreaming maintenance
 
-2026-12-30 · `430bf58e1cdb8da3067871213aa9857e1e248410` · all rules
+2026-12-31 · `c571fa6e153e71d0d639d6180e6414979dfd74d6` · all rules
 
-Inspected 20 targets. Last full audit: 283/940 files, 228/799 high risk.
+Inspected 20 targets. Last full audit: 219/944 files, 169/787 high risk.
 Confirmed / adjudicated: 17/17. Rules suspended: none.
 
 | Severity | This run | First seen | Verified | Restricted | Newly resolved | Outstanding issues |
 |---|---:|---:|---:|---:|---:|---:|
 | P0 | 0 | 0 | 0 | 0 | 0 | 0 |
 | P1 | 0 | 0 | 0 | 0 | 0 | 0 |
-| P2 | 5 | 3 | 4 | 1 | 0 | 0 |
-| P3 | 21 | 8 | 18 | 3 | 0 | 0 |
-| P4 | 1 | 1 | 1 | 0 | 0 | 0 |
+| P2 | 3 | 2 | 1 | 1 | 0 | 0 |
+| P3 | 17 | 8 | 15 | 0 | 0 | 0 |
+| P4 | 0 | 0 | 0 | 0 | 0 | 0 |
 
-Full reviews with read receipts: 283/940 current files. Older inspection counts include self-reports.
+Full reviews with read receipts: 219/944 current files. Older inspection counts include self-reports.
 
 Restricted counts include unconfirmed reports. Only unambiguous, independently verified P3 duplicate pairs count once. Details are withheld.
 
@@ -30,10 +30,8 @@ Private triage pending: P2 · run 51545723084-1.
 - P2 C3 CON-009 · contract-material-options · resolved · verified 2026-12-23 via #2349 · last seen 2026-12-23
 - P2 C3 CON-004 · purged-paid-invoice-status · resolved · verified 2026-12-23 via #2352 · last seen 2026-12-23
 - P2 C3 CON-004 · invoice-mixed-closure-paid-state · resolved · verified 2026-12-24 via #2356 · last seen 2026-12-23
-- P2 C3 CON-005 · cellar-addition-stage · verified · last seen 2026-12-30
-- P2 C3 CON-005 · post-knockout-addition-stage · verified · last seen 2026-12-30
-- P2 C3 CON-005 · taproom-transfer-route-stop · verified · last seen 2026-12-30
-- P2 C3 CON-005 · pallet-keg-layer-validation · verified · last seen 2026-12-30
+- P2 C2 CON-009 · taproom-period-variance-population · observed · last seen 2026-12-31
+- P2 C3 CON-002 · barrel-figure-table-sort · verified · last seen 2026-12-31
 - P3 C3 CON-005 · order-line-quantity-scale · resolved · verified 2026-12-22 via #2310 · last seen 2026-12-17
 - P3 C3 DUP-002 · keg-sizes · resolved #2166 · verified 2026-12-22 via #2266 · last seen 2026-12-18
 - P3 C3 DUP-002 · sale-channel-tax-treatments · resolved #2167 · verified 2026-12-22 via #2269 · last seen 2026-12-19
@@ -42,26 +40,24 @@ Private triage pending: P2 · run 51545723084-1.
 - P3 C3 DUP-002 · keg-size-and-tax-treatment-lists · resolved · verified 2026-12-22 via #2266, #2269 · last seen 2026-12-17
 - P3 C3 DUP-004 · brand-price-group-lookup · resolved · verified 2026-12-22 via #2293 · last seen 2026-12-17
 - P3 C3 CON-005 · order-quantity-two-decimals · resolved · verified 2026-12-22 via #2310 · last seen 2026-12-18
-- P3 C3 DUP-005 · shipment-return-line-input · verified · last seen 2026-12-30
-- P3 C3 DUP-005 · portal-order-header-input · verified · last seen 2026-12-30
-- P3 C3 CON-002 · packaging-unit-total-float · verified · last seen 2026-12-30
-- P3 C3 CON-003 · work-queue-due-order · verified · last seen 2026-12-30
-- P3 C3 DUP-005 · reattribution-bbl-validation · verified · last seen 2026-12-30
-- P3 C3 CON-002 · lot-trace-quantity-sum · verified · last seen 2026-12-30
-- P3 C3 DUP-002 · beer-return-reason-list · verified · last seen 2026-12-30
-- P3 C3 DUP-003 · purchase-receipt-line-mapping · verified · last seen 2026-12-30
-- P3 C3 DUP-004 · keg-customer-balance-read · verified · last seen 2026-12-30
-- P3 C3 CON-008 · credit-memo-search-label · verified · last seen 2026-12-30
-- P3 C3 CON-002 · cellar-addition-quantity-precision · verified · last seen 2026-12-30
-- P3 C3 DUP-002 · vessel-kind-list · verified · last seen 2026-12-30
-- P3 C3 DUP-002 · return-reason-list · verified · last seen 2026-12-30
-- P3 C3 DUP-005 · format-component-input · verified · last seen 2026-12-30
-- P3 C3 CON-005 · order-line-whole-quantity · verified · last seen 2026-12-30
-- P3 C3 CON-002 · taproom-par-zero-rounding · verified · last seen 2026-12-30
-- P3 C3 CON-005 · edit-draft-whole-unit-quantity · verified · last seen 2026-12-30
-- P3 C3 CON-005 · order-line-edit-whole-unit-quantity · verified · last seen 2026-12-30
-- P4 C3 ARC-008 · work-kind-transfers-leftover · verified · last seen 2026-12-30
+- P3 C3 DUP-005 · credit-return-line-input · verified · last seen 2026-12-31
+- P3 C3 CON-002 · packaging-unit-count-sum · verified · last seen 2026-12-31
+- P3 C3 CON-002 · lot-trace-unit-balance-precision · verified · last seen 2026-12-31
+- P3 C3 CON-002 · receipt-correction-open-quantity · verified · last seen 2026-12-31
+- P3 C3 CON-002 · taproom-par-rounds-to-zero · verified · last seen 2026-12-31
+- P3 C3 DUP-004 · brewery-keg-customer-balances-read · verified · last seen 2026-12-31
+- P3 C3 DUP-002 · invoice-local-paid-sum · verified · last seen 2026-12-31
+- P3 C3 CON-002 · standing-allocation-rounds-to-zero · verified · last seen 2026-12-31
+- P3 C3 DUP-002 · tap-keg-opening-fill-levels · verified · last seen 2026-12-31
+- P3 C3 CON-002 · receipt-preview-decimal-arithmetic · verified · last seen 2026-12-31
+- P3 C3 DUP-002 · invoice-local-paid-total · verified · last seen 2026-12-31
+- P3 C3 DUP-002 · return-reason-list · verified · last seen 2026-12-31
+- P3 C0 CON-005 · edit-draft-whole-quantity · observed · last seen 2026-12-31
+- P3 C0 CON-005 · order-line-edit-whole-quantity · observed · last seen 2026-12-31
+- P3 C3 CON-008 · transfer-stop-keg-size · verified · last seen 2026-12-31
+- P3 C3 CON-008 · transfer-stop-material-unit · verified · last seen 2026-12-31
+- P3 C3 DUP-002 · tap-keg-closing-fill-levels · verified · last seen 2026-12-31
 
-Blind agreement (public): 23 unique; both in the same group 6, A only 7, B only 10, different groups only 0. Conflicting assessments across all reviews: 0. Repeatability: no comparable history. Persistence (consecutive blind confirmations): 4 at 1/3, 0 at 2/3, 0 at 3/3.
+Blind agreement (public): 17 unique; both in the same group 2, A only 7, B only 8, different groups only 0. Conflicting assessments across all reviews: 0. Evidence-only matches: 2 (no filing credit). Repeatability: no comparable history. Persistence (consecutive blind confirmations): 0 at 1/3, 0 at 2/3, 0 at 3/3.
 
 Issue rules: DUP-002
