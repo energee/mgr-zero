@@ -120,6 +120,35 @@ describe("a buyer places an order (#2798)", { concurrent: false }, () => {
     expect(result).toEqual({ placed: "saved", rival: "saved" });
   });
 
+  describe("while staff edit the package (#2927)", () => {
+    const edit = (fromStock: boolean): Statement => ({
+      text: "select public.update_sku($1,$2,true,null,$3,p_batch_share => 0.6,p_portal_from_stock => $4,p_keep_upc => true)",
+      values: [s.breweryId, s.kegs[0], uuid(), fromStock],
+    });
+
+    it("waits for checkout before editing the share, and neither retry writes again", async () => {
+      const place = await reviewed([{ sku_id: s.kegs[0], qty: 1 }]);
+      const change = edit(true);
+      expect(await race(atSource(), place, change)).toEqual({ placed: "saved", rival: "saved", rivalWaited: true });
+
+      await runCommand("update_sku", { skuId: s.kegs[0], active: true, batchShare: 0.4 }, s.staff);
+      const retry = await (await staffSession(s.staff.userId, false)).query(change);
+      expect(retry.rows[0].update_sku.batch_share).toBe(0.6);
+      expect((await admin.from("skus").select("batch_share").eq("id", s.kegs[0]).single().throwOnError()).data.batch_share).toBe(0.4);
+      await (await staffSession(s.buyer.id, false)).query(place);
+      expect(sql(`select status from public.orders where brewery_id='${s.breweryId}'`)).toEqual(["submitted"]);
+    });
+
+    it("rechecks a withdrawn offer when the editor goes first", async () => {
+      // Key share stops update_sku at the SKU but lets checkout's no-key-update through.
+      const sku = { text: "select 1 from public.skus where id=$1 for key share", values: [s.kegs[0]] };
+      const result = await raceBehind(sku, edit(false), await reviewed([{ sku_id: s.kegs[0], qty: 1 }]));
+      expect(result).toEqual({ rival: "saved", placed: expect.stringMatching(/not orderable from stock/) });
+      expect(sql(`select id from public.orders where brewery_id='${s.breweryId}'`)).toEqual([]);
+    });
+  });
+
+
   // A sale in Square is matched to a beer one at a time, in the sequence it arrives.
   describe("while Square sales are matched to beers", () => {
     const soldAt = "2030-01-01T12:00:00Z", merchant = `merchant-${uuid()}`;

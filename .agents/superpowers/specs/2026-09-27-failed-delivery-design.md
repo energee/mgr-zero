@@ -41,7 +41,11 @@ the full quantity.
   Warehouse never creates credits.
 - A return counts in the month it is checked in. State totals net it against the original
   destination through `source_movement_id`.
-- Shipping a keg posts `shipped`. Checking in a refused keg posts `returned` (#815).
+- Shipping a keg posts `shipped`. Checking in refused keg beer posts `returned` only up to the
+  customer's recorded holding for that pool and size (#815, #2749); the beer check-in still succeeds.
+  If a previously Lost shell is physically back in the bin but missing from its shell count after
+  check-in, staff record Found without a customer for the missing quantity. Found restores bin stock,
+  not customer Lost history or any deposit mismatch after a refund.
 
 ## Correcting a mistaken refusal
 
