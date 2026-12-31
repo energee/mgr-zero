@@ -36,7 +36,7 @@ describe("integration transport failure boundaries", () => {
     const date = "2026-12-01T00:00:00Z";
     dbRpc.mockResolvedValueOnce({ error: null, data: {
       actorId: ctx.userId, requestId, connectionId, merchantId: "seller", credentialVersion: 1,
-      startsAt: date, endsAt: "2026-12-02T00:00:00Z", locationsCaptured: true,
+      startsAt: date, endsAt: "2026-12-02T00:00:00Z", resumeFrom: null, locationsCaptured: true,
       locationIds: ["L1"], locationOffset: 0, cursor: "page-2", pages: 1,
     } });
     boundary.tokens.mockResolvedValueOnce({ accessToken: "access", connectionId, credentialVersion: 1 });
