@@ -31,7 +31,8 @@ describe("release digest", () => {
       "  Your usual: 4 × Sixtel, 10 × Case",
       "  You can order 2.3 bbl more of this batch until Dec 2.",
       "",
-      "Review and submit: https://mgr.test/portal/pre-order?suggested=1",
+      "Pre-order may round quantities up to full pallet layers and adjust them based on current availability and what’s in your cart.",
+      "Review suggested order: https://mgr.test/portal/pre-order?suggested=1",
     ].join("\n"));
   });
 

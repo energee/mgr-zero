@@ -64,7 +64,8 @@ export function buildReleaseDigests(rows: DigestRow[], portalUrl: string): Diges
       ...section("NEW THIS WEEK", fresh.flatMap((beer) => [`${beer.brand} · ${beer.dates}`, `  ${beer.packages.join(", ")}`, ...[beer.usual, limit(beer)].filter((line) => line !== undefined).map((line) => `  ${line}`)])),
       ...section("LIMITS LIFTING SOON", lifting.map((beer) => `${beer.brand} · ${beer.dates}: the limit lifts ${formatMonthDay(beer.liftsOn!)}. ${limit(beer)}`)),
       ...section("OPEN TO EVERYONE", open.map((beer) => `${beer.brand} · ${beer.dates}`)),
-      `Review and submit: ${portalUrl}/portal/pre-order?suggested=1`,
+      "Pre-order may round quantities up to full pallet layers and adjust them based on current availability and what’s in your cart.",
+      `Review suggested order: ${portalUrl}/portal/pre-order?suggested=1`,
     ].join("\n");
     const news = fresh.length ? `${plural(fresh.length, "new beer")} to pre-order` : "pre-orders open this week";
     // An email subject cannot hold a line break, which an imported name may.
