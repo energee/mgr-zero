@@ -109,8 +109,6 @@ function answer(answers: Record<string, Answer>, answered: Promise<void> = Promi
     return { id: name === "update_purchase_order" ? "draft" : "saved" };
   });
 }
-/** Another request of the same kind has no answer yet, so a save stops before it is sent. */
-const block = (name: string) => beginRecovery(sessionStorage, context, "/elsewhere", name, { another: "order" });
 const discard = () => readRecoveries(sessionStorage, context).forEach(request => discardRecovery(sessionStorage, context, request.requestId));
 
 function failDraftStorage() {
@@ -159,7 +157,11 @@ describe.each([
     const page = open(href);
     page.controls().quantity(0, "13");
     await settle();
-    if (ending === "is blocked") block(create);
+    if (ending === "is blocked") {
+      // Creates share one lock; an edit blocks only another save of this draft.
+      const pending = href === EDIT ? { poId: draft.id, vendorId: vendor.id } : { vendorId: vendor.id };
+      beginRecovery(sessionStorage, context, "/elsewhere", create, pending);
+    }
     answer(answers);
     page.save(button);
     await settle();
