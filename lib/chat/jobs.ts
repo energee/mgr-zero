@@ -351,7 +351,6 @@ export async function cleanupChatState({ now = new Date(), pool = chatStatePool(
 export type SlackInteraction = {
   team: { id: string }; user: { id: string }; type: string; trigger_id?: string;
   actions?: { action_id: string; value?: string }[];
-  container?: { type: string; channel_id: string; message_ts: string };
   view?: { id: string; callback_id: string; private_metadata?: string; state?: { values?: Record<string, Record<string, { value?: string; selected_option?: { value: string } }>> } };
 };
 export const SLACK_ACTION_IDS = ["mgr_open", "mgr_snooze", "mgr_mute_reason", "mgr_preferences", "mgr_refresh", "mgr_unlink"];
@@ -385,13 +384,6 @@ export async function consumeSlackInteraction(p: SlackInteraction) {
   const values = p.view?.state?.values ?? {};
   const field = (name: string) => values[name]?.[name]?.selected_option?.value ?? values[name]?.[name]?.value ?? "";
   const input: Record<string, Json> = {};
-  // Only a signed message action can identify a lost DM. The RPC binds its
-  // one-time intent to the installation, actor and original delivery.
-  const container = p.container;
-  if (action === "mgr_snooze" && container?.type === "message") {
-    input.channel = container.channel_id;
-    input.ts = container.message_ts;
-  }
   if (action === "mgr_save_preferences") {
     const reason = field("reason");
     const enabled = field("enabled");
