@@ -425,10 +425,10 @@ export async function recordSquareSalesPage(
   const row = data as Record<string, unknown> | null;
   if (row?.complete === true) return row as SquareSalesSyncResult;
   if (!row || row.complete !== false || !Array.isArray(row.locationIds) || typeof row.locationOffset !== "number"
-    || (row.cursor !== null && typeof row.cursor !== "string") || typeof row.pages !== "number") {
+    || typeof row.startsAt !== "string" || (row.cursor !== null && typeof row.cursor !== "string") || typeof row.pages !== "number") {
     throw new Error("Square sales continuation was invalid");
   }
-  return { ...start, locationIds: row.locationIds as string[], locationOffset: row.locationOffset,
+  return { ...start, startsAt: row.startsAt, locationIds: row.locationIds as string[], locationOffset: row.locationOffset,
     cursor: row.cursor as string | null, pages: row.pages };
 }
 

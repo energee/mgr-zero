@@ -914,6 +914,8 @@ export async function syncSquareSales(ctx: Ctx, requestId: string, client: Squar
       locationIds, cursor: start.cursor, nextCursor: page.nextCursor, ...normalized,
     });
     if ("complete" in stored) return stored;
+    // A cursor must keep its query; only a new location group resets the search window.
+    if (stored.locationOffset === start.locationOffset) stored.startsAt = start.startsAt;
     start = stored;
   }
 }
