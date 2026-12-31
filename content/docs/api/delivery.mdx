@@ -35,7 +35,7 @@ original order, with everything still refused.
 
 On an on-delivery invoice the call adds the beer to the stop's invoice at the order's
 prices, or creates that invoice after a full refusal. If that invoice was sent to
-QuickBooks, paid, credited, written off or is dated in a filed period, the call returns
+QuickBooks, paid, credited, written off or is dated in or before a filed period, the call returns
 `400 bad_request` with the reason and changes nothing.
 
 `get_delivery_stop` returns the `refused` and `corrected` quantity of each line,

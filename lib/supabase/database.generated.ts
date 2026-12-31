@@ -6202,6 +6202,9 @@ isOneToOne: false
               "brewery_id": string,"connection_id": string,"external_order_id": string,"source_version": number
             }[]
                            },
+"pos_variation_was_published":
+{ Args: { "p_brewery": string,"p_connection": string,"p_item": string,"p_variation": string }; Returns: boolean
+                           },
 "prepare_slack_proposal":
 { Args: { "p_actor": string,"p_brewery": string,"p_client": string,"p_command": string,"p_message": string,"p_roles": (Database["public"]['Enums']["staff_role"])[],"p_run": string }; Returns: string
                            },
@@ -6728,7 +6731,7 @@ isOneToOne: false
 { Args: { "p_brewery": string,"p_id": string,"p_name": string,"p_request_id": string,"p_uses": (Database["public"]['Enums']["location_kind"])[] }; Returns: Json
                            },
 "update_packaging_run":
-{ Args: { "p_brewery": string,"p_occupancy": string,"p_outputs": Json,"p_request_id": string,"p_run": string,"p_started_at": string }; Returns: Json
+{ Args: { "p_brewery": string,"p_occupancy": string,"p_outputs": Json,"p_request_id": string,"p_require_unstarted"?: boolean,"p_run": string,"p_started_at": string }; Returns: Json
                            },
 "update_purchase_order":
 { Args: { "p_brewery": string,"p_expected_on": string,"p_lines": Json,"p_po": string,"p_request_id": string,"p_vendor": string }; Returns: Json

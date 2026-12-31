@@ -540,7 +540,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `command` · admin, brewer
 
-Release a physically empty tank while its final packaging counts are pending; keeps the original tank stay and posts no stock or loss
+Release a physically empty tank, either at exactly zero after counts close or while its final counts are pending; keeps the original tank stay and posts no stock or loss. Zero requires no unfinished run and leaves no reconciliation pending.
 
 | Field | Type | Required |
 | --- | --- | --- |
@@ -662,6 +662,7 @@ Revise a planned run: pick the tank it draws from, replace the planned units, or
 | `occupancyId` | uuid | no |
 | `outputs` | array of object | no |
 | `startedAt` | string | no |
+| `requireUnstarted` | boolean | no |
 
 ```bash
 curl -X POST "$MGR_URL/api/command" \
