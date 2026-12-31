@@ -33,6 +33,8 @@ const pageState = vi.hoisted(() => ({
   unsent: 0,
   failing: [] as string[],
   taps: [] as { sku_id: string; sku_name: string }[],
+  skus: [] as { id: string; name: string; active: boolean; format_volume: { bbl_per_unit: number } }[],
+  stock: [] as { skuId: string; qty: number | string }[],
   priorCount: null as { id: string; counted_on: string } | null,
   receiptLines: null as Record<string, unknown>[] | null,
 }));
@@ -49,18 +51,19 @@ vi.mock("@/lib/auth/request-context", () => ({
 vi.mock("@/lib/mgr/sidebar-state", () => ({ sidebarOpenFromCookie: async () => true }));
 vi.mock("@/app/(auth)/actions", () => ({ switchBrewery: async () => undefined }));
 vi.mock("@/lib/mgr/page-query", async importOriginal => {
-  const runPageQuery = async (name: string) => {
+  const runPageQuery = async (name: string, input?: { taproomLocationId?: string }) => {
     pageState.calls.push(name);
     switch (name) {
       case "get_today": return [];
-      case "get_beer_overview": return { fgShortages: 0, taproomBelowPar: 0, openTaps: 0, openOccupancies: 0, kegsOut: 0 };
+      case "get_beer_overview": return input?.taproomLocationId ? { taproomStock: pageState.stock } : { fgShortages: 0, taproomBelowPar: 0, openTaps: 0, openOccupancies: 0, kegsOut: 0 };
       case "list_open_taps": return pageState.taps;
-      case "list_tap_history": case "list_skus": return [];
+      case "list_tap_history": return [];
+      case "list_skus": return pageState.skus;
       case "list_bins": return [{ id: "dry", name: "Dry", for_taproom: false }, { id: "bin", name: "Cold", for_taproom: true }];
       case "get_taproom_variance": return { as_of: "2026-10-16T12:00:00Z", reason: null, rows: [], periods: [] };
       case "list_locations": return [{ id: "tap", name: "Taproom", uses: ["taproom"] }];
       case "get_notification_preferences": return { preferences: [], quietStart: null, quietEnd: null, timezone: "America/New_York", link: null, installationActive: false, breweryQuietHours: null };
-      case "get_taproom_count_snapshot": return { revision: "revision", counted_on: "2026-10-16", prior_count: pageState.priorCount };
+      case "get_taproom_count_snapshot": return { revision: "revision", counted_on: "2026-10-16", prior_count: pageState.priorCount, lines: [] };
       case "get_taproom_print_labels": return [{ bin_id: "bin", sku_id: "sku", lot_id: "lot", lot_code: "LOT-797" }];
       case "get_taproom_draft_projection": return null;
       case "list_taproom_counts": return [];
@@ -87,7 +90,7 @@ vi.mock("@/lib/mgr/page-query", async importOriginal => {
   };
 });
 
-beforeEach(() => { Object.assign(pageState, { roles: ["taproom"], calls: [], taps: [], priorCount: null, receiptLines: null, failing: [], unsent: 0, quickBooks: { connected: false, state: "disconnected", realmLabel: null } }); });
+beforeEach(() => { Object.assign(pageState, { roles: ["taproom"], calls: [], taps: [], skus: [], stock: [], priorCount: null, receiptLines: null, failing: [], unsent: 0, quickBooks: { connected: false, state: "disconnected", realmLabel: null } }); });
 
 function includesElement(value: unknown, type: unknown): boolean {
   if (Array.isArray(value)) return value.some(child => includesElement(child, type));
@@ -244,6 +247,19 @@ describe("live page exclusion decisions", () => {
   it("tells the tap board the name of the location's taproom bin", async () => {
     const page = await TapBoardPage({ searchParams: Promise.resolve({ location: "tap" }) });
     expect(page.props.navigation.taproomBin).toBe("Cold");
+  });
+
+  it("uses whole-location stock and retains zero-stock and inactive swap choices", async () => {
+    pageState.skus = [
+      { id: "porter", name: "Porter", active: true, format_volume: { bbl_per_unit: .5 } },
+      { id: "stout", name: "Stout", active: false, format_volume: { bbl_per_unit: .25 } },
+    ];
+    pageState.stock = [{ skuId: "porter", qty: "5" }];
+    const page = await TapBoardPage({ searchParams: Promise.resolve({ location: "tap" }) });
+    expect(page.props.skus).toEqual([
+      { id: "porter", name: "Porter", nominalBbl: .5, active: true, here: 5 },
+      { id: "stout", name: "Stout", nominalBbl: .25, active: false, here: 0 },
+    ]);
   });
 
   it("reads invoice questions with the actual registry's union permission", async () => {

@@ -10,7 +10,7 @@ export const complianceMonthsDemo: ComplianceMonthsViewModel = {
   cadences: ["Monthly", "Quarterly", "Annual"],
   cadence: 0,
   months: [
-    { key: "2026-09", title: "September 2026", detail: "In progress · File after the month ends", tone: "w" },
+    { key: "2026-09", title: "September 2026", detail: "In progress · File after the month ends" },
     { key: "2026-08", title: "August 2026", detail: "Needs amendment · Filed Sep 2, 2026", tone: "w" },
     { key: "2026-07", title: "July 2026", detail: "Filed Aug 4, 2026 · 38.75 bbl taxpaid", tone: "ok" },
   ],

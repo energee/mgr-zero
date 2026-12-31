@@ -487,6 +487,91 @@ describe("generate_compliance_report", () => {
     expect(first.lines.find(line => line.class === "can")!.in).toBe(18);
   });
 
+  it("blocks missing opening stock and stock entered before the books open, then files with the correct basis (#2682)", async () => {
+    const brewery = await makeBrewery();
+    const owner = await makeStaffCtx(brewery.id);
+    const { skuId } = await seedCatalog(brewery.id, { packageType: "keg", bblPerUnit: 0.5 });
+    const location = await seedLocation(brewery.id);
+    const wholesale = await channelId(brewery.id, "Wholesale");
+    const base = { brewery_id: brewery.id, sku_id: skuId, location_id: location.id, bin_id: location.binId, created_by: owner.userId };
+    insertFixture("inventory_movements", {
+      ...base, qty: -10, type: "sale_removal", sale_channel_id: wholesale, tax_treatment: "taxable", dest_state: "PA", created_at: "2026-11-12T12:00:00Z",
+    });
+    const period = { jurisdiction: "TTB", periodStart: "2026-11-01", periodEnd: "2026-11-30" };
+    const missing = await runCommand("generate_compliance_report", period, owner) as Report;
+    expect(missing.figures.lines.find(line => line.class === "keg")).toMatchObject({ begin: 0, in: 0, out: 5, end: -5 });
+    expect(missing.figures.balances).toBe(false);
+    expect(missing.warnings).toEqual(["keg has negative stock"]);
+    await expect(runCommand("file_compliance_report", period, owner)).rejects.toThrow(/keg has negative stock/);
+
+    insertFixture("inventory_movements", { ...base, qty: 30, type: "opening_balance", created_at: "2026-10-30T12:00:00Z" });
+    await runCommand("set_books_opened_on", { booksOpenedOn: "2026-11-01" }, owner);
+    const blocked = await runCommand("generate_compliance_report", period, owner) as Report;
+    expect(blocked.figures.lines.find(line => line.class === "keg")).toMatchObject({ begin: 0, in: 0, out: 5, end: -5 });
+    expect(blocked.figures.balances).toBe(false);
+    expect(blocked.warnings).toEqual(["keg has negative stock"]);
+    await expect(runCommand("file_compliance_report", period, owner)).rejects.toThrow(/keg has negative stock/);
+    const requestId = crypto.randomUUID();
+    const direct = await owner.db.rpc("file_compliance_report", {
+      p_brewery: brewery.id, p_jurisdiction: "TTB", p_start: period.periodStart,
+      p_end: period.periodEnd, p_note: null, p_request_id: requestId,
+    });
+    expect(direct.error?.message).toMatch(/keg has negative stock/);
+    expect(sql(`select count(*) from report_filings where brewery_id='${brewery.id}'`)).toEqual(["0"]);
+    expect(sql(`select count(*) from private.command_requests where actor_id='${owner.userId}' and request_id='${requestId}'`)).toEqual(["0"]);
+
+    await runCommand("set_books_opened_on", { booksOpenedOn: "2026-10-30" }, owner);
+    const corrected = await runCommand("generate_compliance_report", period, owner) as Report;
+    expect(corrected.figures.lines.find(line => line.class === "keg")).toMatchObject({ begin: 15, in: 0, out: 5, end: 10 });
+    expect(corrected.figures.balances).toBe(true);
+    expect(corrected.warnings).toEqual([]);
+    const filed = await runCommand("file_compliance_report", period, owner) as { id: string; figures: Report["figures"] };
+    expect(filed.figures).toEqual(corrected.figures);
+
+    // Corrections must record a bad basis as well as its remedy, without rewriting the filed figures.
+    for (const [expectedBooksOpenedOn, booksOpenedOn] of [["2026-10-30", "2026-11-01"], ["2026-11-01", "2026-10-30"]]) {
+      await runCommand("correct_reporting_basis", { expectedBooksOpenedOn, booksOpenedOn, reason: "Review opening stock reporting basis" }, owner);
+    }
+    const amendments = sql(`select concat_ws('|', old_figures->>'balances', new_figures->>'balances')
+      from report_basis_amendments where filing_id='${filed.id}'`);
+    expect(amendments.sort()).toEqual(["false|true", "true|false"]);
+    expect((await owner.db.from("report_filings").select("figures").eq("id", filed.id).single().throwOnError()).data?.figures).toEqual(filed.figures);
+    expect(sql(`select count(*) from inventory_movements where brewery_id='${brewery.id}'`)).toEqual(["2"]);
+  });
+
+  it.each(["keg", "can", "bottle"] as const)("blocks a negative %s beginning even when ending stock is positive and books have no start date (#2682)", async packageType => {
+    const brewery = await makeBrewery();
+    const owner = await makeStaffCtx(brewery.id);
+    const { skuId } = await seedCatalog(brewery.id, { packageType, bblPerUnit: 0.5 });
+    const location = await seedLocation(brewery.id);
+    const base = { brewery_id: brewery.id, sku_id: skuId, location_id: location.id, bin_id: location.binId, created_by: owner.userId };
+    insertFixture("inventory_movements", [
+      { ...base, qty: -2, type: "adjustment", occurred_on: "2025-08-31" },
+      { ...base, qty: 4, type: "production_in", occurred_on: "2025-09-01" },
+    ]);
+    const report = await runCommand("generate_compliance_report", PERIOD, owner) as Report;
+    expect(report.figures.lines.find(line => line.class === packageType)).toMatchObject({ begin: -1, in: 2, out: 0, end: 1 });
+    expect(report.figures.balances).toBe(false);
+    expect(report.warnings).toEqual([`${packageType} has negative stock`]);
+    await expect(runCommand("file_compliance_report", PERIOD, owner)).rejects.toThrow(/has negative stock/);
+  });
+
+  it("allows a negative eight-decimal stock tail that rounds to zero in both Begin and End (#2682)", async () => {
+    const brewery = await makeBrewery();
+    const owner = await makeStaffCtx(brewery.id);
+    const { skuId } = await seedCatalog(brewery.id, { packageType: "keg", bblPerUnit: 0.00000001 });
+    const location = await seedLocation(brewery.id);
+    insertFixture("inventory_movements", {
+      brewery_id: brewery.id, sku_id: skuId, location_id: location.id, bin_id: location.binId,
+      created_by: owner.userId, qty: -1, type: "adjustment", occurred_on: "2025-08-31",
+    });
+    const report = await runCommand("generate_compliance_report", PERIOD, owner) as Report;
+    expect(report.figures.lines.find(line => line.class === "keg")).toMatchObject({ begin: 0, in: 0, out: 0, end: 0 });
+    expect(report.figures.balances).toBe(true);
+    expect(report.warnings).toEqual([]);
+    expect(await runCommand("file_compliance_report", PERIOD, owner)).toMatchObject({ figures: report.figures });
+  });
+
   it("cross-foots every package class from the ledger and keys removals by frozen tax treatment", async () => {
     const r = await runCommand("generate_compliance_report", PERIOD, sales) as Report;
     const by = Object.fromEntries(r.figures.lines.map((l) => [l.class, l]));

@@ -36,6 +36,7 @@ needs neither the route nor its secret. Its failures log the same categories and
 leave the row queued.
 
 `POST /api/email/jobs/deliver` sends at most ten emails a call.
+Due order confirmations go before weekly emails, oldest first within each group.
 `.github/workflows/hosted-jobs.yml` calls it hourly, at minute 23, to retry failures
 and to catch rows queued outside a request. Nothing time-critical waits for it. The
 scheduler is GitHub Actions, chosen when Vercel's Hobby plan ran cron at most daily.
@@ -46,8 +47,10 @@ open issue without hourly comments.
 Measured capacity, lease and burst drain times are in
 [worker capacity, 2026-10-23](worker-capacity-local-2026-10-23.md).
 
-Removed buyers or changed addresses suppress pending mail. Historical confirmations
-are not backfilled, and a failed email does not undo a confirmed order.
+Removed buyers or changed addresses suppress pending mail. Before each attempt,
+MGR also suppresses confirmations for orders already cancelled. It cannot recall
+mail already sent. Historical confirmations are not backfilled, and a failed
+email does not undo a confirmed order.
 
 ## Weekly release digest
 

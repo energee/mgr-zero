@@ -59,6 +59,11 @@ describe("Compliance months", () => {
     expect(page).not.toMatch(/ready to review|no activity|file once/i);
   });
 
+  it.each(["2026-09", "2026-Q3", "2026"])("does not mark the in-progress %s as needing attention", (key) => {
+    expect(periodRow(key, undefined, "2026-09-15", DEMO_TIME_ZONE, true).tone).toBeUndefined();
+    expect(periodRow(key, undefined, "2027-01-01", DEMO_TIME_ZONE, false).tone).toBe("w");
+  });
+
   it("an ended, unfiled period with no report activity reads No activity; activity changes no other row (#1209)", () => {
     const today = "2026-09-15";
     expect(periodRow("2026-07", undefined, today, DEMO_TIME_ZONE, false)).toEqual({ key: "2026-07", title: "July 2026", detail: "Not filed · No activity", tone: "w" });
