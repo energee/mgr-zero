@@ -39,8 +39,9 @@ describe("release digest", () => {
 
   it.each([
     row(),
+    row({ suggested_qty: 4, limit_left_bbl: 0, limit_lifts_on: "2026-12-02" }),
     row({ new_this_week: false, ships_from: "2026-12-02", suggested_qty: 10 }),
-  ])("uses a neutral link when no quantities are shown (new: $new_this_week)", (beer) => {
+  ])("uses a neutral link when no quantities are shown (suggested: $suggested_qty)", (beer) => {
     const [digest] = buildReleaseDigests([beer], "https://mgr.test");
     expect(digest.text).not.toContain("Your usual");
     expect(digest.text).not.toContain("pallet layers");

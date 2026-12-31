@@ -58,7 +58,7 @@ export function buildReleaseDigests(rows: DigestRow[], portalUrl: string): Diges
       return `You have reached your limit on this batch until ${until}.`;
     };
     const section = (title: string, lines: string[]) => (lines.length ? [title, ...lines, ""] : []);
-    const hasUsual = fresh.some((beer) => beer.usual);
+    const hasUsual = held.values().some((qty) => qty > 0);
     const text = [
       `Pre-orders from ${first.brewery_name} for ${first.customer_name}`, "",
       ...section("NEW THIS WEEK", fresh.flatMap((beer) => [`${beer.brand} · ${beer.dates}`, `  ${beer.packages.join(", ")}`, ...[usual(beer), limit(beer)].filter((line) => line !== undefined).map((line) => `  ${line}`)])),
