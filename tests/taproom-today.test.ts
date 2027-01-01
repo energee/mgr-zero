@@ -12,9 +12,14 @@ it("shows permitted Taproom exits from observed facts without inventing due poli
     ["Variance · 4 weeks", "Review", `/taproom/variance?location=${location.id}&weeks=4`],
   ]);
   expect(rows[0].detail).toContain("no open kegs observed");
-  expect(rows[1].detail).toContain("last saved Sep 7, 2026 at 10:00 AM");
+  expect(rows[1].detail).toBe("Main taproom · last saved Sep 7, 2026, 10:00 AM");
   expect(rows[2].detail).toContain("0 bbl expected minus actual");
   expect(JSON.stringify(rows)).not.toMatch(/overdue|shift/i);
+});
+
+it("keeps a backdated count separate from when it was saved in the brewery", () => {
+  const rows = taproomTodayRows(location, [], [{ counted_on: "2026-09-07", created_at: "2026-09-09T01:30:00Z" }], report, "America/New_York");
+  expect(rows[1].detail).toBe("Main taproom · counted Sep 7, 2026 · last saved Sep 8, 2026, 9:30 PM");
 });
 
 it("keeps unavailable variance distinct from observed zero", () => {

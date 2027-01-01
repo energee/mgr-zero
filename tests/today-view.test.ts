@@ -163,7 +163,7 @@ describe("Today due times", () => {
 
   it("adds no clock time to a date-only deadline such as a ship date", () => {
     const model = toTodayViewProps({ items: [{ ...item("1", "2026-10-08T04:00:00Z", "pick_due"), subjectType: "order", detail: "pick due · ships Oct 8, 2026" }], timeZone, now });
-    expect(model.rows[0]).toMatchObject({ ships: "Oct 8", detail: "", dueAt: "2026-10-08T04:00:00Z" });
+    expect(model.rows[0]).toMatchObject({ ships: "Oct 8, 2026", detail: "", dueAt: "2026-10-08T04:00:00Z" });
   });
 
   it("marks a ship or route date before the brewery's today as overdue (#993)", () => {
@@ -174,16 +174,16 @@ describe("Today due times", () => {
       { ...item("3", "2026-10-07T04:00:00Z", "submitted_order"), subjectType: "order", detail: "submitted · ships Oct 7, 2026" },
     ], timeZone, now });
     expect(model.rows.map((r) => [r.ships, r.overdue, r.warning])).toEqual([
-      ["Oct 7", true, true],
-      ["Oct 8", undefined, false],
-      ["Oct 7", true, true],
+      ["Oct 7, 2026", true, true],
+      ["Oct 8, 2026", undefined, false],
+      ["Oct 7, 2026", true, true],
     ]);
   });
 
   it("Warehouse Today draws an overdue pick row with the attention dot (#1037)", () => {
     // The test input builds this row through toTodayViewProps from a get_today item.
     const row = todayWarehouse.rows.find((r) => r.title === "ORD-0228");
-    expect(row).toMatchObject({ customer: "Hillside Tavern", state: "Pick due", overdue: true, ships: "Sep 2", amount: "$1,240.00", detail: "", verb: "Pick", warning: true, icon: "package" });
+    expect(row).toMatchObject({ customer: "Hillside Tavern", state: "Pick due", overdue: true, ships: "Sep 2, 2026", amount: "$1,240.00", detail: "", verb: "Pick", warning: true, icon: "package" });
     expect(row?.href).toBeUndefined();
   });
 
@@ -204,8 +204,8 @@ describe("Today order rows", () => {
       order("restock_due", null, "restock staged beer", 1200),
     ], timeZone, now });
     expect(model.rows.map((r) => [r.ships, r.amount, r.detail])).toEqual([
-      ["Oct 8", "$240.50", "changed after pick"],
-      ["Oct 8", "$0.00", ""],
+      ["Oct 8, 2026", "$240.50", "changed after pick"],
+      ["Oct 8, 2026", "$0.00", ""],
       [undefined, undefined, "no ship date"],
       [undefined, "$12.00", "restock staged beer"],
     ]);
