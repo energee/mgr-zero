@@ -224,9 +224,11 @@ curl -X POST "$MGR_URL/api/command" \
 
 `query` · admin, sales
 
-The keys of the recent month, quarter and year periods holding any row the period report reads (a finished-goods movement, cellar removal or invoice line); a recent period not listed has no activity
+The keys of the requested month, quarter and year periods holding any row the period report reads (a finished-goods movement, cellar removal or invoice line); an inspected period not listed has no activity. Omit periods to inspect recent periods of every cadence
 
-Takes no input.
+| Field | Type | Required |
+| --- | --- | --- |
+| `periods` | array of string | no |
 
 ```bash
 curl -X POST "$MGR_URL/api/command" \
@@ -239,7 +241,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `query` · admin, sales
 
-Filed snapshots, newest period first, optionally one jurisdiction and exact period, or all snapshots overlapping a complete period when overlapping is true, plus the brewery's today and books-opened date; which recent periods hold activity is list_compliance_active_periods
+Filed snapshots, newest period first, optionally one jurisdiction and exact period, or all snapshots overlapping a complete period when overlapping is true, plus the brewery's today and books-opened date; activity for displayed periods is list_compliance_active_periods
 
 | Field | Type | Required |
 | --- | --- | --- |

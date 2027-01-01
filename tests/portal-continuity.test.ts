@@ -15,7 +15,7 @@ describe("portal continuity", () => {
     expect(cartLines({ [id]: "" })).toEqual([]);
   });
   it("takes a reorder's lines and ship-to, but not its old PO, note or date", () => {
-    const saved = { order: { id, order_no: 5, status: "draft", ship_to_id: id, po_number: "old", note: "old note", requested_ship_date: "2020-01-01" }, lines: [{ sku_id: id, qty_ordered: 2 }, { sku_id: "removed", qty_ordered: 3, skus: { name: "Old lager" } }] };
+    const saved = { order: { id, order_no: 5, status: "draft", ship_to_id: id, po_number: "old", note: "old note", requested_ship_date: "2020-01-01" }, lines: [{ id, sku_id: id, qty_ordered: 2 }, { id: "removed-line", sku_id: "removed", qty_ordered: 3, skus: { name: "Old lager" } }] };
     expect(reorderFrom(saved, [{ skuId: id }], [{ id }])).toEqual({ orderNo: "ORD-0005", shipToId: id, lines: [{ skuId: id, qty: 2 }], removed: ["Old lager"] });
     // The old ship-to is gone, so the cart keeps its own.
     expect(reorderFrom(saved, [{ skuId: id }], []).shipToId).toBeNull();
@@ -72,18 +72,21 @@ describe("portal continuity", () => {
     expect(reorderNotice(reorder, { ...unchanged, added: 2, skipped: ["pils"] })).toBe("Added 2 items from ORD-0005.");
   });
   it("gives a draft a new version when its order changes, not when something on it is renamed (#2515)", () => {
-    const line = { sku_id: id, qty_ordered: 2, release_id: null, skus: { name: "Pils" } };
-    const other = { ...line, sku_id: "other", skus: { name: "Stout" } };
+    const line = { id, sku_id: id, qty_ordered: 2, release_id: null, skus: { name: "Pils" } };
+    const other = { ...line, id: "other-line", sku_id: "other", skus: { name: "Stout" } };
     const saved = { order: { id, order_no: 5, status: "draft", ship_to_id: id, po_number: "PO-1", note: null, requested_ship_date: null }, lines: [line, other] };
     const version = (over: Partial<typeof saved>) => reconcilePortalOrder({ ...saved, ...over }, [], []).version;
     // A rename can also change the order the lines are read in.
     expect(version({ lines: [{ ...other, skus: { name: "A stout" } }, line] })).toBe(version({}));
     expect(version({ lines: [{ ...line, qty_ordered: 3 }, other] })).not.toBe(version({}));
     expect(version({ order: { ...saved.order, po_number: "PO-2" } })).not.toBe(version({}));
+    expect(version({ lines: [{ ...line, id: "saved-again" }, other] })).not.toBe(version({}));
+    // Keep even lines no longer offered: the concurrency check covers the whole saved draft.
+    expect(reconcilePortalOrder(saved, [], []).expectedLines).toEqual({ [id]: 2, "other-line": 2 });
   });
   it("keeps a draft line's release while it is still offered", () => {
     const release = "22222222-2222-4222-8222-222222222222";
-    const saved = { order: { id, order_no: 5, status: "draft", ship_to_id: id, po_number: null, note: null, requested_ship_date: null }, lines: [{ sku_id: id, qty_ordered: 2, release_id: release }] };
+    const saved = { order: { id, order_no: 5, status: "draft", ship_to_id: id, po_number: null, note: null, requested_ship_date: null }, lines: [{ id, sku_id: id, qty_ordered: 2, release_id: release }] };
     const offered = [{ skuId: id, releases: [{ releaseId: release }] }];
     expect(reconcilePortalOrder(saved, offered, [{ id }]).fields.lines).toEqual([{ skuId: id, qty: 2, releaseId: release }]);
     expect(reconcilePortalOrder(saved, offered, [{ id }]).releasesClosed).toEqual([]);

@@ -7,16 +7,32 @@ import type * as CommandClient from "@/lib/commands/client";
 
 // Keep the live adapter's state between renders without a browser. Commands
 // below model transport outcomes; no database behavior is replaced here.
-const hooks = vi.hoisted(() => ({ cursor: 0, values: [] as unknown[], effects: [] as (() => void)[] }));
-const transport = vi.hoisted(() => ({ send: vi.fn(), push: vi.fn(), replace: vi.fn(), refresh: vi.fn(), toast: vi.fn() }));
+const hooks = vi.hoisted(() => ({ cursor: 0, values: [] as unknown[], effects: [] as (() => void)[], cleanups: new Set<() => void>() }));
+const transport = vi.hoisted(() => ({ send: vi.fn(), suggest: vi.fn(), push: vi.fn(), replace: vi.fn(), refresh: vi.fn(), toast: vi.fn() }));
 vi.mock("react", async original => ({
   ...await original<typeof ReactModule>(),
   useSyncExternalStore: () => true,
-  useEffect: (effect: () => void, deps: unknown[]) => {
+  useEffect: (effect: () => void | (() => void), deps: unknown[]) => {
     const index = hooks.cursor++;
-    const previous = hooks.values[index] as unknown[] | undefined;
-    if (!previous || deps.some((value, i) => !Object.is(value, previous[i]))) hooks.effects.push(effect);
-    hooks.values[index] = deps;
+    type Effect = { deps: unknown[]; cleanup?: () => void; window: Window | undefined };
+    const previous = hooks.values[index] as Effect | undefined;
+    if (previous && deps.every((value, i) => Object.is(value, previous.deps[i]))) return;
+    // Hook values belong to a tab; its cleanup must use that tab's event target.
+    const next: Effect = { deps, window: typeof window === "undefined" ? undefined : window };
+    hooks.values[index] = next;
+    hooks.effects.push(() => {
+      previous?.cleanup?.();
+      const cleanup = effect();
+      if (!cleanup) return;
+      const clean = () => {
+        const currentWindow = typeof window === "undefined" ? undefined : window;
+        vi.stubGlobal("window", next.window);
+        try { cleanup(); }
+        finally { vi.stubGlobal("window", currentWindow); hooks.cleanups.delete(clean); }
+      };
+      next.cleanup = clean;
+      hooks.cleanups.add(clean);
+    });
   },
   useRef: (initial: unknown) => {
     const index = hooks.cursor++;
@@ -33,7 +49,10 @@ vi.mock("react", async original => ({
 }));
 vi.mock("next/navigation", () => ({ useRouter: () => transport }));
 vi.mock("sonner", () => ({ toast: { success: transport.toast } }));
-vi.mock("@/lib/commands/client", async original => ({ ...await original<typeof CommandClient>(), command: transport.send }));
+vi.mock("@/lib/commands/client", async original => ({
+  ...await original<typeof CommandClient>(),
+  command: (...args: Parameters<typeof CommandClient.command>) => args[1] === "portal_suggested_order" ? transport.suggest(...args) : transport.send(...args),
+}));
 
 import { Cart } from "@/app/(portal)/portal/cart";
 import { ForgetDiscardedDraft } from "@/app/(portal)/portal/orders/[id]/forget-discarded-draft";
@@ -53,7 +72,8 @@ const items = [
 ];
 const shipTos = [{ id: shipTo, label: "Dock", country: "US" }];
 const fields = { shipToId: shipTo, poNumber: "PO-7", note: "Back door", requestedShipDate: null, lines: [{ skuId: stockId, qty: 2 }, { skuId: laterId, qty: 3, releaseId }] };
-const props: ComponentProps<typeof Cart> = { items, shipTos, scope, fulfillmentSource: { id: "source", name: "Brewery" }, today: "2026-12-12", initial: { fields, draftId: orderId, version: "v1", removed: [], releasesClosed: [] } };
+const expectedLines = { ["00000000-0000-4000-8000-000000000021"]: 2, ["00000000-0000-4000-8000-000000000022"]: 3 };
+const props: ComponentProps<typeof Cart> = { items, shipTos, scope, fulfillmentSource: { id: "source", name: "Brewery" }, today: "2026-12-12", initial: { fields, draftId: orderId, expectedLines, version: "v1", legacyVersion: "legacy-v1", removed: [], releasesClosed: [] } };
 
 type MemoryStorage = Pick<Storage, "getItem" | "setItem" | "removeItem" | "key" | "length">;
 /** Keeps a cart as the page would. */
@@ -117,11 +137,14 @@ async function place(input = props) {
 
 beforeEach(() => {
   hooks.cursor = 0; hooks.values = []; hooks.effects = [];
-  transport.send.mockReset(); transport.push.mockReset(); transport.replace.mockReset(); transport.refresh.mockReset(); transport.toast.mockReset();
+  transport.send.mockReset(); transport.suggest.mockReset().mockResolvedValue([]); transport.push.mockReset(); transport.replace.mockReset(); transport.refresh.mockReset(); transport.toast.mockReset();
   session = storage(); local = storage();
   vi.stubGlobal("sessionStorage", session); vi.stubGlobal("localStorage", local);
 });
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  for (const cleanup of [...hooks.cleanups]) cleanup();
+  vi.unstubAllGlobals();
+});
 
 function quote(input: { lines: { skuId: string; qty: number }[] }) {
   return { quoteId: crypto.randomUUID(), taxStatus: "pending", subtotalCents: 200, depositCents: 0, amountBeforeTaxCents: 200, source: props.fulfillmentSource,
@@ -147,6 +170,138 @@ function submitWithLostResponse() {
     throw new Error("response lost");
   });
 }
+
+describe("saved draft concurrency", () => {
+  it.each(["save", "place"] as const)("locks a stale %s with a reason and a real latest-draft reload", async action => {
+    const load = vi.fn();
+    vi.stubGlobal("location", { assign: load });
+    transport.send.mockImplementation(async (_brewery, name, payload) => {
+      if (name === "portal_quote_order") return quote(payload);
+      throw new CommandResponseError("This draft was changed after you opened it. Reload the page, then make your change again.", 409, "conflict");
+    });
+    if (action === "save") render().shop.props.controls!.saveDraft!();
+    else await place();
+    await settled();
+    const page = render();
+    expect(page.shop.props.locked).toBe(true);
+    expect(session.getItem(portalAttemptKey(scope))).toBeNull();
+    expect(renderToStaticMarkup(page.shop.props.messages)).toContain("saved in another tab or by someone on your account");
+    const button = find(page.tree, p => p.children === "Load latest draft")!;
+    (button.props.onClick as () => void)();
+    expect(load).toHaveBeenCalledExactlyOnceWith(`/portal?draft=${orderId}`);
+    expect(transport.push).not.toHaveBeenCalled();
+    const sent = transport.send.mock.calls.find(call => call[1] === (action === "save" ? "portal_update_draft_order" : "portal_submit_quote"))!;
+    expect(sent[2]).toMatchObject({ orderId, expectedLines });
+  });
+
+  const newerPage = { ...props, initial: { ...props.initial!, version: "v2", expectedLines: { [orderId]: 9 }, fields: { ...fields, lines: [{ skuId: stockId, qty: 9 }] } } };
+  const otherPage = { ...props, initial: { ...newerPage.initial, draftId: earlierId } };
+  const recoveryPages = [{ page: "newer saved draft", input: newerPage }, { page: "Order now", input: { ...props, initial: undefined } }, { page: "another draft", input: otherPage }];
+
+  it.each(["save", "place"] as const)("keeps the edited draft baseline through a router refresh before %s", async action => {
+    render().shop.props.controls!.quantity!(stockId, "5");
+    render(newerPage);
+    transport.send.mockImplementation(async (_brewery, name, payload) => name === "portal_quote_order" ? quote(payload) : { order_id: orderId });
+    if (action === "save") render(newerPage).shop.props.controls!.saveDraft!();
+    else await place(newerPage);
+    await vi.waitFor(() => expect(transport.push).toHaveBeenCalled());
+    const sent = transport.send.mock.calls.find(call => call[1] === (action === "save" ? "portal_update_draft_order" : "portal_submit_quote"))!;
+    expect(sent[2]).toMatchObject({ orderId, expectedLines });
+    const edited = action === "save" ? sent[2] : transport.send.mock.calls.find(call => call[1] === "portal_quote_order")![2];
+    expect(edited.lines[0]).toEqual({ skuId: stockId, qty: 5 });
+  });
+
+  // A browser-only pending draft is discovered on Order now or its own page; another explicit draft stays independent.
+  it.each(recoveryPages.flatMap(page => [true, false].flatMap(tabRetry => ["save", "place"].map(action => ({ ...page, tabRetry, action })))).filter(test => test.tabRetry || test.page !== "another draft"))
+  ("keeps the recovered baseline after an expired quote on $page ($action, tab retry: $tabRetry)", async ({ input, tabRetry, action }) => {
+    submitWithLostResponse();
+    await place();
+    await settled();
+    if (!tabRetry) session.removeItem(portalAttemptKey(scope));
+    hooks.values = []; hooks.effects = [];
+    transport.send.mockRejectedValueOnce(new CommandResponseError("quote expired; review the order again", 409, "conflict"));
+    await retry(input);
+    expect(render(input).shop.props).toMatchObject({ quantities: { [stockId]: "2", [laterId]: "3" }, locked: false });
+    const first = transport.send.mock.calls.length;
+    transport.send.mockImplementation(async (_brewery, name, payload) => name === "portal_quote_order" ? quote(payload) : { order_id: orderId });
+    if (action === "save") render(input).shop.props.controls!.saveDraft!();
+    else await place(input);
+    await vi.waitFor(() => expect(transport.push).toHaveBeenCalled());
+    const sent = transport.send.mock.calls.slice(first).filter(call => call[1] !== "portal_quote_order");
+    expect(sent[0][2]).toMatchObject({ orderId, expectedLines });
+    if (action === "place") expect(sent[1][2]).not.toHaveProperty("expectedLines");
+  });
+
+  it("does not borrow a refreshed page's baseline for a recovered legacy request without one", async () => {
+    submitWithLostResponse();
+    await place();
+    await settled();
+    const raw = JSON.parse(session.getItem(portalAttemptKey(scope))!);
+    delete raw.input.expectedLines;
+    session.setItem(portalAttemptKey(scope), JSON.stringify(raw));
+    hooks.values = []; hooks.effects = [];
+    transport.send.mockRejectedValueOnce(new CommandResponseError("quote expired; review the order again", 409, "conflict"));
+    await retry(newerPage);
+    transport.send.mockRejectedValueOnce(new CommandResponseError("Reload this draft before you change it. A draft save or checkout must send expectedLines, the lines as last read.", 409, "conflict"));
+    render(newerPage).shop.props.controls!.saveDraft!();
+    await settled(newerPage);
+    expect(transport.send.mock.calls.at(-1)?.[2]).toMatchObject({ orderId, expectedLines: undefined });
+    expect(render(newerPage).shop.props.locked).toBe(true);
+    expect(find(render(newerPage).tree, p => p.children === "Load latest draft")).toBeDefined();
+  });
+
+  it("leaves a browser-only pending draft alone when another draft is explicitly opened", async () => {
+    submitWithLostResponse();
+    await place();
+    await settled();
+    session.removeItem(portalAttemptKey(scope));
+    const pending = local.getItem(workingCartKey({ ...scope, draft: { id: orderId } }));
+    hooks.values = []; hooks.effects = [];
+    expect(render(otherPage).shop.props.quantities).toEqual({ [stockId]: "9" });
+    expect(find(render(otherPage).tree, p => p.children === "Retry order request")).toBeUndefined();
+    transport.send.mockResolvedValueOnce({ order_id: earlierId });
+    render(otherPage).shop.props.controls!.saveDraft!();
+    await vi.waitFor(() => expect(transport.push).toHaveBeenCalled());
+    expect(transport.send.mock.calls.at(-1)?.[2]).toMatchObject({ orderId: earlierId, expectedLines: otherPage.initial.expectedLines });
+    expect(local.getItem(workingCartKey({ ...scope, draft: { id: orderId } }))).toBe(pending);
+  });
+
+  it.each(recoveryPages)("loads the recovered draft rather than $page after a stale retry", async ({ input }) => {
+    submitWithLostResponse();
+    await place();
+    await settled();
+    hooks.values = []; hooks.effects = [];
+    const load = vi.fn();
+    vi.stubGlobal("location", { assign: load });
+    transport.send.mockRejectedValueOnce(new CommandResponseError("This draft was changed after you opened it. Reload the page, then make your change again.", 409, "conflict"));
+    await retry(input);
+    const button = find(render(input).tree, p => p.children === "Load latest draft")!;
+    (button.props.onClick as () => void)();
+    expect(load).toHaveBeenCalledExactlyOnceWith(`/portal?draft=${orderId}`);
+  });
+
+  it("sends the opened draft baseline only for the first split group", async () => {
+    transport.send.mockImplementation(async (_brewery, name, payload) => name === "portal_quote_order" ? quote(payload) : { order_id: orderId });
+    await place();
+    await vi.waitFor(() => expect(transport.push).toHaveBeenCalled());
+    const sent = transport.send.mock.calls.filter(call => call[1] === "portal_submit_quote");
+    expect(sent[0][2]).toMatchObject({ orderId, expectedLines });
+    expect(sent[1][2]).not.toHaveProperty("orderId");
+    expect(sent[1][2]).not.toHaveProperty("expectedLines");
+  });
+
+  it("keeps an uncertain save's baseline on reload rather than adopting a newer page's", async () => {
+    transport.send.mockRejectedValueOnce(new Error("response lost"));
+    render().shop.props.controls!.saveDraft!();
+    await settled();
+    const original = transport.send.mock.calls[0];
+    hooks.values = [];
+    const newer = { ...props, initial: { ...props.initial!, expectedLines: { [orderId]: 9 } } };
+    transport.send.mockResolvedValueOnce({ order_id: orderId });
+    await retry(newer);
+    expect(transport.send.mock.calls[1]).toEqual(original);
+  });
+});
 
 describe("shared working cart", () => {
   const input = { ...props, initial: undefined };
@@ -402,6 +557,7 @@ describe("checking an older cart before using an order link", () => {
   it("shows only the beer that will be restored, then applies the weekly link after dismissal", async () => {
     const digest = { ...props, initial: undefined, section: "pre-order" as const, autoSuggest: true, suggested: [{ skuId: laterId, releaseId, qty: 4 }] };
     const page = render(digest);
+    expect(transport.suggest).not.toHaveBeenCalled();
     const list = find(page.tree, p => Array.isArray(p.children) && p.children.some(child => child?.type === "li"))!;
     const preview = renderToStaticMarkup(list);
     expect(preview).toContain("3 × IPA");
@@ -450,6 +606,64 @@ describe("checking an older cart before using an order link", () => {
   });
 });
 
+describe("cart-aware date suggestions", () => {
+  const input = { ...props, initial: undefined, section: "pre-order" as const, suggested: [{ skuId: laterId, releaseId, qty: 4 }] };
+
+  it("uses the rendered empty-cart suggestions without spending another request", async () => {
+    vi.useFakeTimers();
+    try {
+      expect(render(input).shop.props.model.preOrder?.suggested).toEqual(["2026-12-20"]);
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(transport.suggest).not.toHaveBeenCalled();
+    } finally { vi.useRealTimers(); }
+  });
+
+  it("waits for a pause in cart edits and cancels superseded timers", async () => {
+    vi.useFakeTimers();
+    try {
+      render(input);
+      for (const qty of ["1", "12", "120"]) {
+        render(input).shop.props.controls!.quantity!(stockId, qty);
+        expect(render(input).shop.props.model.preOrder?.suggested).toEqual([]);
+        await vi.advanceTimersByTimeAsync(100);
+      }
+      expect(transport.suggest).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(300);
+      expect(transport.suggest).toHaveBeenCalledTimes(1);
+      expect(transport.suggest.mock.calls[0][2]).toEqual({ cart: [{ skuId: stockId, qty: 120 }] });
+      expect(render(input).shop.props.quantities).toEqual({ [stockId]: "120" });
+    } finally { vi.clearAllTimers(); vi.useRealTimers(); }
+  });
+
+  it("keeps the latest cart fit when an older response arrives after a quantity edit", async () => {
+    type Suggestions = NonNullable<ComponentProps<typeof Cart>["suggested"]>;
+    const older = Promise.withResolvers<Suggestions>();
+    const latest = Promise.withResolvers<Suggestions>();
+    transport.suggest.mockReturnValueOnce(older.promise).mockReturnValueOnce(latest.promise);
+    saveWorkingCart(() => local, scope, { fields, qty: { [stockId]: "1" } }, items);
+    render(input);
+    await vi.waitFor(() => expect(transport.suggest).toHaveBeenCalledTimes(1));
+    render(input).shop.props.controls!.quantity!(stockId, "2");
+    expect(render(input).shop.props.model.preOrder?.suggested).toEqual([]);
+    await vi.waitFor(() => expect(transport.suggest).toHaveBeenCalledTimes(2));
+    latest.resolve([{ skuId: laterId, releaseId, qty: 2 }]);
+    await vi.waitFor(() => expect(render(input).shop.props.model.preOrder?.suggested).toEqual(["2026-12-20"]));
+    older.resolve(input.suggested);
+    await Promise.resolve();
+    render(input).shop.props.controls!.suggest!("2026-12-20");
+    expect(render(input).shop.props.quantities).toEqual({ [stockId]: "2", [laterId]: "2" });
+  });
+
+  it("does not fetch or prefill suggestions when order recovery cannot be read", () => {
+    vi.spyOn(session, "getItem").mockImplementation(() => { throw new Error("storage blocked"); });
+    const page = render({ ...input, autoSuggest: true });
+    expect(page.shop.props.locked).toBe(true);
+    expect(page.shop.props.quantities).toEqual({});
+    expect(page.shop.props.model.preOrder?.suggested).toEqual([]);
+    expect(transport.suggest).not.toHaveBeenCalled();
+  });
+});
+
 describe("weekly suggested cart navigation", () => {
   const digest = { ...props, initial: undefined, section: "pre-order" as const, autoSuggest: true, suggested: [{ skuId: laterId, releaseId, qty: 4 }] };
   function remount(input: ComponentProps<typeof Cart> = digest) {
@@ -467,9 +681,11 @@ describe("weekly suggested cart navigation", () => {
     expect(transport.send).not.toHaveBeenCalled();
   });
 
-  it("does not top up an existing cart or resurrect a removed suggestion, even on a digest reload", () => {
+  it("does not top up an existing cart or resurrect a removed suggestion, even on a digest reload", async () => {
+    transport.suggest.mockResolvedValue(digest.suggested);
     saveWorkingCart(() => local, scope, { fields, qty: { [stockId]: "2" } }, items);
     expect(render(digest).shop.props.quantities).toEqual({ [stockId]: "2" });
+    await vi.waitFor(() => expect(render(digest).shop.props.model.preOrder?.suggested).toEqual(["2026-12-20"]));
     render(digest).shop.props.controls!.suggest!("2026-12-20");
     expect(render(digest).shop.props.quantities).toEqual({ [stockId]: "2", [laterId]: "4" });
     render(digest).shop.props.controls!.quantity!(laterId, "");
@@ -728,6 +944,28 @@ describe("unsaved edits to an opened draft (#2515)", () => {
     render();
   }
 
+  it.each([false, true])("restore pre-rollout unsaved edits only when their old version still matches (saved since: %s)", async changed => {
+    const legacyVersion = JSON.stringify([shipTo, "PO-7", "Back door", null, [`${stockId},2,`, `${laterId},3,${releaseId}`].sort()]);
+    const initial = reconcilePortalOrder({
+      order: { id: orderId, order_no: 5, status: "draft", ship_to_id: shipTo, po_number: "PO-7", note: "Back door", requested_ship_date: null },
+      lines: [
+        { id: Object.keys(expectedLines)[0], sku_id: stockId, qty_ordered: changed ? 4 : 2 },
+        { id: Object.keys(expectedLines)[1], sku_id: laterId, qty_ordered: 3, release_id: releaseId },
+      ],
+    }, items, shipTos);
+    const input = { ...props, initial };
+    saveWorkingCart(() => local, { ...scope, draft: { id: orderId, version: legacyVersion } },
+      { fields: { ...fields, note: "My unsaved note" }, qty: { [stockId]: "6", [laterId]: "3" }, offers: { [laterId]: releaseId } }, items);
+    expect(reload(input).shop.props).toMatchObject({
+      quantities: { [stockId]: changed ? "4" : "6", [laterId]: "3" },
+      model: { note: changed ? "Back door" : "My unsaved note" },
+    });
+    transport.send.mockResolvedValueOnce({ order_id: orderId });
+    render(input).shop.props.controls!.saveDraft!();
+    await vi.waitFor(() => expect(transport.push).toHaveBeenCalled());
+    expect(transport.send.mock.calls.at(-1)?.[2]).toMatchObject({ orderId, expectedLines: initial.expectedLines, note: changed ? "Back door" : "My unsaved note" });
+  });
+
   it("survive leaving the draft, apart from the buyer's own cart", () => {
     saveWorkingCart(() => local, scope, { fields, qty: { [stockId]: "9" } }, items);
     edit();
@@ -824,7 +1062,7 @@ describe("portal cart draft retry", () => {
     expect(payload.requestedShipDate).toBe(requested);
     const initial = reconcilePortalOrder({
       order: { id: orderId, order_no: 5, status: "draft", ship_to_id: payload.shipToId, po_number: payload.poNumber, note: payload.note, requested_ship_date: payload.requestedShipDate },
-      lines: payload.lines.map(line => ({ sku_id: line.skuId, qty_ordered: line.qty, release_id: line.releaseId })),
+      lines: payload.lines.map(line => ({ id: crypto.randomUUID(), sku_id: line.skuId, qty_ordered: line.qty, release_id: line.releaseId })),
     }, items, shipTos);
     hooks.values = [];
     const reopened = { ...props, initial };
@@ -1193,7 +1431,7 @@ describe("portal cart definitive retry refusal", () => {
     await vi.waitFor(() => expect(transport.push).toHaveBeenCalled());
     const saved = transport.send.mock.calls.at(-1)!;
     expect(saved[1]).toBe("portal_update_draft_order");
-    expect(saved[2]).toMatchObject({ orderId, lines: [{ skuId: stockId, qty: 4 }, { skuId: laterId, qty: 3, releaseId }] });
+    expect(saved[2]).toMatchObject({ orderId, expectedLines, lines: [{ skuId: stockId, qty: 4 }, { skuId: laterId, qty: 3, releaseId }] });
   });
 
   it.each(["draft", "reorder"] as const)("restores the new cart even when its pending request is opened on a %s page", async source => {
