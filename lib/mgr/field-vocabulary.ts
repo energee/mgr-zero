@@ -56,6 +56,8 @@ export const FIELD_VOCABULARY: Record<string, { meaning: string; unit?: string; 
   // Prices and tax
   priceGroupId: { meaning: "A price group: one row of the price grid.", entity: "price_group" },
   saleChannelId: { meaning: "A sale channel: what a removal is sold through.", entity: "sale_channel" },
+  price_group_id: { meaning: "The brand’s last reviewed price group, or null if unpriced.", entity: "price_group" },
+  sale_channel_id: { meaning: "The customer’s last reviewed sale channel.", entity: "sale_channel" },
   channelId: { meaning: "The sale channel to delete.", entity: "sale_channel" },
   position: { meaning: "This row's place in the price grid, lowest first." },
   costCeilingCents: { meaning: "The highest recipe cost per barrel this group is suggested for.", unit: "cents per bbl" },
