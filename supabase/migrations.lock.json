@@ -507,5 +507,6 @@
   "20270101041000_refuse_outdated_pricing_assignments.sql": "f6fc275cbf41f02e27b6f0145e053cf02e51e1a2324434eb8f7eb4ad8a6d6988",
   "20270101041010_active_taproom_par.sql": "3a4e228f1fd819c0edd0442050efe794b0a00b10aff3a09aa08fdc9408ef73d9",
   "20270101041020_recipe_quantity_basis.sql": "b6208425c2798f51e8e33b548a4dfa9620a24d4d8141345acaf991579c63a8e8",
-  "20270101204922_drop_portal_invoice_questions_view.sql": "ce684399ef123455b9df5874ae20f6f89830aa897a0cafca5c5b92e027abd3a3"
+  "20270101204922_drop_portal_invoice_questions_view.sql": "ce684399ef123455b9df5874ae20f6f89830aa897a0cafca5c5b92e027abd3a3",
+  "20270101210100_rename_skus_with_brand_and_format.sql": "a0f94fb01831acdb842c4c316d8d94a244ba40f6b55e2f7df931c29d2038345b"
 }
