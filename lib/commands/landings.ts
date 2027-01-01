@@ -23,7 +23,7 @@ type OpenRoute = {
   driver_user_id: string | null; deliveries: { count: number }[]; remaining: { count: number }[];
 };
 /** `orderId` is set when the row's subject is an order (not an invoice question or a refused delivery), so Work can open it in the order sheet.
- *  `customerName` is the customer a Today row is for, when it has one.
+ *  `customerName` is the customer or the destination taproom a Today row is for, when it has one.
  *  `routeState` is set on a route's own row, so Work can tell a late delivery from a truck still to return. */
 export type WorkRow = { kind: WorkKind; id: string; orderId?: string; batchId?: string; customerName?: string; poNumber?: string; supplierName?: string; routeState?: RouteState; label: string; detail: string; href: string; verb: string; tone: "info" | "attention" | "success"; dueAt: string | null };
 
