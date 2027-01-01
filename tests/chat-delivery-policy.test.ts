@@ -640,10 +640,29 @@ describe("work that comes back after it was finished", () => {
     await pickAll(id);
     const shipment = await ins("shipments", { brewery_id: b.id, order_id: id, created_by: adminCtx.userId });
     const route = await ins("routes", { brewery_id: b.id, name: "Driver swap", delivery_date: "2026-09-05", driver_user_id: first.userId, departed_at: "2026-09-05T12:00:00Z" });
-    await ins("deliveries", { brewery_id: b.id, route_id: route.id, shipment_id: shipment.id, stop_no: 1 });
+    const stop = await ins("deliveries", { brewery_id: b.id, route_id: route.id, shipment_id: shipment.id, stop_no: 1 });
     const assign = (ctx: Ctx) => ok(admin.from("routes").update({ driver_user_id: ctx.userId }).eq("id", route.id));
-    return { first, second, assign, route };
+    return { first, second, assign, route, stop, shipment };
   }
+
+  it("withdraws a stop left for later and alerts the driver of its new route", async () => {
+    const { first, second, route, stop, shipment } = await driverSwap();
+    await tick();
+    expect(messages(first)).toEqual(["m1 due"]);
+
+    await runCommand("leave_delivery_for_later", { routeId: route.id, deliveryId: stop.id }, first);
+    await tick();
+    expect(messages(first)).toEqual(["m1 withdrawn"]);
+    expect(messages(second)).toEqual([]);
+
+    const { routeId } = await runCommand("save_route", {
+      deliveryDate: "2026-09-06", driverUserId: second.userId, stops: [{ shipmentId: shipment.id, stopNo: 1 }],
+    }, adminCtx) as { routeId: string };
+    await runCommand("depart_route", { routeId }, second);
+    await tick();
+    expect(messages(first)).toEqual(["m1 withdrawn"]);
+    expect(messages(second)).toEqual(["m1 due"]);
+  });
 
   it("withdraws only the old driver's message and alerts them again when the stop returns", async () => {
     const { first, second, assign, route } = await driverSwap();
