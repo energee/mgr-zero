@@ -58,12 +58,14 @@ export function buildReleaseDigests(rows: DigestRow[], portalUrl: string): Diges
       return `You have reached your limit on this batch until ${until}.`;
     };
     const section = (title: string, lines: string[]) => (lines.length ? [title, ...lines, ""] : []);
+    const hasUsual = held.values().some((qty) => qty > 0);
     const text = [
       `Pre-orders from ${first.brewery_name} for ${first.customer_name}`, "",
       ...section("NEW THIS WEEK", fresh.flatMap((beer) => [`${beer.brand} · ${beer.dates}`, `  ${beer.packages.join(", ")}`, ...[usual(beer), limit(beer)].filter((line) => line !== undefined).map((line) => `  ${line}`)])),
       ...section("LIMITS LIFTING SOON", lifting.map((beer) => `${beer.brand} · ${beer.dates}: the limit lifts ${formatMonthDay(beer.liftsOn!)}. ${limit(beer)}`)),
       ...section("OPEN TO EVERYONE", open.map((beer) => `${beer.brand} · ${beer.dates}`)),
-      `Review and submit: ${portalUrl}/portal/pre-order?suggested=1`,
+      ...(hasUsual ? ["Pre-order may round quantities up to full pallet layers and adjust them based on current availability and what’s in your cart."] : []),
+      `${hasUsual ? "Review suggested order" : "View pre-orders"}: ${portalUrl}/portal/pre-order?suggested=1`,
     ].join("\n");
     const news = fresh.length ? `${plural(fresh.length, "new beer")} to pre-order` : "pre-orders open this week";
     // An email subject cannot hold a line break, which an imported name may.
