@@ -16,6 +16,8 @@ import { OrdersView } from "@/components/mgr/views/orders-list";
 import { PackagingRunsView } from "@/components/mgr/views/packaging-runs";
 import { PickSheetView } from "@/components/mgr/views/pick-sheet";
 import { QueueTable, type QueueRow } from "@/components/mgr/views/queue-table";
+import { ProposalsView } from "@/components/mgr/views/proposals";
+import { toProposalViewProps } from "@/lib/mgr/proposal-view";
 import { RoutesView } from "@/components/mgr/views/routes";
 import { TapBoardView } from "@/components/mgr/views/tap-board";
 import { TransfersView } from "@/components/mgr/views/transfers";
@@ -43,6 +45,18 @@ describe("row actions name their row", () => {
   it("Today and Work", () => {
     const rows: QueueRow[] = ["ORD-0001", "ORD-0002"].map(title => ({ key: title, title, detail: "", verb: "Confirm", tone: "info", href: `/orders/${title}/confirm` }));
     expect(names(createElement(QueueTable, { rows, linkRows: true }), "Confirm")).toEqual(["Confirm ORD-0001", "Confirm ORD-0002"]);
+  });
+
+  it("distinguishes decisions on two orders awaiting confirmation", () => {
+    const rows = ["ORD-0001", "ORD-0002"].map(id => ({
+      id, model: toProposalViewProps({
+        command: "confirm_order", agentName: "Agent", timeZone: "UTC", description: "", undo: "",
+        status: "pending", failure: null, rows: [{ field: "orderId", value: id }],
+      }),
+    }));
+    const list = createElement(ProposalsView, { rows });
+    expect(names(list, "Approve")).toEqual(["Approve ORD-0001", "Approve ORD-0002"]);
+    expect(names(list, "Decline")).toEqual(["Decline ORD-0001", "Decline ORD-0002"]);
   });
 
   it("Orders", () => {

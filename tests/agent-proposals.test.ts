@@ -270,7 +270,7 @@ describe("agent proposals", () => {
     });
     const model = await proposalModel(ctx, status, () => "Your agent", "UTC");
     expect(model.agentName).toBe("MGR connector");
-    expect(model.requesterName).toBe("Sam (sam@mgr.test)");
+    expect(model.requesterName).toBe("Sam");
     expect(model.slackThreadHref).toBe(`https://slack.com/archives/${slackChannel}/p1700000000123456`);
     expect(handler).not.toHaveBeenCalled();
 

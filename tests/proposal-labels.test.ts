@@ -6,6 +6,7 @@ import { admin, channelId, ins, makeBrewery, makeCustomerUser, makeStaffCtx, pri
 import { listTools, runCommand } from "@/lib/commands/registry";
 import "@/lib/commands/all";
 import { leafFields } from "@/lib/mgr/api-schema";
+import { toProposalViewProps } from "@/lib/mgr/proposal-view";
 import { isIdField } from "@/lib/mgr/field-vocabulary";
 import { CLEARED_WHEN_OMITTED, idFieldKinds, labelProposal, labelProposals, LABEL_KINDS, readNames } from "@/lib/mgr/proposal-labels";
 
@@ -105,13 +106,38 @@ describe("labelProposal", () => {
     expect(await row("record_movement", { lotId }, "lotId")).toMatchObject({ value: "L-260901-HZ" });
   });
 
+  it("formats only the command's calendar days and instants, even beside date-like lot codes and notes", async () => {
+    const card = async (command: string, input: unknown) => toProposalViewProps({
+      command, agentName: "Agent", description: "Review", undo: "", status: "pending", failure: null,
+      timeZone: "America/Chicago", rows: await labelProposal(adminCtx, command, input),
+    });
+    const receipt = await card("receive_purchase_order", {
+      poId, locationId, binId, receivedOn: "2027-01-01",
+      lines: [{ poLineId, qtyCounted: 10, lotCode: "2027-01-01", bestBy: "2027-07-01" }],
+    });
+    expect(receipt.rows.find(row => row.field === "receivedOn")?.value).toBe("Jan 1, 2027");
+    expect(receipt.rows.find(row => row.field === "lines[0]")).toMatchObject({
+      quantity: { value: "10 lb" },
+      value: [{ label: "Lot code", value: "2027-01-01" }, { label: "Best by", value: "Jul 1, 2027" }],
+    });
+    const at = "2027-01-01T01:15:00Z";
+    const reading = await card("record_fermentation_reading", { at, note: at, tempF: 60 });
+    expect(reading.rows.find(row => row.field === "at")?.value).toBe("Dec 31, 2026, 7:15 PM");
+    expect(reading.rows.find(row => row.field === "note")?.value).toBe(at);
+    expect(reading.rows.find(row => row.field === "tempF")).toMatchObject({ label: "Temperature", value: "60 °F" });
+    // Direct RPC inputs need not have passed the command schema. They must still open for decline.
+    const invalid = await card("schedule_packaging_run", { plannedOn: "2027-02-30" });
+    expect(invalid.rows[0].value).toBe("2027-02-30");
+    expect(invalid.canDecide).toBe(true);
+  });
+
   it("names a reading to void by its time, values and batch, and still does once it is voided", async () => {
     const batch = await runCommand("schedule_batch", { plannedOn: "2026-10-01", plannedBbl: 10, intendedBrandId: brandId }, adminCtx) as { id: string };
     const tank = await runCommand("upsert_vessel", { name: "FV Label", kind: "fermenter", capacityBbl: 20 }, adminCtx) as { id: string };
     const day = await runCommand("record_brew_day", { actuals: [], confirmEmpty: true, batchId: batch.id, vesselId: tank.id, initialBbl: 10, brewedOn: "2026-10-01" }, adminCtx) as { occupancy: { id: string } };
     const reading = await runCommand("record_fermentation_reading", { occupancyId: day.occupancy.id, at: "2026-10-02T12:00:00Z", tempF: 66, gravityPlato: 24 }, adminCtx) as { id: string };
     const input = { readingId: reading.id, reason: "Typed wrong" };
-    const named = { value: expect.stringMatching(/^Oct 2, 2026.* UTC: 24\.0 °P · 66 °F on B-\d{4} · Hazy IPA$/) };
+    const named = { value: expect.stringMatching(/^Oct 2, 2026, 8:00 AM: 24\.0 °P · 66 °F on B-\d{4} · Hazy IPA$/) };
     expect(await row("void_fermentation_reading", input, "readingId")).toMatchObject(named);
     await runCommand("void_fermentation_reading", input, adminCtx);
     expect(await row("void_fermentation_reading", input, "readingId")).toMatchObject(named);
@@ -436,6 +462,11 @@ describe("a change that replaces every line of a record", () => {
     expect(removed(await labelProposal(adminCtx, "update_packaging_run", { runId: run.id, startedAt: "2027-01-05T10:00:00Z" }))).toEqual([]);
     const changed = await labelProposal(adminCtx, "update_packaging_run", { runId: run.id, outputs: [{ skuId, qtyPlanned: 30 }] });
     expect(changed.find(r => r.field === "outputs[0].qtyPlanned")).toMatchObject({ value: 30, before: 24 });
+    const review = (rows: typeof changed) => toProposalViewProps({
+      command: "update_packaging_run", agentName: "Agent", description: "Update run", undo: "", status: "pending", failure: null, timeZone: "UTC", rows,
+    });
+    expect(review(changed).rows[1].quantity).toEqual({ was: "24 kegs", value: "30 kegs" });
+    expect(review(emptied).rows[1].removed).toBe("24 kegs");
   });
 
   it("lists the output a run correction leaves out, and the barrels it had drawn", async () => {

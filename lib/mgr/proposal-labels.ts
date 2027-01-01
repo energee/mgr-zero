@@ -10,21 +10,29 @@
 // reading a correction's readings leave out (READINGS_REPLACED).
 // A command that replaces every line of a record (LINES_REPLACED) is compared the same way, line by line,
 // and each current line it leaves out gets a row, because approving deletes that line or sets it to zero.
+import { core } from "zod";
 import { getCommandDefinition, inChunks, rows, unwrap, type Ctx } from "@/lib/commands/registry";
 import { leafFields, valuesAt } from "@/lib/mgr/api-schema";
 import { lineLabel, type BrandedSku } from "@/lib/mgr/brand-lines";
 import { FIELD_VOCABULARY, fieldMeaning, isIdField } from "@/lib/mgr/field-vocabulary";
 import { sentenceCase } from "@/lib/mgr/labels";
+import { packageUnit, type PackagedOutput } from "@/lib/mgr/packaging-runs-view";
 import { RECORD_LABELS, type RecordLabel, type Row } from "@/lib/mgr/record-labels";
+
+type QuantityUnits = {
+  packageUnit?: PackagedOutput["unit"];
+  purchaseMaterial?: { purchase_uom: string } | null;
+};
 
 /** `before` is the field's value now, present only when the change edits a record that has that column.
  * `removed` names a current line the change drops; that row's `before` is what the line held (see `lost`).
  * `record` marks the field naming the saved record and says whether MGR could read it to compare the proposed change. */
-export type ProposalRow = {
+export type ProposalRow = QuantityUnits & {
   field: string; meaning?: string; value: unknown; unit?: string; warning?: true; before?: unknown; removed?: string; record?: "read" | "unread";
+  dateKind?: "date" | "datetime";
 };
 
-type Names = Map<string, string>;
+type Names = Map<string, { name: string } & QuantityUnits>;
 
 /** Id fields whose kind depends on the command, keyed by field and then command.
  * This wins over the vocabulary. A field with two kinds tries both: ids are unique across tables. */
@@ -82,8 +90,18 @@ const FUNCTION_READS: Record<string, (ctx: Ctx, input: unknown) => Promise<[id: 
  * that name after its brand is renamed. Search uses the RECORD_LABELS entry, which is the saved name. */
 const LABELS: Record<string, RecordLabel> = {
   ...RECORD_LABELS,
-  sku: { table: "skus", select: "id, name, brands(name), formats(name)", label: row => lineLabel(row as BrandedSku).name },
+  sku: { table: "skus", select: "id, name, brands(name), formats(name, package_type, units_per_case)", label: row => lineLabel(row as BrandedSku).name },
 };
+
+/** Read units with names: a custom format or ingredient name doesn't tell us what was counted. */
+function recordNames(kind: string, found: Row[]): Names {
+  const { key = "id", label } = LABELS[kind];
+  return new Map(found.map(row => [row[key] as string, {
+    name: label(row),
+    ...(kind === "sku" && { packageUnit: packageUnit(row.formats as Parameters<typeof packageUnit>[0]) }),
+    ...(kind === "po_line" && { purchaseMaterial: row.materials as QuantityUnits["purchaseMaterial"] }),
+  }]));
+}
 
 /** Every kind of record this module can name. */
 export const LABEL_KINDS = [...Object.keys(LABELS), ...Object.keys(FUNCTION_READS)];
@@ -96,13 +114,13 @@ export function idFieldKinds(command: string, field: string): string[] {
 
 /** The names of `ids` of one kind, in one query. An id this person cannot read has no entry. */
 export async function readNames(ctx: Ctx, kind: string, ids: string[], input: unknown): Promise<Names> {
-  if (kind in FUNCTION_READS) return new Map(await FUNCTION_READS[kind](ctx, input));
-  const { table, select, key = "id", label } = LABELS[kind];
+  if (kind in FUNCTION_READS) return new Map((await FUNCTION_READS[kind](ctx, input)).map(([id, name]) => [id, { name }]));
+  const { table, select, key = "id" } = LABELS[kind];
   // The table and columns vary by kind, so the client's per-table types cannot apply.
   // Naming one table here satisfies the compiler. `rows` then says what came back.
   const found = await inChunks(ids, chunk => rows<Row>(
     ctx.db.from(table as "skus").select(select).eq("brewery_id", ctx.breweryId).in(key as "id", chunk)));
-  return new Map(found.map(row => [row[key] as string, label(row)]));
+  return recordNames(kind, found);
 }
 
 /** readNames for a card. A card must still open when a read fails. That is safe because every
@@ -291,14 +309,14 @@ export async function labelProposals(ctx: Ctx, proposals: Proposal[]): Promise<P
   const records = new Map<string, Map<string, Row>>();
   const names = new Map<string, Names>();
   await Promise.all([...recordIds].map(async ([kind, ids]) => {
-    const { table, select, key = "id", label } = LABELS[kind];
+    const { table, select, key = "id" } = LABELS[kind];
     try {
       // Include the label's embeds along with current columns, so naming the
       // edited record never requires a second lookup.
       const found = await inChunks([...ids], chunk => rows<Row>(
         ctx.db.from(table as "skus").select(["*", select, CURRENT_LINES[kind]].filter(Boolean).join()).eq("brewery_id", ctx.breweryId).in(key as "id", chunk)));
       records.set(kind, new Map(found.map(row => [row[key] as string, row])));
-      names.set(kind, new Map(found.map(row => [row[key] as string, label(row)])));
+      names.set(kind, recordNames(kind, found));
     } catch (error) {
       // Omit befores, but still try the narrower name read. Approval rechecks the record.
       console.error(`proposal labels: ${kind} record read failed:`, error);
@@ -317,9 +335,9 @@ export async function labelProposals(ctx: Ctx, proposals: Proposal[]): Promise<P
   }
   await Promise.all([...reads].map(async ([key, { kind, ids, input }]) => {
     const found = await namesForCard(ctx, kind, [...ids], input);
-    const merged = names.get(key) ?? new Map<string, string>();
-    for (const [id, name] of found) merged.set(id, name);
-    names.set(key, merged);
+    const merged = names.get(key);
+    if (merged) for (const [id, name] of found) merged.set(id, name);
+    else names.set(key, found);
   }));
   return prepared.map(card => card.render(names));
 }
@@ -398,11 +416,23 @@ function prepareProposal(commandName: string, input: unknown, record: Row | null
       const inputRows = entries.map(({ at, value, field, id }): ProposalRow => {
         const { before: held, kinds } = beforeOf(at);
         const row: ProposalRow = { field: at, ...fieldMeaning(field), value, ...(held !== undefined && { before: held }) };
+        // A direct RPC can store malformed input. Leave it readable for decline rather than normalizing an impossible date.
+        if (field.date && (value === null || core.safeParse(field.date.schema, value).success)) row.dateKind = field.date.kind;
         if (at === recordKey && record !== undefined) row.record = record ? "read" : "unread";
         // Whatever the new value is: clearing a record field must still show the record it had.
-        if (kinds.length && typeof held === "string") row.before = nameIn(kinds, held) ?? `Unrecognised record ${held}`;
-        if (id === null) return row;
-        const name = nameIn(idFieldKinds(commandName, field.name), id);
+        if (kinds.length && typeof held === "string") row.before = nameIn(kinds, held)?.name ?? `Unrecognised record ${held}`;
+        if (id === null) {
+          // Only a sibling identifies the unit. Two lines can refer to different formats of the same beer.
+          if (field.name.startsWith("qty")) {
+            const prefix = at.slice(0, at.lastIndexOf(".") + 1);
+            const line = found.get(`${prefix}poLineId`)?.id;
+            const sku = found.get(`${prefix}skuId`)?.id;
+            if (line) row.purchaseMaterial = names.get("po_line")?.get(line)?.purchaseMaterial;
+            if (sku) row.packageUnit = names.get("sku")?.get(sku)?.packageUnit;
+          }
+          return row;
+        }
+        const name = nameIn(idFieldKinds(commandName, field.name), id)?.name;
         if (!name) return { ...row, value: `Unrecognised record ${id}`, warning: true };
         // Two records can share a name, as contracts with no number do. The card must not call that unchanged.
         if (row.before === name && !sameId(id, held)) row.before = `${name} (a different record)`;
@@ -414,7 +444,8 @@ function prepareProposal(commandName: string, input: unknown, record: Row | null
         // Words such as "24 used, 2 lost" say what each amount is, and a unit would follow only the last.
         if (typeof held === "string") delete row.unit;
         const name = nameIn(idFieldKinds(commandName, item), id);
-        return name ? { ...row, removed: name } : { ...row, removed: `Unrecognised record ${id}`, warning: true };
+        if (name?.packageUnit) row.packageUnit = name.packageUnit;
+        return name ? { ...row, removed: name.name } : { ...row, removed: `Unrecognised record ${id}`, warning: true };
       });
       return [...inputRows, ...removedRows];
     },
