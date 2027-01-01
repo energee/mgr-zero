@@ -103,7 +103,7 @@ export function ShopView({ model, footer, controls = {}, quantities, quantityErr
   })}</div>;
   let body: ReactNode;
   if (section === "pre-order") body = model.preOrder ? <>
-    {E.polite("Each ship date becomes its own order.")}
+    {E.polite("Each ship date becomes its own order. Suggested quantities are alternatives by date, not reserved beer. Packages of the same batch share availability: adding to your cart reduces other dates’ suggestions; removing quantities restores them when available.")}
     {model.preOrder.note ? <p className="text-sm text-muted-foreground">{model.preOrder.note}</p> : null}
     {brands(model.preOrder.groups)}
     {model.preOrder.planned.map(row => <Fragment key={row.key}>{E.row(row.title, row.detail)}</Fragment>)}

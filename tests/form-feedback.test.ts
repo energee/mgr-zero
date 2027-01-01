@@ -590,8 +590,8 @@ describe("refused beer check-in defaults (#1504)", () => {
       locations: [{ value: "wh", label: "Warehouse" }, { value: "tap", label: "Taproom" }],
       bins: [{ value: "cold", label: "Cold", locationId: "wh" }, { value: "a", label: "A", locationId: "tap" }, { value: "b", label: "B", locationId: "tap" }],
       lines: [
-        { id: "one", name: "Pils", outstanding: 2, sources: [{ id: "s1", label: "L1 · Cold", shipped: 4 }] },
-        { id: "two", name: "IPA", outstanding: 1, sources: [{ id: "s2", label: "L2 · Cold", shipped: 1 }, { id: "s3", label: "L3 · Cold", shipped: 1 }] },
+        { id: "one", name: "Pils", outstanding: 2, sources: [{ id: "s1", label: "L1 · Cold", returnable: 4 }] },
+        { id: "two", name: "IPA", outstanding: 1, sources: [{ id: "s2", label: "L2 · Cold", returnable: 1 }, { id: "s3", label: "L3 · Cold", returnable: 1 }] },
       ],
     };
     expect(defaultRefusedEntries(model, "wh")).toEqual({ s1: { qty: 2, binId: "cold", damaged: false } });
@@ -601,10 +601,12 @@ describe("refused beer check-in defaults (#1504)", () => {
 
   it("names what Check in refused beer still needs", () => {
     const entry = { qty: 2, binId: "a", damaged: false };
-    expect(refusedReturnReason("tap", { s1: entry })).toBeNull();
+    const model = { title: "Check in", locationId: "tap", locations: [], bins: [],
+      lines: [{ id: "line", name: "Pils", outstanding: 2, sources: [{ id: "s1", label: "Lot", returnable: 2 }] }] };
+    expect(refusedReturnReason(model, "tap", { s1: entry })).toBeNull();
     // A location with several bins opens with the quantity filled and no bin.
-    expect(refusedReturnReason("tap", { s1: { ...entry, binId: "" } })).toBe("Still needed: a destination bin for each received quantity.");
-    expect(refusedReturnReason("tap", { s1: { ...entry, qty: 0, binId: "" } })).toBe("Still needed: a received quantity above zero.");
-    expect(refusedReturnReason("", {})).toBe("Still needed: a return location and a received quantity above zero.");
+    expect(refusedReturnReason(model, "tap", { s1: { ...entry, binId: "" } })).toBe("Still needed: a destination bin for each received quantity.");
+    expect(refusedReturnReason(model, "tap", { s1: { ...entry, qty: 0, binId: "" } })).toBe("Still needed: a received quantity above zero.");
+    expect(refusedReturnReason(model, "", {})).toBe("Still needed: a return location and a received quantity above zero.");
   });
 });

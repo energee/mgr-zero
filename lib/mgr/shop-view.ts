@@ -35,7 +35,7 @@ export type ShopShare = { pct: number; basePct: number | null; manual: boolean; 
 /** One portal_suggested_order row; lastOn is the date of the latest order it drew on. */
 export type ShopSuggestion = {
   releaseId: string; skuId: string; qty: number; lastOn?: string;
-  /** False when the release, or its batch's pool with a layer of every suggested package, has no whole layer to spare, so the suggestion is not rounded up; absent reads as true. */
+  /** False when the release, or its batch's pool with a layer of every package suggested for this date, has no whole layer to spare after cart selections; absent reads as true. */
   canRoundUp?: boolean;
 };
 
