@@ -4944,14 +4944,6 @@ isOneToOne: false
                   Relationships: [
 
                   ]
-                },"portal_invoice_questions": {
-                  Row: {
-                    "created_at": string | null,"customer_id": string | null,"invoice_id": string | null
-                  }
-                  ComputedFields: never
-                  Relationships: [
-
-                  ]
                 },"portal_invoices": {
                   Row: {
                     "brewery_id": string | null,"created_at": string | null,"customer_id": string | null,"due_on": string | null,"id": string | null,"invoice_lines": Json | null,"invoice_no": number | null,"issued_on": string | null,"kind": Database["public"]['Enums']["invoice_kind"] | null,"no_payment_due": boolean | null,"paid_at": string | null,"qbo_accountant_drift": boolean | null,"qbo_balance_cents": number | null,"qbo_remote_state": Database["public"]['Enums']["qbo_remote_state"] | null,"qbo_tax_cents": number | null,"qbo_total_cents": number | null,"settled_without_payment": boolean | null,"shipment_id": string | null,"written_off_at": string | null

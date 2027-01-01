@@ -76,6 +76,6 @@ production  occupancy_volumes vessel_contents product_volume_requirements packag
             recipe_version_costs format_volumes
 taproom     taproom_replenishment tapped_stock pos_unmapped_items selling_pos_catalog_variations
 buyers      portal_{brewery,customers,orders,order_events,shipments,schedule,invoices,
-            invoice_questions,keg_deposits,sku_prices}
+            keg_deposits,sku_prices}
 staff       staff_brewery
 ```

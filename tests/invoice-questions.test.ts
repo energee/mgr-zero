@@ -107,8 +107,6 @@ describe("invoice questions", () => {
     await runCommand("resolve_invoice_question", { questionId: mine.id }, sales);
     const safe = { invoice_id: mine.invoice_id, customer_id: mine.customer_id, created_at: mine.created_at };
     const ids = questions.map((question) => question.invoice_id);
-    const view = await buyer.db.from("portal_invoice_questions").select("*").in("invoice_id", ids).throwOnError();
-    expect(view.data).toEqual([safe]);
     const all = await buyer.db.rpc("portal_invoice_question_rows").select("*").in("invoice_id", ids).throwOnError();
     expect(all.data).toEqual([safe]);
     const scoped = await buyer.db.rpc("portal_invoice_question_rows", { p_invoice: mine.invoice_id }).select("*").throwOnError();
