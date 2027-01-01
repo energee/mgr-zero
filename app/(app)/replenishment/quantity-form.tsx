@@ -27,7 +27,7 @@ export function QuantityForm({ locationId, locationName, skus, kind, values }: {
 }) {
   const router = useRouter();
   const spec = QUANTITY_KINDS[kind];
-  // A switched-off SKU keeps its par, but Replenishment does not send it, so the sheet would show 0 and saving would remove the par (#2878).
+  // Offer only SKUs whose par the server will accept. Standing holds can still reserve switched-off stock.
   const offered = kind === "par" ? skus.filter(sku => sku.active) : skus;
   // No SKU is preselected: the first alphabetical one invited a par on the wrong SKU.
   const [skuId, setSkuId] = useState("");
