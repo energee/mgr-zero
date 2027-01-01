@@ -78,11 +78,21 @@ export function packagedBbl(outputs: { bbl: number | null }[]) {
   return outputs.every(output => output.bbl !== null) ? outputs.reduce((sum, output) => sum + output.bbl!, 0) : undefined;
 }
 
+/** How a packaged SKU is counted, whether on the run or in a delivery. */
+export function packageUnit(format: { package_type: string | null; units_per_case: number | null } | null): PackagedOutput["unit"] {
+  if (format?.package_type === "keg") return "keg";
+  return format?.units_per_case ? "case" : "each";
+}
+
+export function packageQuantity(qty: number, unit: PackagedOutput["unit"]) {
+  return `${qty} ${UNIT_WORDS[unit][qty === 1 ? 0 : 1]}`;
+}
+
 /** "1 case · 6 kegs": cases, then kegs, then loose units; a recorded zero is still stated. */
-function outputWords(outputs: PackagedOutput[]) {
+export function outputWords(outputs: Pick<PackagedOutput, "unit" | "qty">[]) {
   if (outputs.length === 0) return undefined;
   return [...outputs].sort((a, b) => UNIT_ORDER.indexOf(a.unit) - UNIT_ORDER.indexOf(b.unit))
-    .map(output => `${output.qty} ${UNIT_WORDS[output.unit][output.qty === 1 ? 0 : 1]}`).join(" · ");
+    .map(output => packageQuantity(output.qty, output.unit)).join(" · ");
 }
 
 function kegPercent(outputs: PackagedOutput[]) {

@@ -2,7 +2,16 @@
 // plus loose base units, and a recipe's batch amount read as a count of packs
 // (lib/mgr/pack-qty.ts).
 import { describe, expect, it } from "vitest";
-import { fromPacks, packs, packText, perBblForPacks, splitPacks, unitWord } from "@/lib/mgr/pack-qty";
+import { batchQty, fromPacks, packs, packText, perBblForPacks, splitPacks, unitWord } from "@/lib/mgr/pack-qty";
+
+it("scales the original amount once, even at half a stock tick", () => {
+  const basis = { qty: 550, bbl: 150 };
+  expect(batchQty(3.666667, 150, basis)).toBe(550);
+  expect(batchQty(3.666667, 300, basis)).toBe(1100);
+  expect(batchQty(3.666667, 30, basis)).toBe(110);
+  expect(batchQty(5.500001, 100, { qty: 550.0001, bbl: 100 })).toBe(550.0001);
+  expect(batchQty(5.500001, 50, { qty: 550.0001, bbl: 100 })).toBe(275.0001);
+});
 
 describe("packs", () => {
   it("names whole packs when the amount divides evenly", () => {

@@ -12,7 +12,7 @@
 // answers the brewhouse's question: what still has to be brewed?
 import { z } from "zod";
 import { HISTORY_PAGE_SIZE, historyInput, numberedHistorySchema, readHistory, type HistoryRow } from "./history";
-import { packagedBbl } from "@/lib/mgr/packaging-runs-view";
+import { packagedBbl, packageUnit } from "@/lib/mgr/packaging-runs-view";
 import { skuLabel } from "@/lib/mgr/finished-goods-view";
 import type { LatePackagingPlan, LatePackagingSource } from "@/lib/mgr/late-packaging";
 import { completeRows, defineCommand, defineQuery, inChunks, isoDate, PAGE_SIZE, unwrap, CommandError, type Ctx } from "./registry";
@@ -55,6 +55,7 @@ defineCommand({
     occupancyId: z.string().uuid().optional(),
     outputs: outputs.optional(),
     startedAt: z.string().datetime().optional(),
+    requireUnstarted: z.boolean().optional().describe("Refuse the edit atomically if the run has started; use for planned packages and tank edits, not Add package on a started run"),
   }),
   roles: ["admin", "brewer", "warehouse"],
   handler: (ctx, i, execution) => unwrap(ctx.db.rpc("update_packaging_run", {
@@ -62,6 +63,7 @@ defineCommand({
     // null means "leave the outputs alone"; [] means "clear them".
     p_outputs: i.outputs === undefined ? null : rpcOutputs(i.outputs),
     p_started_at: i.startedAt ?? null, p_request_id: execution.requestId,
+    p_require_unstarted: i.requireUnstarted ?? false,
   })),
 });
 
@@ -96,12 +98,12 @@ const actualRows = (rows: z.infer<typeof packagingActual>[]) => rows.map(row => 
 
 defineCommand({
   name: "release_tank_for_packaging",
-  description: "Release a physically empty tank while its final packaging counts are pending; keeps the original tank stay and posts no stock or loss",
-  compensation: "Before reuse, undo a mistaken release with resolve_pending_packaging. Otherwise reconcile the package counts or confirm a full loss.",
+  description: "Release a physically empty tank, either at exactly zero after counts close or while its final counts are pending; keeps the original tank stay and posts no stock or loss. Zero requires no unfinished run and leaves no reconciliation pending.",
+  compensation: "For a positive balance before reuse, undo a mistaken release with resolve_pending_packaging. Otherwise reconcile the package counts or confirm a full loss. A zero-balance release cannot be undone; barrels drawn cannot be lowered afterwards.",
   input: z.object({
     occupancyId: z.string().uuid(),
     emptiedOn: isoDate,
-    confirmInTankBbl: z.number().positive().describe("The current volume of this tank stay confirmed as awaiting packaging reconciliation; no loss is posted"),
+    confirmInTankBbl: z.number().nonnegative().describe("The exact current tank balance; 0 frees an already-counted empty tank without pending reconciliation, while a positive balance awaits packaging reconciliation. No loss is posted."),
   }),
   roles: ["admin", "brewer"],
   handler: (ctx, i, execution) => unwrap(ctx.db.rpc("release_tank_for_packaging", {
@@ -424,12 +426,6 @@ async function runSources(ctx: Ctx, occupancyIds: (string | null)[]) {
     async chunk => (await unwrap(ctx.db.from("vessels").select("id, name").in("id", chunk))) ?? []);
   const names = new Map(vessels.map((v) => [v.id as string, v.name as string]));
   return new Map(occs.map(o => [o.id, { name: names.get(o.vessel_id) ?? "", pending: o.packaging_pending_on !== null }]));
-}
-
-// What a format is counted in on the packaging list: kegs, cases, or loose units.
-function packageUnit(format: { package_type: string | null; units_per_case: number | null } | null) {
-  if (format?.package_type === "keg") return "keg" as const;
-  return format?.units_per_case ? "case" as const : "each" as const;
 }
 
 type SkuPackage = { id: string; formats: { name: string; package_type: string | null; units_per_case: number | null }; format_volume: { bbl_per_unit: number | string | null } | null };

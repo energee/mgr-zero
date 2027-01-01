@@ -25,9 +25,12 @@ import { formAction } from "@/lib/auth/action-failure";
 import { SELECTION_COOKIE } from "@/lib/auth/selection-cookie";
 import { integrationFailureCause } from "@/lib/integration-failure";
 
-export type LoginState = { email?: string; error?: string };
-export type ResetState = LoginState & { sent?: boolean };
+type LoginState = { email?: string; error?: string; sent?: boolean };
 
+// Supabase reports network failures as status 0 and service failures as 5xx.
+function authUnreachable(error: { status?: number }) {
+  return error.status === 0 || (error.status ?? 0) >= 500;
+}
 
 export async function login(_previous: LoginState, form: FormData): Promise<LoginState> {
   return signIn(form);
@@ -35,6 +38,7 @@ export async function login(_previous: LoginState, form: FormData): Promise<Logi
 
 const signIn = formAction(async (form: FormData): Promise<LoginState> => {
   if (await hasMasquerade()) redirect("/masquerade");
+  if (form.get("signInMethod") === "link" && !form.has("portal")) return emailLogin(form);
   const email = String(form.get("email") ?? "");
   const failure = { email, error: "Incorrect email or password." };
   const db = await createServerClient();
@@ -42,11 +46,8 @@ const signIn = formAction(async (form: FormData): Promise<LoginState> => {
     email,
     password: String(form.get("password")),
   });
-  // supabase-js reports an unreachable Auth as status 0, and Auth without its database
-  // answers 5xx; neither says anything about the credentials.
   if (error) {
-    const unreachable = error.status === 0 || (error.status ?? 0) >= 500;
-    return unreachable ? { email, error: "MGR cannot reach its database. Try again in a few minutes." } : failure;
+    return authUnreachable(error) ? { email, error: "MGR cannot reach its database. Try again in a few minutes." } : failure;
   }
   const auth = createRequestAuthContext(() => Promise.resolve(db));
   const identity = await auth.getIdentity();
@@ -56,21 +57,22 @@ const signIn = formAction(async (form: FormData): Promise<LoginState> => {
 });
 
 /** Passwordless sign-in validates email even when browser validation is unavailable. */
-export const emailLogin = formAction(async (form: FormData) => {
-  if (await hasMasquerade()) redirect("/masquerade");
+async function emailLogin(form: FormData): Promise<LoginState> {
   const next = form.get("next");
   const destination = passwordReturnHref(typeof next === "string" ? next : undefined);
-  const returnQuery = typeof next === "string" ? `&${new URLSearchParams({ next: destination })}` : "";
   const email = z.string().email().safeParse(form.get("email"));
-  if (!email.success) redirect(`/login?error=email${returnQuery}`);
+  if (!email.success) return { error: "Enter a valid email address." };
   const db = await createServerClient();
   const origin = new URL(readAppUrl()).origin;
-  await db.auth.signInWithOtp({
+  const { error } = await db.auth.signInWithOtp({
     email: email.data,
     options: { shouldCreateUser: false, emailRedirectTo: `${origin}/auth/confirm?${new URLSearchParams({ next: destination })}` },
   });
-  redirect(`/login?sent=1${returnQuery}`);
-});
+  // Hide unknown addresses and rate limits. During a mail outage only a real
+  // account may get a 5xx: #2794 accepts that distinction to explain the failure.
+  if (error && authUnreachable(error)) return { email: email.data, error: "The sign-in link could not be sent. Try again in a few minutes." };
+  return { email: email.data, sent: true };
+}
 
 /** `portal` is set by the portal's Me sheet: a buyer signs in again on the portal's page. */
 export const logout = formAction(async (form: FormData) => {
@@ -90,7 +92,7 @@ export const logout = formAction(async (form: FormData) => {
 });
 
 /** Reset password / Portal forgot password: never confirms whether the email exists. */
-export const sendReset = formAction(async (_previous: ResetState, form: FormData): Promise<ResetState> => {
+export const sendReset = formAction(async (_previous: LoginState, form: FormData): Promise<LoginState> => {
   if (await hasMasquerade()) redirect("/masquerade");
   const email = String(form.get("email") ?? "");
   const db = await createServerClient();

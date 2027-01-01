@@ -1,3 +1,6 @@
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { LoginForm } from "@/components/login-form";
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type * as Registry from "@/lib/commands/registry";
 
@@ -33,7 +36,7 @@ vi.mock("next/navigation", () => ({
   unstable_rethrow: (error: unknown) => { if (error instanceof Error && error.message.startsWith("redirect:")) throw error; },
 }));
 
-import { acceptAccountInvitation, acceptInvite, emailLogin, login, openInvite, savePassword, sendReset, switchBrewery, switchCustomer } from "@/app/(auth)/actions";
+import { acceptAccountInvitation, acceptInvite, login, openInvite, savePassword, sendReset, switchBrewery, switchCustomer } from "@/app/(auth)/actions";
 import CreateBreweryPage from "@/app/(auth)/create-brewery/page";
 import { PASSWORD_SAVED_COOKIE } from "@/lib/auth/password";
 
@@ -41,45 +44,84 @@ vi.stubEnv("APP_URL", "https://mgr.example");
 afterAll(() => vi.unstubAllEnvs());
 
 describe("passwordless sign-in", () => {
-  beforeEach(() => vi.clearAllMocks());
-
-  it.each([undefined, "", "not-an-email"])("rejects invalid email %s before Auth even without browser validation (#708)", async (email) => {
-    const form = new FormData();
-    if (email !== undefined) form.set("email", email);
-    await expect(emailLogin(form)).rejects.toThrow(new Error("redirect:/login?error=email"));
-    expect(auth.signInWithOtp).not.toHaveBeenCalled();
+  beforeEach(() => {
+    vi.clearAllMocks();
+    auth.signInWithOtp.mockResolvedValue({ error: null });
   });
 
-  it("emails an existing account a configured-origin link regardless of request Origin", async () => {
+  const email = "maria@example.com";
+  function linkForm() {
     const form = new FormData();
-    form.set("email", "maria@example.com");
+    form.set("email", email);
+    form.set("signInMethod", "link");
+    return form;
+  }
 
-    await expect(emailLogin(form)).rejects.toThrow(new Error("redirect:/login?sent=1"));
-    expect(auth.signInWithOtp).toHaveBeenCalledWith({
-      email: "maria@example.com",
-      options: {
-        shouldCreateUser: false,
-        emailRedirectTo: "https://mgr.example/auth/confirm?next=%2F",
-      },
-    });
-  });
+  it("replaces each result for link → wrong password → link at the same destination (#2916)", async () => {
+    const html = renderToStaticMarkup(createElement(LoginForm));
+    const button = html.match(/<button[^>]*>Email me a link<\/button>/)?.[0];
+    const name = button?.match(/\bname="([^"]+)"/)?.[1];
+    const value = button?.match(/\bvalue="([^"]+)"/)?.[1];
+    if (!name || !value) throw new Error("Email me a link has no submitter name or value");
 
-  it("keeps the deep link in the email callback and sent page", async () => {
     const form = new FormData();
-    form.set("email", "maria@example.com");
+    form.set("email", email);
     form.set("next", "/settings/team?tab=invites");
-    await expect(emailLogin(form)).rejects.toThrow("redirect:/login?sent=1&next=%2Fsettings%2Fteam%3Ftab%3Dinvites");
-    expect(auth.signInWithOtp).toHaveBeenCalledWith({
-      email: "maria@example.com",
+    form.set(name, value);
+    const sent = await login({ error: "Expired link" }, form);
+    expect(sent).toEqual({ email, sent: true });
+
+    form.delete(name);
+    form.set("password", "wrong");
+    auth.signInWithPassword.mockResolvedValueOnce({ error: { status: 400 } });
+    const failed = await login(sent, form);
+    expect(failed).toEqual({ email, error: "Incorrect email or password." });
+
+    form.set(name, value);
+    expect(await login(failed, form)).toEqual(sent);
+    expect(auth.signInWithOtp).toHaveBeenLastCalledWith({
+      email,
       options: { shouldCreateUser: false, emailRedirectTo: "https://mgr.example/auth/confirm?next=%2Fsettings%2Fteam%3Ftab%3Dinvites" },
     });
   });
 
-  it("keeps the deep link when an email address is invalid", async () => {
-    const form = new FormData();
-    form.set("email", "invalid");
-    form.set("next", "/settings/team");
-    await expect(emailLogin(form)).rejects.toThrow("redirect:/login?error=email&next=%2Fsettings%2Fteam");
+  it.each([0, 500, 503])("replaces success with a send outage (status %s)", async status => {
+    const form = linkForm();
+    const sent = await login({}, form);
+    auth.signInWithOtp.mockResolvedValueOnce({ error: { status } });
+    expect(await login(sent, form)).toEqual({ email, error: "The sign-in link could not be sent. Try again in a few minutes." });
+  });
+
+  it.each([422, 429])("keeps account and rate-limit responses indistinguishable from success (status %s)", async status => {
+    auth.signInWithOtp.mockResolvedValueOnce({ error: { status } });
+    expect(await login({}, linkForm())).toEqual({ email, sent: true });
+  });
+
+  it.each([undefined, "", "not-an-email"])("rejects invalid email %s before Auth even without browser validation (#708)", async value => {
+    const form = linkForm();
+    if (value === undefined) form.delete("email");
+    else form.set("email", value);
+    expect(await login({}, form)).toEqual({ error: "Enter a valid email address." });
+    expect(auth.signInWithOtp).not.toHaveBeenCalled();
+  });
+
+  it("keeps portal sign-in password-only even with a link submitter", async () => {
+    const form = linkForm();
+    form.set("portal", "1");
+    form.set("password", "wrong");
+    auth.signInWithPassword.mockResolvedValueOnce({ error: { status: 400 } });
+    expect(await login({}, form)).toEqual({ email, error: "Incorrect email or password." });
+    expect(auth.signInWithOtp).not.toHaveBeenCalled();
+  });
+
+  it("uses the configured origin and rejects an unsafe destination", async () => {
+    const form = linkForm();
+    form.set("next", "//evil.example");
+    await login({}, form);
+    expect(auth.signInWithOtp).toHaveBeenCalledWith({
+      email,
+      options: { shouldCreateUser: false, emailRedirectTo: "https://mgr.example/auth/confirm?next=%2F" },
+    });
   });
 });
 
@@ -350,7 +392,8 @@ describe("a form that fails on the server (#2765)", () => {
     auth.signInWithOtp.mockRejectedValueOnce(cause);
     const form = new FormData();
     form.set("email", "maria@example.com");
-    await expect(emailLogin(form)).rejects.toMatchObject({ digest: expect.stringMatching(/^action-/), cause });
+    form.set("signInMethod", "link");
+    await expect(login({}, form)).rejects.toMatchObject({ digest: expect.stringMatching(/^action-/), cause });
   });
 
   it("marks a failed Accept invitation, by password or on Invitations", async () => {

@@ -601,7 +601,7 @@ describe("Product views and shared controls", () => {
   it("names every short line in one message instead of one note per line", () => {
     const base = orderSubmittedRidgeline;
     const [hazy, pils] = base.lines;
-    const extra = { id: "l-extra", sku_id: "sku-extra", qty_ordered: 2, skus: { name: "Extra stout · case" } };
+    const extra = { ...hazy, id: "l-extra", sku_id: "sku-extra", qty_ordered: 2, skus: { name: "Extra stout · case" } };
     const model = toConfirmOrderViewProps({
       ...base,
       lines: [{ ...hazy, qty_ordered: 9 }, pils, extra],
@@ -611,11 +611,11 @@ describe("Product views and shared controls", () => {
     // The per-line marker stays on every short line.
     expect(model.lines.map((l) => l.tone)).toEqual(["w", "w", "w"]);
     expect(model.shortageNote).toBe(
-      `Short at Warehouse: ${hazy.skus!.name}, ${pils.skus!.name}. Replenish Warehouse before picking, or confirm knowing the full quantity cannot be picked there. ` +
+      `Short at Warehouse: ${hazy.skus!.name}, ${pils.skus!.name}. Add stock at Warehouse before picking, or confirm knowing the full quantity cannot be picked there. ` +
       "Confirming promises more than is available for Extra stout · case; that stays your call.",
     );
     const html = renderToStaticMarkup(createElement(ConfirmOrderView, { model }));
-    expect(html.match(/Replenish Warehouse/g)).toHaveLength(1);
+    expect(html.match(/Add stock at Warehouse/g)).toHaveLength(1);
   });
 
   it("shows no shortage message when every line is covered", () => {

@@ -5,6 +5,7 @@ import type { ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { CycleCountViewModel } from "@/lib/mgr/cycle-count-view";
+import { toast } from "sonner";
 
 // Run the real form callbacks with hook state kept between draws; no DOM, server or database is needed.
 const h = vi.hoisted(() => ({ cells: [] as unknown[], at: 0 }));
@@ -30,7 +31,9 @@ const action = vi.hoisted(() => ({
   setError(next: string | null) { action.error = next; },
   /** Answers the command in flight: a refusal with its reason, or a success without one. */
   answer: (() => {}) as (refusal?: string) => void,
-  run(_name: string, _input: unknown, onSuccess?: (data: unknown) => void) {
+  lastInput: undefined as unknown,
+  run(_name: string, input: unknown, onSuccess?: (data: unknown) => void) {
+    action.lastInput = input;
     action.busy = true;
     return new Promise<boolean>(resolve => {
       action.answer = refusal => {
@@ -43,6 +46,12 @@ const action = vi.hoisted(() => ({
 }));
 vi.mock("@/lib/commands/use-command-form", () => ({ useCommandAction: () => action }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
+vi.mock("sonner", () => ({ toast: { success: vi.fn() } }));
+vi.mock("@/lib/commands/client", () => ({
+  command: vi.fn(async (_brewery, _name, input) => ({ revision: "revision", lines: input.lines.map((line: { materialId: string; qty: number }) => ({
+    material_id: line.materialId, qty_expected: line.qty, qty_counted: line.qty, adjustments: [],
+  })) })),
+}));
 vi.mock("@/lib/brewery-provider", () => ({ useBrewery: () => "brewery", useCommandContext: () => ({ actorId: "actor", breweryId: "brewery" }) }));
 import { ChannelForm } from "@/app/(app)/settings/channels/channel-form";
 import { NewBrandSheet, RecipeNameSheet } from "@/app/(app)/recipes/[id]/schedule-sheets";
@@ -60,7 +69,7 @@ function draw<T = Element>(make: () => unknown): T { h.at = 0; return make() as 
 beforeEach(() => {
   h.cells.length = 0;
   parentOpen = false;
-  Object.assign(action, { busy: false, error: null, pending: null });
+  Object.assign(action, { busy: false, blocked: false, error: null, pending: null });
   vi.stubGlobal("sessionStorage", { getItem: () => null, setItem() {}, removeItem() {} });
 });
 
@@ -78,7 +87,7 @@ const cases: Record<string, Case> = {
     sheet: () => ChannelForm({}), body: inForm,
     type: body => body.controls.name(TYPED),
   },
-  "Question invoice": {
+  "Ask about this invoice": {
     sheet: () => QuestionForm({ invoiceId: "invoice", label: "INV-1", breweryName: "Brewery" }), body: inForm,
     type: body => body.onBody(TYPED),
   },
@@ -141,7 +150,7 @@ describe.each(Object.entries(cases))("%s", (name, { sheet, body, type, send }) =
   it("closes once the command succeeds", async () => {
     openAndSend();
     await answer();
-    if (name === "Question invoice") { // It says the question was sent, with its own Close.
+    if (name === "Ask about this invoice") { // It says the question was sent, with its own Close.
       expect(view().sent).toBe(true);
       view().onClose();
     }
@@ -159,7 +168,12 @@ describe("Count sheet starting bin", () => {
   };
   const everything = { materials: [malt, hops], onHand: [maltStock, hopStock] };
   const hopsOnly = { materials: [hops], onHand: [hopStock] };
-  type Drawn = { props: { onOpenChange: (open: boolean) => void; footer: ReactElement; children: { props: { children: { props: { model: CycleCountViewModel; previewReason: string | null; onBin: (id: string) => void } } } } } };
+  type CountView = {
+    model: CycleCountViewModel; previewReason: string | null; frozen: boolean;
+    onBin: (id: string) => void; onLocation: (id: string) => void; onQuantity: (id: string, value: string) => void;
+    onUnit: (id: string, unit: number) => void; onPreview: () => void;
+  };
+  type Drawn = { props: { open: boolean; onOpenChange: (open: boolean) => void; footer: ReactElement; children: { props: { onSubmit: (e: typeof event) => Promise<void>; children: { props: CountView } } } } };
   const sheet = (list: typeof everything) => draw<Drawn>(() => CountForm({ sheet: true, ...places, ...list })).props;
   const view = (list: typeof everything) => sheet(list).children.props.children.props;
   const shown = (list: typeof everything) => ({ binId: view(list).model.binId, lines: view(list).model.lines.map(line => line.material) });
@@ -184,6 +198,165 @@ describe("Count sheet starting bin", () => {
     sheet(everything).onOpenChange(true);
     const moreHops = { ...everything, onHand: [maltStock, { ...hopStock, qty: 5000 }] };
     expect(shown(moreHops).binId).toBe("dry");
+  });
+
+  const shared = { materials: [{ ...malt, packSize: 50, packName: "bag" as const }, hops], onHand: [maltStock, hopStock, { ...hopStock, bin_id: "dry", qty: 40 }, { ...maltStock, bin_id: "freezer", qty: 50 }] };
+  const line = (id = "malt") => view(shared).model.lines.find(line => line.key === id)!;
+  async function record() {
+    view(shared).onPreview();
+    await Promise.resolve();
+    const sent = sheet(shared).children.props.onSubmit(event);
+    expect(action.busy).toBe(true);
+    action.answer();
+    await sent;
+  }
+
+  it("keeps quantities and pack choices separate for a material held in two bins", () => {
+    sheet(shared).onOpenChange(true);
+    view(shared).onQuantity("malt", "3");
+    view(shared).onUnit("malt", 1);
+    view(shared).onBin("freezer");
+    expect(line().qty).toBe("");
+    expect(line().unitIndex).toBe(0);
+    expect(view(shared).previewReason).toBe("Still needed: a counted quantity of zero or more.");
+    view(shared).onQuantity("malt", "48");
+    view(shared).onBin("dry");
+    expect(line().qty).toBe("3");
+    expect(line().unitIndex).toBe(1);
+    view(shared).onBin("freezer");
+    expect(line().qty).toBe("48");
+    expect(line().unitIndex).toBe(0);
+  });
+
+  it("records one bin at a time, keeping other counts until the last bin is recorded", async () => {
+    sheet(shared).onOpenChange(true);
+    view(shared).onQuantity("malt", "296");
+    view(shared).onQuantity("hops", "36");
+    view(shared).onBin("freezer");
+    view(shared).onQuantity("malt", "48");
+    await record();
+    expect(action.lastInput).toMatchObject({ binId: "freezer", lines: [{ materialId: "malt", qty: 48 }] });
+    expect(sheet(shared).open).toBe(true);
+    expect(view(shared).model.binId).toBe("dry");
+    expect(line().qty).toBe("296");
+    expect(line("hops").qty).toBe("36");
+    await record();
+    expect(action.lastInput).toMatchObject({ binId: "dry", lines: [{ materialId: "malt", qty: 296 }, { materialId: "hops", qty: 36 }] });
+    expect(sheet(shared).open).toBe(false);
+    sheet(shared).onOpenChange(true);
+    expect(line().qty).toBe("");
+  });
+
+  it("keeps both bins after a refusal and clears the old preview on a bin change", async () => {
+    sheet(shared).onOpenChange(true);
+    view(shared).onQuantity("malt", "296");
+    view(shared).onPreview();
+    await Promise.resolve();
+    expect(renderToStaticMarkup(sheet(shared).footer)).not.toMatch(/<button[^>]* disabled=""[^>]*>Record count</);
+    view(shared).onBin("freezer");
+    expect(renderToStaticMarkup(sheet(shared).footer)).toMatch(/<button[^>]* disabled=""[^>]*>Record count</);
+    view(shared).onQuantity("malt", "48");
+    view(shared).onPreview();
+    await Promise.resolve();
+    const sent = sheet(shared).children.props.onSubmit(event);
+    action.answer("Stock changed. Preview again.");
+    await sent;
+    expect(sheet(shared).open).toBe(true);
+    expect(line().qty).toBe("48");
+    view(shared).onBin("dry");
+    expect(line().qty).toBe("296");
+  });
+
+  it("still shows and records a typed material whose stock becomes zero after refreshing", async () => {
+    sheet(shared).onOpenChange(true);
+    view(shared).onQuantity("malt", "296");
+    view(shared).onBin("freezer");
+    view(shared).onQuantity("malt", "48");
+    await record();
+    const depleted = { ...shared, onHand: shared.onHand.filter(row => row.material_id !== "malt" || row.bin_id !== "dry") };
+    expect(view(depleted).model.lines.find(line => line.key === "malt")).toMatchObject({ qty: "296" });
+    view(depleted).onPreview();
+    await Promise.resolve();
+    const sent = sheet(depleted).children.props.onSubmit(event);
+    action.answer();
+    await sent;
+    expect(action.lastInput).toMatchObject({ binId: "dry", lines: [{ materialId: "malt", qty: 296 }] });
+    expect(sheet(depleted).open).toBe(false);
+  });
+
+  it("names the saved location when the sheet moves to a same-named bin elsewhere", async () => {
+    const twoPlaces = {
+      locations: [...places.locations, { id: "overflow", name: "Overflow" }],
+      bins: [...places.bins, { id: "overflow-dry", location_id: "overflow", name: "Dry" }],
+    };
+    const list = { ...shared, onHand: [...shared.onHand, { ...maltStock, location_id: "overflow", bin_id: "overflow-dry", qty: 50 }] };
+    const form = () => draw<Drawn>(() => CountForm({ sheet: true, ...twoPlaces, ...list })).props;
+    form().onOpenChange(true);
+    form().children.props.children.props.onQuantity("malt", "296");
+    form().children.props.children.props.onLocation("overflow");
+    form().children.props.children.props.onQuantity("malt", "48");
+    form().children.props.children.props.onPreview();
+    await Promise.resolve();
+    const sent = form().children.props.onSubmit(event);
+    action.answer();
+    await sent;
+    expect(toast.success).toHaveBeenLastCalledWith("Count recorded in Dry at Overflow");
+    expect(form().children.props.children.props.model).toMatchObject({ locationId: "warehouse", binId: "dry", lines: [expect.objectContaining({ key: "malt", qty: "296" }), expect.anything()] });
+  });
+
+  it("ignores blank drafts when deciding whether to close after recording", async () => {
+    sheet(shared).onOpenChange(true);
+    view(shared).onQuantity("malt", "");
+    view(shared).onUnit("malt", 1);
+    view(shared).onBin("freezer");
+    view(shared).onQuantity("malt", "0");
+    await record();
+    expect(sheet(shared).open).toBe(false);
+  });
+
+  it("clears every bin and pack choice on cancel", () => {
+    sheet(shared).onOpenChange(true);
+    view(shared).onQuantity("malt", "3");
+    view(shared).onUnit("malt", 1);
+    view(shared).onBin("freezer");
+    view(shared).onQuantity("malt", "48");
+    sheet(shared).onOpenChange(false);
+    sheet(shared).onOpenChange(true);
+    expect(line().qty).toBe("");
+    expect(line().unitIndex).toBe(0);
+    view(shared).onBin("freezer");
+    expect(line().qty).toBe("");
+  });
+
+  it("keeps a row Count's quantity and unit when its bin is corrected", () => {
+    const row = () => draw<Drawn>(() => CountForm({ ...places, ...shared, materials: [shared.materials[0]] })).props;
+    row().onOpenChange(true);
+    row().children.props.children.props.onQuantity("malt", "3");
+    row().children.props.children.props.onUnit("malt", 1);
+    row().children.props.children.props.onBin("freezer");
+    expect(row().children.props.children.props.model.lines[0]).toMatchObject({ qty: "3", unitIndex: 1 });
+  });
+
+  it("recovery clears the saved request's bin, not the current picker, and preserves other bins", async () => {
+    sheet(shared).onOpenChange(true);
+    view(shared).onQuantity("malt", "296");
+    view(shared).onBin("freezer");
+    view(shared).onQuantity("malt", "48");
+    view(shared).onBin("dry");
+    action.pending = { input: { locationId: "warehouse", binId: "freezer", revision: "r", lines: [{ materialId: "malt", qty: 48 }] } };
+    action.blocked = true;
+    expect(view(shared).frozen).toBe(true);
+    expect(line()).toMatchObject({ qty: "48", preview: "Saved request · quantity in base units" });
+    const sent = sheet(shared).children.props.onSubmit(event);
+    action.answer();
+    await sent;
+    action.pending = null;
+    action.blocked = false;
+    expect(sheet(shared).open).toBe(true);
+    expect(view(shared).model.binId).toBe("dry");
+    expect(line().qty).toBe("296");
+    view(shared).onBin("freezer");
+    expect(line().qty).toBe("");
   });
 
   it("keeps the chosen bin when the sheet is reopened on an unresolved request", () => {

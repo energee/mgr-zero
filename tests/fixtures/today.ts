@@ -46,8 +46,8 @@ export const todayEmpty: TodayViewModel = {
 export const todaySales: TodayViewModel = {
   actions: actions("sales"),
   rows: [
-    { key: "ord1", title: "ORD-0231", customer: "Ridgeline", state: "Submitted", ships: "Sep 3", amount: "$1,240.00", detail: "", verb: "Confirm", tone: "success", warning: true, icon: "package" },
-    { key: "ord2", title: "ORD-0235", customer: "Teresa’s", state: "Submitted", ships: "Sep 4", amount: "$386.50", detail: "", verb: "Confirm", tone: "success", icon: "package" },
+    { key: "ord1", title: "ORD-0231", customer: "Ridgeline", state: "Submitted", ships: "Sep 3, 2026", amount: "$1,240.00", detail: "", verb: "Confirm", tone: "success", warning: true, icon: "package" },
+    { key: "ord2", title: "ORD-0235", customer: "Teresa’s", state: "Submitted", ships: "Sep 4, 2026", amount: "$386.50", detail: "", verb: "Confirm", tone: "success", icon: "package" },
     refusedCredit,
     { key: "pils", title: "Pils · 16 oz case", detail: "Not enough Pils for 2 orders", verb: "Choose who gets it", tone: "attention", warning: true },
     { key: "hazy", title: "Hazy IPA · ½ bbl", detail: "11 ready · fine" },
@@ -79,7 +79,7 @@ export const todayDriver: TodayViewModel = toTodayViewProps({
 export const todayTaproom: TodayViewModel = {
   rows: [
     { key: "board", title: "Tap board", detail: "11 kegs on tap · last opened Thu 11:20am", verb: "Open", tone: "info", icon: "beer" },
-    { key: "count", title: "Weekly count", detail: "last saved Sep 7 at 9:14pm", verb: "Count", tone: "info", icon: "task" },
+    { key: "count", title: "Weekly count", detail: "last saved Sep 7, 2026, 9:14 PM", verb: "Count", tone: "info", icon: "task" },
     { key: "var", title: "Variance · 4 weeks", detail: "+0.6 bbl expected minus actual · as of now", verb: "Review", tone: "info", icon: "task" },
   ],
 };

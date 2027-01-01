@@ -26,6 +26,7 @@ import { BatchCompletionForm } from "./batch-completion-form";
 import { additionChoices } from "./occupancy-actions";
 import { navTitle } from "@/lib/mgr/nav";
 import { batchLabel } from "@/lib/mgr/doc-no";
+import type { TodayItem } from "@/lib/commands/today";
 
 export const metadata = { title: navTitle("/cellar") };
 
@@ -39,16 +40,16 @@ type Batch = {
 export default async function CellarPage() {
   const brewery = await getActiveBrewery();
   const ctx = await buildContext(brewery.id);
-  const [occupancies, vessels, batches, materials, lots, planned, brands, recipes] = (await Promise.all([
+  const [occupancies, vessels, batches, materials, lots, planned, brands, recipes, todayItems] = (await Promise.all([
     runCommand("list_occupancies", {}, ctx), runCommand("list_vessels", {}, ctx), runCommand("list_batches", { readings: true, open: true }, ctx), runCommand("list_materials", {}, ctx),
     runCommand("list_material_lots", {}, ctx), runCommand("list_batches", { open: false }, ctx), runCommand("list_brands", {}, ctx),
-    runCommand("list_recipes", {}, ctx),
-  ])) as [Occupancy[], Vessel[], Batch[], AdditionMaterial[], (AdditionLot & { material_id: string })[], Parameters<typeof plannedBatchChoices>[0], CellarTransferViewModel["brands"], CellarTransferViewModel["recipes"]];
+    runCommand("list_recipes", {}, ctx), runCommand("get_today", { readingsOnly: true }, ctx),
+  ])) as [Occupancy[], Vessel[], Batch[], AdditionMaterial[], (AdditionLot & { material_id: string })[], Parameters<typeof plannedBatchChoices>[0], CellarTransferViewModel["brands"], CellarTransferViewModel["recipes"], TodayItem[]];
   const { materials: additionMaterials, lotsByMaterial } = additionChoices(materials, lots);
   const completionCandidates = batches.map((batch) => ({ id: batch.id, label: batchLabel(batch.batch_no, batch.brand_name) }));
 
   const readings = cellarReadings(batches);
-  const model = toCellarMapViewProps(vessels, occupancies, readings, Object.fromEntries(vessels.map(vessel => [vessel.id, `/cellar/vessels/${vessel.id}`])), occupancyId => `/cellar/${occupancyId}/reading?from=/cellar`, brewery.timeZone);
+  const model = toCellarMapViewProps(vessels, occupancies, readings, Object.fromEntries(vessels.map(vessel => [vessel.id, `/cellar/vessels/${vessel.id}`])), occupancyId => `/cellar/${occupancyId}/reading?from=/cellar`, brewery.timeZone, new Date(), todayItems);
   model.backHref = "/beer"; model.addHref = canRun(ctx, "upsert_vessel") ? "/cellar/vessels/new" : null; model.brewHref = "/batches";
   model.layout = (await cookies()).get(CELLAR_LAYOUT_COOKIE)?.value === "Rows" ? "Rows" : "Tiles";
   return <CellarMapView model={model} transfer={<CellarTransferForm occupancies={occupancies} vessels={vessels} plannedBatches={plannedBatchChoices(planned)} brands={brands} recipes={recipes} today={breweryDate(brewery.timeZone)} addVesselHref={model.addHref} disabled={model.actionsOff} />} addition={<CellarAdditionForm occupancies={occupancies} materials={additionMaterials} lotsByMaterial={lotsByMaterial} today={breweryDate(brewery.timeZone)} disabled={model.actionsOff} />} complete={<BatchCompletionForm batches={completionCandidates} />} />;

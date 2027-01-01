@@ -65,10 +65,13 @@ defineCommand({
 defineCommand({
   name: "set_brand_price_group", description: "Assign a brand to a price group, or clear its assignment without editing other catalog fields",
   compensation: "Restore the previous price group with set_brand_price_group.",
-  input: z.object({ brandId: z.string().uuid(), priceGroupId: z.string().uuid().nullable().describe("The brand's price group; null leaves it unpriced") }),
+  input: z.object({
+    brandId: z.string().uuid(), priceGroupId: z.string().uuid().nullable().describe("The brand's price group; null leaves it unpriced"),
+    expected: z.strictObject({ price_group_id: z.string().uuid().nullable() }).optional().describe("The price_group_id last read from list_brands, including null for an unpriced brand. Omit expected to skip the outdated-save check."),
+  }),
   roles: ["admin", "pricing_manager"],
   handler: (ctx, i, execution) => unwrap(ctx.db.rpc("set_brand_price_group", {
-    p_brewery: ctx.breweryId, p_brand: i.brandId, p_price_group: i.priceGroupId, p_request_id: execution.requestId,
+    p_brewery: ctx.breweryId, p_brand: i.brandId, p_price_group: i.priceGroupId, p_request_id: execution.requestId, p_expected: i.expected,
   })),
 });
 
@@ -123,7 +126,7 @@ defineCommand({
   name: "upsert_format", description: "Create or edit a format: packaged (holds stock; atomic ones carry bbl_per_unit) or poured (priceGroupId and ounces from 0.0001 to 999.9999 required; no package facts, never stock). Creating, editing or converting a pour requires Admin or both Sales and Pricing Manager. A format in use keeps its basis: one used by a SKU, component or BOM stays packaged; one used by a POS mapping, menu or sale stays poured. The same use also fixes its bblPerUnit, unitsPerCase and ounces; a rename still saves. palletFit and palletFitMixed (advisory, packaged only) are Admin only: omit to keep, null to clear",
   compensation: "Reverse an edit with upsert_format and the previous values, or remove an unused new format with delete_format.",
   input: z.object({
-    id: z.string().uuid().optional().describe("The format to edit; omit to create one"), name: z.string().trim().min(1).describe("The format's name"), basis: z.enum(["packaged", "poured"]),
+    id: z.string().uuid().optional().describe("The format to edit; omit to create one"), name: z.string().trim().min(1).describe("The format's name"), basis: z.enum(["packaged", "poured"]).describe("Whether the format is packaged stock or a poured serving"),
     packageType: z.enum(PACKAGE_TYPES).optional(), kegSize: z.enum(KEG_SIZES).optional(),
     unitsPerCase: z.number().int().positive().optional().describe("How many containers make one unit of this format. A composed format's count comes from its contents: send the saved units_per_case"), bblPerUnit: z.number().min(0.00000001, "Enter a volume of at least 0.00000001 bbl.").optional(),
     priceGroupId: z.string().uuid().optional(), ounces: z.number().superRefine((ounces, issue) => {
@@ -179,7 +182,7 @@ async function brandPriceGroupId(ctx: Ctx, brandId: string): Promise<string | nu
 
 defineQuery({
   name: "list_formats", description: "Formats alphabetical; brandId filters pours on that brand's price group",
-  input: z.object({ basis: z.enum(["packaged", "poured"]).optional(), brandId: z.string().uuid().optional() }), roles: ["admin", "sales", "warehouse", "taproom", "pricing_manager"],
+  input: z.object({ basis: z.enum(["packaged", "poured"]).optional().describe("Only formats for packaged stock or only poured servings"), brandId: z.string().uuid().optional() }), roles: ["admin", "sales", "warehouse", "taproom", "pricing_manager"],
   handler: async (ctx, i) => {
     const groupId = i.brandId ? await brandPriceGroupId(ctx, i.brandId) : undefined;
     if (groupId === null) return [];
@@ -311,8 +314,8 @@ defineCommand({
     });
     // inventory_movements, customers, orders and channel_prices reference the
     // channel `on delete restrict` and pos_menus by a plain foreign key, so a
-    // channel in use comes back as a raw foreign-key violation; say it in
-    // product terms rather than letting it fall through to a generic 500. The
+    // channel in use comes back as a raw foreign-key violation; name the
+    // channel here, because rpcError can only say "This is still in use". The
     // RPC refuses the system Taproom channel itself, in its own words.
     if (result.error?.code === "23503") throw new CommandError("channel is in use");
     return unwrap(Promise.resolve(result));
@@ -398,8 +401,8 @@ defineCommand({
   handler: async (ctx, i, execution) => {
     const result = await ctx.db.rpc("delete_price_group", { p_brewery: ctx.breweryId, p_id: i.priceGroupId, p_request_id: execution.requestId });
     // brands, pours and channel_prices reference the group without a cascade, so a
-    // group still in use comes back as a raw foreign-key violation; say it in
-    // product terms rather than letting it fall through to a generic 500.
+    // group still in use comes back as a raw foreign-key violation; name the
+    // group here, because rpcError can only say "This is still in use".
     if (result.error?.code === "23503") throw new CommandError("price group is in use");
     return unwrap(Promise.resolve(result));
   },
@@ -438,18 +441,20 @@ defineQuery({
 // Replacement inputs must include the entire set, even beyond PostgREST's row cap.
 // Format editing needs only material identity/unit, not purchasing details.
 defineQuery({
-  name: "get_format_composition", description: "One format with its components, packaging BOM, atomic child options, and material names and base units",
+  name: "get_format_composition", description: "One format with its components, packaging BOM, atomic child options, material names and base units, and whether any active SKU uses it (hasActiveSku)",
   input: z.object({ formatId: z.string().uuid() }), roles: ["admin", "sales", "warehouse"],
   handler: async (ctx, i) => {
     const format = await unwrap(ctx.db.from("formats").select("*, price_groups(name)").eq("brewery_id", ctx.breweryId).eq("id", i.formatId).maybeSingle());
     if (!format) throw new CommandError("Format not found", 404, "not_found");
-    const [components, lines, formats, materials, parents] = await Promise.all([
+    const [components, lines, formats, materials, parents, activeSku] = await Promise.all([
       completeRows("Format", start => ctx.db.from("format_components").select("child_format_id, qty", { count: "exact" }).eq("brewery_id", ctx.breweryId).eq("parent_format_id", i.formatId).order("child_format_id").range(start, start + PAGE_SIZE - 1)),
       completeRows("Format", start => ctx.db.from("format_bom").select("material_id, qty_per_unit, on_break", { count: "exact" }).eq("brewery_id", ctx.breweryId).eq("format_id", i.formatId).order("material_id").range(start, start + PAGE_SIZE - 1)),
       completeRows("Format", start => ctx.db.from("format_volumes").select("id, name, basis, bbl_per_unit, composed", { count: "exact" }).eq("brewery_id", ctx.breweryId).order("name").order("id").range(start, start + PAGE_SIZE - 1)),
       completeRows("Format", start => ctx.db.from("materials").select("id, name, base_uom, active", { count: "exact" }).eq("brewery_id", ctx.breweryId).order("name").order("id").range(start, start + PAGE_SIZE - 1)),
       unwrap(ctx.db.from("format_components").select("parent_format_id").eq("brewery_id", ctx.breweryId).eq("child_format_id", i.formatId).limit(1)),
+      format.basis === "packaged" && unwrap(ctx.db.from("skus").select("id").eq("brewery_id", ctx.breweryId)
+        .eq("format_id", i.formatId).eq("active", true).limit(1).maybeSingle()),
     ]);
-    return { format, components, lines, formats, materials, usedAsChild: (parents ?? []).length > 0 };
+    return { format, components, lines, formats, materials, usedAsChild: (parents ?? []).length > 0, hasActiveSku: Boolean(activeSku) };
   },
 });

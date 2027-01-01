@@ -53,7 +53,7 @@ export function PendingInvitationActionsView({ email, onResend, onCancel, canRes
   return <div className="flex flex-col items-end gap-2">
     <div className="flex gap-2">
       {canResend && <Button type="button" variant="ghost" size="sm" disabled={busy} onClick={onResend}>Resend</Button>}
-      <ConfirmDeleteControl title="Cancel invitation" triggerLabel="Cancel" size="sm" busy={busy} error={error} onDelete={onCancel}
+      <ConfirmDeleteControl title={`Cancel invitation for ${email}`} triggerLabel="Cancel" size="sm" busy={busy} error={error} onDelete={onCancel}
         busyLabel="Cancelling…" dismissLabel="Keep invitation"
         name={<>Cancel the invitation for <strong>{email}</strong>?</>}
         warning="They can no longer accept it. Send a new invitation to give them access later." />

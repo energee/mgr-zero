@@ -19,10 +19,19 @@ function expectAssociatedError(markup: string, label: string, correction: string
   expect(markup.slice(inputIndex, nextField === -1 ? undefined : nextField)).toContain(correction);
 }
 
-const skus = [{ id: "sku", name: "Lantern Pils · case" }];
+const skus = [{ id: "sku", name: "Lantern Pils · case", active: true }];
 const repack = toRepackView({ parent: "Lantern Pils · case", unit: "case", qty: "-2", composition: { childLabel: "four-pack", quantity: 6, parentBbl: 0.096774 } });
 
 describe("replenishment quantity corrections", () => {
+  it("explains a switched-off hold before saving, only for the selected package", () => {
+    const choices = [...skus, { id: "old", name: "Pier case", active: false }];
+    const sheet = (skuId: string) => renderToStaticMarkup(createElement(ReplenishmentQuantityView, {
+      kind: "standing", location: "Pier", skus: choices, skuId, qty: "2",
+    }));
+    expect(sheet("old")).toContain("Pier case · Switched off");
+    expect(sheet("old")).toContain("does not make this package available for new sales or replenishment");
+    expect(sheet("sku")).not.toContain("new sales or replenishment");
+  });
   it.each(["par", "standing"] as const)("associates the %s correction with its actual quantity field", kind => {
     const markup = renderToStaticMarkup(createElement(ReplenishmentQuantityView, { kind, location: "Lantern taproom", skus, skuId: "sku", qty: "-1" }));
     expectAssociatedError(markup, kind === "par" ? "Par quantity" : "Reserved quantity", "Enter a quantity of zero or more.");

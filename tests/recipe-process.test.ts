@@ -5,6 +5,8 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { makeBrewery, makeStaffCtx, seedMaterial, sql } from "./helpers";
 import { runCommand } from "@/lib/commands/registry";
+import { packEntryFields, totalEntry } from "@/lib/mgr/recipe-process-view";
+import { batchSize, packRounding } from "@/lib/mgr/recipe-view";
 import "@/lib/commands/all";
 
 let ctx: Awaited<ReturnType<typeof makeStaffCtx>>;
@@ -30,6 +32,37 @@ beforeAll(async () => {
 });
 
 describe("recipe process spec", () => {
+  it.each([[8.5217, 8.522], [4.0005, 4.001]])("saves packs, a total and Round at the stored size for %s bbl", async (batchBbl, stored) => {
+    const recipe = await runCommand("create_recipe", { name: `Pack size ${batchBbl}` }, ctx) as { id: string };
+    const pack = { factor: 55, unit: "lb", packName: "bag" as const };
+    const size = batchSize(String(batchBbl));
+    const bags = packEntryFields("4", { ...pack, batchBbl: size });
+    const total = packEntryFields("220", totalEntry("lb", size));
+    const [down] = packRounding({ ...pack, perBbl: 240 / batchBbl }, size)!.choices;
+    const ingredients = [bags, total, { perBblQty: down.perBbl, basis: down.basis }].map(line => ({
+      materialId: malt, stage: "mash", perBblQty: Number(line.perBblQty), basis: line.basis,
+    }));
+    await runCommand("create_recipe_version", { recipeId: recipe.id, mashSchedule: mash, brewhouseEfficiency: 0.75, yeastAttenuation: 0.78, process: { batchBbl }, ingredients }, ctx);
+    const saved = await runCommand("get_recipe", { recipeId: recipe.id }, ctx);
+    expect(saved).toMatchObject({ version: { batch_bbl: stored }, ingredients: Array(3).fill({
+      per_bbl_qty: Number((220 / stored).toFixed(6)), basis: { qty: 220, bbl: stored },
+    }) });
+  });
+
+  it.each([
+    [550.00001, 150, 3.666667, ["basis", "qty"], /four decimal/],
+    [220, 8.5217, 25.815536, ["basis", "bbl"], /three decimal/],
+    [550, 150, 3.6667, ["perBblQty"], /per barrel/],
+    [550, 0.0001, 1, ["basis", "bbl"], /three decimal/],
+  ] as const)("rejects an invalid basis of %s at %s bbl before writing", async (qty, bbl, perBblQty, path, message) => {
+    await expect(runCommand("create_recipe_version", {
+      recipeId, mashSchedule: mash, brewhouseEfficiency: 0.75, yeastAttenuation: 0.78,
+      ingredients: [{ materialId: malt, stage: "mash", perBblQty, basis: { qty, bbl } }],
+    }, ctx)).rejects.toMatchObject({ status: 400, code: "invalid_input", issues: [
+      { path: ["ingredients", 0, ...path], message: expect.stringMatching(message) },
+    ] });
+  });
+
   it("writes the schedules, process scalars, water and additions with the version", async () => {
     const v = (await runCommand("create_recipe_version", {
       recipeId, brewhouseEfficiency: 0.75, yeastAttenuation: 0.78, boilMinutes: 60,

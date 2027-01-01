@@ -94,11 +94,13 @@ export function routeReturnPolicy(route: Pick<RouteWorkflowFacts, "driver_user_i
   };
 }
 
+export const OPEN_STOCK_TRANSFER_STATUSES = ["submitted", "picked", "in_transit"] as const;
+
 /** Receive includes a pick for submitted transfers; closing a route stop is separate from receiving stock. */
 export function stockTransferPolicy(status: string, hasOpenStop = false) {
   const open = status !== "received" && status !== "cancelled";
   const needsPick = status === "submitted";
-  const canReceive = needsPick || status === "picked" || status === "in_transit";
+  const canReceive = OPEN_STOCK_TRANSFER_STATUSES.some(state => state === status);
   const cancelBlockedBy = canReceive && hasOpenStop ? "open_route_stop" : undefined;
   let recovery = needsPick ? "Record the pick before receiving. The Receive form does both in sequence." : undefined;
   if (open && hasOpenStop) recovery = "Remove this transfer from its planned route, or close its departed stop as refused, before cancelling.";
@@ -122,6 +124,12 @@ export function stockTransferWorkflow(status: string, hasOpenStop = false): Work
 /** Receipt cannot exceed either the request or the physical pick, including a zero pick. */
 export function stockTransferReceiptQty(ordered: number, picked: number | null): number {
   return Math.min(ordered, picked ?? ordered);
+}
+
+/** Open transfers promise the request until picked, then only the receivable pick. */
+export function stockTransferOpenQty(line: { qty: number; qty_picked: number | null; stock_transfers: { status: string } }): number {
+  const picked = line.stock_transfers.status === "submitted" ? null : line.qty_picked ?? 0;
+  return stockTransferReceiptQty(line.qty, picked);
 }
 
 export type DeliveryWorkflowFacts = {
@@ -198,7 +206,7 @@ export function replenishmentWorkflow(suggestions: readonly { suggested: number 
   if (suggestions.length === 0) return {
     state: "pars_not_set",
     actions: [{ command: "set_taproom_par", label: "Set taproom par" }],
-    recovery: "Set a taproom par to get replenishment suggestions.",
+    recovery: "Set a taproom par for an active SKU to get replenishment suggestions.",
   };
   if (!suggestions.some(suggestion => suggestion.suggested > 0)) return { state: "no_replenishment_needed" };
   return {

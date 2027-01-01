@@ -16,9 +16,7 @@ export type InvoiceListMoney = {
   value: string;
 };
 
-/** list_invoices' `status`: unpaid keeps only invoices still owing money;
- *  unsent, documents that still have to go to QuickBooks. */
-export type InvoiceFilter = "unpaid" | "unsent";
+export type InvoiceFilter = "unpaid" | "overdue" | "unsent";
 
 /** /invoices with this customer and status; a filter change starts at the newest page, so no cursor. */
 export function invoicesHref(customerId: string | undefined, status: InvoiceFilter | undefined) {
@@ -34,6 +32,7 @@ export function invoiceStatusOptions(linked: boolean, customerId?: string): Scop
   return [
     { value: "all", label: "All invoices", href: linked ? invoicesHref(customerId, undefined) : undefined },
     { value: "unpaid", label: "Unpaid", href: linked ? invoicesHref(customerId, "unpaid") : undefined },
+    { value: "overdue", label: "Overdue", href: linked ? invoicesHref(customerId, "overdue") : undefined },
     { value: "unsent", label: "Not sent to QuickBooks", href: linked ? invoicesHref(customerId, "unsent") : undefined },
   ];
 }
@@ -110,7 +109,7 @@ function accountingFact(inv: InvoiceListRecord, state: InvoiceCurrentState, role
   if (inv.qbo_accountant_drift) return "Review accounting in QuickBooks";
   if (inv.qbo_sync_status === "push_failed") return qboDetail;
   if (hasPendingPush) return qboDetail;
-  if (inv.qbo_sync_status === "pending") return connected ? "Not pushed to QuickBooks" : "Not synced to QuickBooks";
+  if (inv.qbo_sync_status === "pending" && connected) return "Not pushed to QuickBooks";
   return null;
 }
 

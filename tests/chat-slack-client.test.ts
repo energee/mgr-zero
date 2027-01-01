@@ -107,7 +107,7 @@ describe("delivery worker over the production Slack client", () => {
       },
       destination: { id: "dest-1", kind: "personal", external_destination_id: "D-1247", state: "active", user_id: "u1" },
       installation: { id: "inst", state: "active", external_installation_id: "T1247", provider: "slack", brewery_id: "b1" },
-      link_active: true, source_current: true, recipient_eligible: true, external_user_id: "U1",
+      link_active: true, source_current: true, recipient_eligible: true, can_withdraw: false, external_user_id: "U1",
       preference_enabled: true, counts: null, quiet_release_at: null,
     };
     const db = {

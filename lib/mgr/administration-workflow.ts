@@ -124,7 +124,7 @@ export function customerSetupWorkflow(snapshot: { shipTos: unknown[]; inUse?: bo
   };
 }
 
-/** A row outcome is final for this batch. Corrections belong in a new batch containing only blocked rows. */
+/** A row outcome is final for this batch. Only unsaved rows carry over for correction. */
 export function importOutcomeWorkflow(result: ImportResult | null | undefined): WorkflowDecision {
   if (!result) return {
     state: "import_outcome_unknown", attention: ["import_results_required"],
@@ -132,7 +132,7 @@ export function importOutcomeWorkflow(result: ImportResult | null | undefined): 
   };
   if (result.blocked > 0) return {
     state: result.committed > 0 ? "import_partially_committed" : "import_blocked", attention: ["import_rows_blocked"],
-    recovery: "Correct only blocked rows in a new batch. Rows already imported must not be imported again.",
+    recovery: "Correct unsaved rows in a new batch. Rows already imported must not be imported again.",
   };
   return { state: "import_committed" };
 }

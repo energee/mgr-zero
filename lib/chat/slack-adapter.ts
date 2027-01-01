@@ -91,14 +91,14 @@ export function chatReady(): Promise<Chat<{ slack: SlackAdapter }>> {
 // Token-scoped Slack Web API client for one installation, in the minimal shape
 // SlackTransport consumes. The bot token comes from the SDK's encrypted state
 // and never leaves this closure.
-export function slackClientFor(installationId: string, beforeRequest?: () => void): SlackClientLike {
+export function slackClientFor(installationId: string, beforeRequest?: () => void | Promise<void>): SlackClientLike {
   const slack = slackAdapter();
   const withToken = async <T>(fn: (token: string) => Promise<T>): Promise<T> => {
     await chatReady();
     const installation = await outgoingInstallation(installationId);
     if (!installation) throw Object.assign(new Error("installation_not_found"), { data: { error: "invalid_auth" } });
-    return slack.withBotToken(installation.botToken, () => {
-      beforeRequest?.();
+    return slack.withBotToken(installation.botToken, async () => {
+      await beforeRequest?.();
       return fn(installation.botToken);
     });
   };

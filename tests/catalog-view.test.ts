@@ -59,6 +59,21 @@ describe("Catalog view", () => {
     expect(model.backHref).toBeUndefined();
   });
 
+  it("shows a price group only when every active package is priced on some channel", () => {
+    const { brand, priceGroups, sells } = brandHazy;
+    const [first, ...rest] = brand.skus;
+    const row = { ...brand, colas: [] };
+    const prices = sells!.prices.filter(p => p.format_id !== first!.format_id);
+    const brands = [row, { ...row, id: "inactive", skus: [{ ...first!, active: false }, ...rest] },
+      { ...row, id: "no-group", price_group_id: null }];
+    const grid = [...prices, { ...sells!.prices[0]!, price_group_id: "other", format_id: first!.format_id }];
+    const model = toCatalogViewProps({ brands, priceGroups, prices: grid });
+    expect(model.brands.map(b => b.priceGroup)).toEqual([null, "3", null]);
+    expect(toCatalogViewProps({ brands, priceGroups, prices: sells!.prices }).brands[0]?.priceGroup).toBe("3");
+    const warehouse = htmlOf(createElement(CatalogView, { model: toCatalogViewProps({ brands, priceGroups }) }));
+    expect(warehouse).not.toMatch(/>Price group<|>Unpriced</);
+  });
+
   it("says Not set for a missing style or ABV, and keeps a real zero ABV and zero SKUs", () => {
     const model = toCatalogViewProps({ priceGroups: [], brands: [
       { id: "unset", name: "Unset", abv: null, styles: null, skus: [], colas: [] },
@@ -168,9 +183,9 @@ describe("Catalog view", () => {
 
   it("draws brands as whole-linked table rows with the alias under Brand", () => {
     const [first, ...rest] = catalogBrands.brands;
-    const model = toCatalogViewProps({ ...catalogBrands, brands: [{ ...first!, alias: "Field Notes #14" }, ...rest] });
+    const model = toCatalogViewProps({ ...catalogBrands, prices: [], brands: [{ ...first!, alias: "Field Notes #14" }, ...rest] });
     const html = htmlOf(createElement(CatalogView, { model, links: { brands: true, priceGroups: true, waterProfiles: true } }));
-    expect([...html.matchAll(/<th\b[^>]*>(.*?)<\/th>/g)].map((m) => m[1].replace(/<[^>]*>/g, ""))).toEqual(["Brand", "Style", "ABV", "SKUs", "COLA"]);
+    expect([...html.matchAll(/<th\b[^>]*>(.*?)<\/th>/g)].map((m) => m[1].replace(/<[^>]*>/g, ""))).toEqual(["Brand", "Style", "ABV", "SKUs", "Price group", "COLA"]);
     // One link per brand in the desktop table, then one in the phone list; each
     // opens the brand in a sheet over the list, keeping the list's search. The
     // positioned link covers the record without adding another focus target.
@@ -183,7 +198,7 @@ describe("Catalog view", () => {
     const records = html.split(/data-slot="item"(?=[\s>])/).slice(1).filter((chunk) => /^[^>]*role="listitem"/.test(chunk));
     expect(records).toHaveLength(model.brands.length);
     for (const record of records) {
-      expect([...record.matchAll(/<dt\b[^>]*>(.*?)<\/dt>/g)].map((m) => m[1])).toEqual(["Style", "ABV", "SKUs", "COLA"]);
+      expect([...record.matchAll(/<dt\b[^>]*>(.*?)<\/dt>/g)].map((m) => m[1])).toEqual(["Style", "ABV", "SKUs", "Price group", "COLA"]);
     }
   });
 
@@ -368,7 +383,7 @@ describe("Catalog view", () => {
     }));
     expect(html).toContain(brandOf(SKU_HAZY));
     expect(html).toMatch(/Price groups/);
-    expect(html).toMatch(/Water profiles/);
+    expect(html).not.toMatch(/Water profiles/);
     expect(html).not.toMatch(/\sdata-tap[\s>=]/);
     expect(html).not.toContain('aria-label="Open"');
     // Sort headers stay buttons; the brand name is no longer one.
@@ -507,7 +522,7 @@ describe("Brand view", () => {
       linkRows: true,
     }));
     expect(html).not.toMatch(/>Save brand</);
-    expect(html).toMatch(/href="\/pricing"/);
+    expect(html).toContain(`href="/pricing?group=${brandHazy.brand.price_group_id}"`);
   });
 
   it("live Sells as: switches follow the model, details come from the slot, and sellsDisabled locks them", () => {
@@ -544,6 +559,22 @@ describe("Brand view", () => {
       { key: "cola", label: "COLA · None on file", tone: "", href: "#compliance" },
       { key: "group", label: "Unpriced", tone: "w" },
     ]);
+  });
+
+  it("links only switched-on price gaps, and clears the warning with the last missing price", () => {
+    const sells = brandHazy.sells!;
+    const [first] = brandHazy.brand.skus;
+    const missing = { ...sells, prices: sells.prices.filter(p => p.format_id !== first!.format_id) };
+    const model = toBrandViewProps({ ...brandHazy, sells: missing });
+    expect(model.badges).toContainEqual({ key: "unpriced", label: "1 of 3 packages unpriced", tone: "w", href: "#sells-as" });
+    const links = (linkRows: boolean) => htmlOf(createElement(BrandView, { model, linkRows, pricingHref: "/pricing" })).match(/href="\/pricing"[^>]*>Unpriced</g) ?? [];
+    expect(links(true)).toHaveLength(1);
+    expect(links(false)).toHaveLength(0);
+    const paused = toBrandViewProps({ ...brandHazy, sells: missing, brand: { ...brandHazy.brand,
+      skus: brandHazy.brand.skus.map(s => ({ ...s, active: s.id !== first!.id })),
+    } });
+    expect(paused.badges.map(b => b.key)).not.toContain("unpriced");
+    expect(toBrandViewProps(brandHazy).badges.map(b => b.key)).not.toContain("unpriced");
   });
 
   it("badges the saved price group and category, not the typed ones", () => {
@@ -584,7 +615,7 @@ describe("Brand view", () => {
     const html = htmlOf(createElement(BrandView, { model: toBrandViewProps(brandHazy) }));
     expect(html).not.toContain('data-slot="alert"');
     expect(helpTexts(createElement(BrandView, { model: toBrandViewProps(brandHazy) }))).toMatchObject({
-      "Sells as": "Switching on a packaged format creates this brand’s SKU for it. A format alone is not a SKU.",
+      "Sells as": "Switching on a packaged format creates this brand’s SKU for it. A format alone is not a SKU. On the portal means buyers on a sale channel with a price see it there, even with none in stock. To take it off, switch off Orderable from stock in Edit SKU and withdraw any open release.",
       pours: "Pours are servings from the tap, not SKUs. Every brand on this price group shares them.",
     });
   });
@@ -790,6 +821,12 @@ describe("SKU list view", () => {
 });
 
 describe("Formats view", () => {
+  it("shows stored can and bottle cases in gallons while sorting on the actual barrel volume", () => {
+    const formats = ["can", "bottle"].map(package_type => ({ id: package_type, name: package_type,
+      basis: "packaged" as const, package_type, bbl_per_unit: "0.05806452" }));
+    const { rows } = toFormatsViewProps({ formats });
+    expect(rows.map(r => [r.cells[1], r.sort[1]])).toEqual([["1.8 gal", 0.05806452], ["1.8 gal", 0.05806452]]);
+  });
   it("shows the resolved volume and contents without treating a composed format as atomic", () => {
     const formats = [
       { id: "can", name: "16 oz can", basis: "packaged" as const, package_type: "can", bbl_per_unit: 16 / 3968 },
