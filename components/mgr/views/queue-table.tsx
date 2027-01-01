@@ -9,7 +9,7 @@ import { ORDER_SHEET_PARAM } from "@/lib/mgr/order-sheet";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import type { TodayIcon, TodayRowView } from "@/lib/mgr/today-view";
 
-const ICON: Record<TodayIcon, typeof Package01Icon> = {
+export const QUEUE_ICON: Record<TodayIcon, typeof Package01Icon> = {
   package: Package01Icon, truck: DeliveryTruck01Icon, route: Route01Icon,
   thermo: ThermometerIcon, beer: BeerIcon, task: TaskDone01Icon, invoice: Invoice01Icon,
 };
@@ -44,7 +44,7 @@ export function QueueTable({ rows, linkRows }: { rows: QueueRow[]; linkRows?: bo
         {rows.map((row) => (
           // At large text sizes put the action under the record, not beside a one-letter column.
           <TableRow key={row.key} className="relative max-[20rem]:grid max-[20rem]:grid-cols-[auto_minmax(0,1fr)]">
-            <TableCell className="w-8 pr-0 max-[20rem]:w-auto max-[20rem]:pl-0!"><span className="flex"><RowMedia icon={row.icon ? ICON[row.icon] : undefined} cls={row.warning ? "w" : ""} /></span></TableCell>
+            <TableCell className="w-8 pr-0 max-[20rem]:w-auto max-[20rem]:pl-0!"><span className="flex"><RowMedia icon={row.icon ? QUEUE_ICON[row.icon] : undefined} cls={row.warning ? "w" : ""} /></span></TableCell>
             <TableCell className="w-full max-w-0 whitespace-normal break-words max-[20rem]:max-w-none max-[20rem]:px-2 md:w-auto md:max-w-sm md:truncate" title={[row.title, row.customer, row.supplier, row.state, row.ships, row.amount, row.detail].filter(Boolean).join(" · ")}>
               {/* A live order row opens the order sheet from anywhere on the line; the verb sits above that cover. */}
               {linkRows && row.orderId
