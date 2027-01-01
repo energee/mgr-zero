@@ -25,7 +25,7 @@ export function PlanningView({ model, groupAction, releaseAction }: {
   const shortage = (row: PlanningRowView, vendor: string | null) => {
     const withLink = (label: ReactNode, href?: string) => <><span className="text-sm text-muted-foreground">{row.quantity}</span>{E.act(label, "primary", href, undefined, undefined, ROW_LINK_COVER)}</>;
     if (row.orderHref) return withLink(E.verb("Order", row.title), row.orderHref);
-    if (vendor === null && row.setVendorHref !== null) return withLink("Set vendor", row.setVendorHref);
+    if (vendor === null && row.setVendorHref !== null) return withLink(E.verb("Set vendor", row.title), row.setVendorHref);
     return row.quantity;
   };
   const action = (group: PlanningGroupView) =>
