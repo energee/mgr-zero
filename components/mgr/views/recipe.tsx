@@ -301,7 +301,7 @@ export function RecipeView({
     if (!choices.length) return null;
     return (
       <span className="col-start-2 -col-end-1 mt-1 flex flex-wrap justify-end gap-2">
-        {choices.map((c) => <Button key={c.label} type="button" variant="outline" size="sm" onClick={line?.onRound ? () => line.onRound!(c.perBbl) : undefined}>{c.label}</Button>)}
+        {choices.map((c) => <Button key={c.label} type="button" variant="outline" size="sm" onClick={line?.onRound ? () => line.onRound!(c.perBbl, c.basis) : undefined}>{c.label}</Button>)}
       </span>
     );
   };

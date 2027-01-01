@@ -215,9 +215,11 @@ Decisions: `docs/plans/invoice-local-payments.md`.
 
 ## 8. Recipes
 
-A recipe can exist before its brand. Amounts are per barrel in the material's base unit, scaled at
-brew time. `batch_bbl` is the batch size a version is written for; amounts stay per barrel either
-way. `extract_snapshot` and `alpha_snapshot` freeze the material's values when the version is saved,
+A recipe can exist before its brand. `batch_bbl` is the size a version is written for.
+Each ingredient has a rate per barrel in the material's base unit. For a total or pack count,
+`recipe_ingredients.basis` also keeps the original base quantity and volume. Scale from that
+pair when present, otherwise from the rate. Round each line to four decimals before summing.
+`extract_snapshot` and `alpha_snapshot` freeze the material's values when the version is saved,
 so a material edit moves no saved version's gravity or IBU. Extract potential is SG-style (1.037 =
 37 PPG); alpha acid is a percent. Efficiency and attenuation are fractions (0.75, not 75). Predicted OG,
 FG and ABV are computed, never stored.

@@ -37,7 +37,6 @@ export const FIELD_VOCABULARY: Record<string, { meaning: string; unit?: string; 
   childFormatId: { meaning: "A format contained in a composed format.", entity: "format" },
   packageType: { meaning: "The kind of package: keg, can or bottle." },
   kegSize: { meaning: "The size of a keg." },
-  basis: { meaning: "Whether a format is packaged stock or a poured serving." },
   unitsPerCase: { meaning: "How many containers make one unit of this format." },
   bblPerUnit: { meaning: "The beer volume of one unit of this format.", unit: "bbl" },
   ounces: { meaning: "The size of one pour.", unit: "oz" },

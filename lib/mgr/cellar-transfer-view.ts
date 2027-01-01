@@ -1,5 +1,5 @@
 import { batNo } from "./doc-no";
-import { isNumber } from "./quantity-input";
+import { isNumber, storedBbl } from "./quantity-input";
 import { submitReason } from "./submit-reason";
 
 export type TransferOccupancy = { occupancy_id: string; vessel_id: string; vessel_name: string | null; batch_no: number | null; brand_name: string | null; bbl: number; has_transfer_out: boolean };
@@ -18,10 +18,6 @@ export const plannedBatchChoices = (batches: { id: string; batch_no: number | nu
 
 /** The tank a cellar sheet starts on when it was opened for none: the only open one, else none, so a choice is never guessed (#1508). */
 export const onlyOccupancy = (occupancies: { occupancy_id: string }[]) => occupancies.length === 1 ? occupancies[0].occupancy_id : "";
-
-// Shift the typed decimal before parsing, so half ticks such as 4.0005 do not
-// become 4000.4999999999995 through floating-point multiplication.
-const storedBbl = (value: string) => Math.round(Number(`${value.trim() || "0"}e3`)) / 1000;
 
 export function transferPreview(available: number | undefined, volume: string, lossValue: string) {
   const moving = storedBbl(volume), loss = storedBbl(lossValue);

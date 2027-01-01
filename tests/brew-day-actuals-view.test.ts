@@ -222,6 +222,19 @@ describe("ingredients pending", () => {
     expect(html).toContain("These are the recipe&#x27;s planned amounts, not what was used.");
   });
 
+  it("uses the pinned line's recovered basis only for legacy pending packs, including a single bottle", () => {
+    const bottle = { id: "bottle", material_id: "m", materialName: "Bottle", unit: "each", stage: "boil" as const, purchaseUomFactor: 1, per_bbl_qty: 0.006667 };
+    const loose = { ...bottle, id: "loose" };
+    const source = { material_id: "m", material_name: "Bottle", unit: "each", location_id: "l", location_name: "Brewery", bin_id: "b", bin_name: "Stock", lot_id: null, lot_code: null, qty: 1 };
+    const plan = { ingredients: [{ ...loose, basis: null }, { ...bottle, basis: { qty: 1, bbl: 150 } }] };
+    const turn = { ...pending, initial_bbl: 150, plan_snapshot: { version: { batch_bbl: 150 }, ingredients: [bottle] } };
+    const correction = brewCorrectionModel({ ...model, plan, sources: [source] }, turn);
+    expect(correction.actuals).toMatchObject([{ qty: "1" }]);
+    expect(canRecordBrewDay({ ...correction, correctionReason: "Confirmed one bottle" })).toBe(true);
+    const rateOnly = brewCorrectionModel({ ...model, plan }, { ...turn, plan_snapshot: { ingredients: [loose, { ...bottle, basis: null }] } });
+    expect(rateOnly.actuals).toMatchObject([{ qty: "1.0001" }, { qty: "1.0001" }]);
+  });
+
   it("offers reconciliation only for current pending revisions, including completed batches", () => {
     const recorded = { ...model, recorded: true, ingredientsPending: false, records: [pending], completion: { on: "2026-10-03", writeOffBbl: null, packagedBbl: 2 } };
     const currentHtml = renderToStaticMarkup(createElement(BrewDayView, { model: recorded }));
