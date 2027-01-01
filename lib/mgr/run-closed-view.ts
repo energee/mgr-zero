@@ -26,7 +26,8 @@ export function heelPrompt(occupancyId: string | null, occupancies: HeelOccupanc
   if (unfinishedRuns.some(run => tanks.some(o => o.occupancy_id === run.occupancy_id))) return null;
   const { batch_no, brand_name } = tanks[0];
   const label = batchLabel(batch_no, brand_name);
-  const holding = left === 0 ? tanks : tanks.filter(o => o.bbl > 0);
+  const withBeer = tanks.filter(o => o.bbl > 0);
+  const holding = withBeer.length ? withBeer : tanks;
   const names = holding.map(o => o.vessel_name ?? "a tank").join(" and ");
   return {
     batch: { id: batchId, label },

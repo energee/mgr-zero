@@ -34,7 +34,10 @@ describe("heelPrompt", () => {
       text: "FV3 still holds 0.3 bbl of B-0416 · Hazy IPA. If that is only the heel, complete the batch to free the tank. Completing writes what is left off as loss.",
     });
     expect(heelPrompt("occ-fv3", [{ ...fv3, bbl: HEEL_BBL }], [])?.batch.id).toBe("batch-416");
-    expect(heelPrompt("occ-fv3", [{ ...fv3, bbl: 0 }], [])?.batch.id).toBe("batch-416");
+  });
+
+  it.each([0, -0.0004])("names the tank even when no beer remains (%s bbl)", bbl => {
+    expect(heelPrompt("occ-fv3", [{ ...fv3, bbl }], [])?.text).toMatch(/^FV3 still holds 0 bbl of B-0416/);
   });
 
   it("stays quiet above the threshold", () => {
