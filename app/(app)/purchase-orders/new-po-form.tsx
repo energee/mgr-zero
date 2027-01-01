@@ -21,8 +21,9 @@
 // The shortage leaves the address once a purchase order from this form exists or
 // may exist (forgetShortage), so a reload or Back does not offer to order it again.
 // New PO keeps tab-local entries with price provenance and a sent-input marker.
-// Recovery retires entries once that exact request is resolved or discarded;
-// a known saved draft freezes the fields while Mark sent completes or fails.
+// Recovery retires that stored copy on success or discard. For edits held only
+// in memory, discard and definitive refusal leave the entries editable.
+// A known saved draft freezes the fields while Mark sent completes or fails.
 "use client";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useRouter, useSearchParams, type ReadonlyURLSearchParams } from "next/navigation";
@@ -30,7 +31,7 @@ import { CommandFormMessage } from "@/components/mgr/command-form";
 import { DraftNotice } from "@/components/mgr/draft-notice";
 import { useCommandContext } from "@/lib/brewery-provider";
 import { poDraftKey, readPoDraft, type KeptPoDraft, type PoDraft } from "@/lib/mgr/po-draft";
-import { readRecoveries } from "@/lib/commands/recovery";
+import { readRecoveries, RECOVERY_CHANGED, recoveryOutcome } from "@/lib/commands/recovery";
 import { E } from "@/components/mgr/e";
 import { NewPoView } from "@/components/mgr/views/new-po";
 import { useCommandAction } from "@/lib/commands/use-command-form";
@@ -46,6 +47,13 @@ const noSubscribe = () => () => {};
 const RESTORED = "Restored the purchase order you had not saved.";
 const NOT_CLEARED = "The kept purchase order could not be cleared. Try Start over again.";
 const UNANSWERED = "This purchase order was sent, but no answer came back, so it may be saved already. Use Unresolved requests to retry the saved request, or check Purchase orders before discarding it.";
+
+/** A failed write of the sent marker can leave an older, editable copy behind. */
+function clearSavedCopy(key: string) {
+  try { sessionStorage.removeItem(key); return null; }
+  catch { return "The purchase order is saved, but its kept copy could not be cleared. Open the saved draft rather than saving again."; }
+}
+
 /** A saved draft Edit PO opens on; `title` is its heading. */
 type PoFormDraft = { id: string; title: string; vendorId: string; expectedOn: string; lines: PoFormLine[] };
 
@@ -75,7 +83,7 @@ export function NewPoForm({ vendors, contracts, materials, today, draft, labelPr
   const context = useCommandContext();
   const key = poDraftKey(context);
   const form = useRef<HTMLFormElement>(null);
-  const [edited, setEdited] = useState<KeptPoDraft | null>(null);
+  const [edited, setEdited] = useState<(PoDraft & { pendingId?: string }) | null>(null);
   // Read after hydration, as remembered-choice does. Once editing, the form's
   // state owns the entries; it need not read or parse storage on each keystroke.
   const saved = useSyncExternalStore(noSubscribe, () => {
@@ -100,7 +108,7 @@ export function NewPoForm({ vendors, contracts, materials, today, draft, labelPr
   const entries = edited ?? opening.entries;
   const { vendorId, expectedOn, lines } = entries;
   // These entries went out and have no answer, so the order may exist. A save still running does not count.
-  const unanswered = entries.sent !== undefined;
+  const unanswered = edited ? edited.pendingId !== undefined : opening.entries.sent !== undefined;
   const [storageNotice, setNotice] = useState<string | null>(null);
   const notice = unanswered ? UNANSWERED : storageNotice ?? (edited ? null : opening.notice);
   const canStartOver = notice === RESTORED || notice === NOT_CLEARED;
@@ -129,12 +137,9 @@ export function NewPoForm({ vendors, contracts, materials, today, draft, labelPr
     if (saving || unsentId || unanswered) return;
     keep(next);
   }
-  function clearKept() {
-    if (!draft) sessionStorage.removeItem(key);
-  }
   function startOver() {
     try {
-      clearKept();
+      sessionStorage.removeItem(key);
       setEdited(untouched);
       setNotice(null);
     } catch { setNotice(NOT_CLEARED); }
@@ -149,9 +154,27 @@ export function NewPoForm({ vendors, contracts, materials, today, draft, labelPr
   // A successful save stays off until navigation replaces the form.
   const saving = action.busy || action.succeeded !== null;
   useEffect(() => { if (unanswered) forgetShortage(address); }, [address, unanswered]);
-  // Discarding the unanswered save empties the form, so its error goes too.
   const { setError } = action;
-  useEffect(() => unanswered ? () => setError(null) : undefined, [unanswered, setError]);
+  // A reopened form can be waiting for an earlier save from a now-unmounted form.
+  useEffect(() => {
+    if (!edited?.pendingId) return;
+    const { pendingId, ...fields } = edited;
+    function resolved(event: Event) {
+      const outcome = recoveryOutcome(event, context, pendingId);
+      if (!outcome) return;
+      setError(typeof outcome === "object" ? outcome.refusal : null);
+      if (outcome === "saved") {
+        setNotice(draft ? null : clearSavedCopy(key));
+        setEdited(null);
+      } else {
+        setEdited(fields);
+      }
+    }
+    window.addEventListener(RECOVERY_CHANGED, resolved);
+    return () => window.removeEventListener(RECOVERY_CHANGED, resolved);
+  }, [edited, context, draft, key, setError]);
+  const storedUnanswered = !edited && unanswered;
+  useEffect(() => storedUnanswered ? () => setError(null) : undefined, [storedUnanswered, setError]);
   const set = (index: number, patch: Partial<PoFormLine>) => change({ ...entries, lines: lines.map((line, i) => i === index ? { ...line, ...patch } : line) });
   const contractFor = (materialId: string, vendor = vendorId) => onlyActiveContract(contracts, vendor, materialId, today);
   const materialById = new Map(materials.map(material => [material.id, material]));
@@ -196,23 +219,26 @@ export function NewPoForm({ vendors, contracts, materials, today, draft, labelPr
     const sent = JSON.stringify(payload);
     const stored = keep(entries, sent);
     let poId = "";
+    let pendingId: string | undefined;
     const succeeded = await action.run(save, payload, data => {
       // The create/update command returns the saved purchase order.
       const saved = data as { id: string };
       poId = saved.id;
-      setNotice(null);
+      setNotice(draft ? null : clearSavedCopy(key));
       setUnsentId(poId);
-      try { clearKept(); }
-      catch { setNotice("The purchase order is saved, but its kept copy could not be cleared. Open the saved draft rather than saving again."); }
       forgetShortage(address);
-    }, { refresh: false });
+    }, { refresh: false, onSent: id => { pendingId = id; } });
     if (!succeeded) {
       try {
-        const unresolved = readRecoveries(sessionStorage, context).some(request => request.name === save && JSON.stringify(request.input) === sent);
+        const unresolved = readRecoveries(sessionStorage, context).find(request =>
+          pendingId ? request.requestId === pendingId : request.name === save && JSON.stringify(request.input) === sent);
         if (!unresolved) keep(entries);
-        // The stored copy shows the entries until the request is resolved. Without one they stay here, frozen.
-        else setEdited(stored ? null : { ...entries, sent });
-      } catch { setEdited({ ...entries, sent }); } // Saved requests that cannot be read may include this one.
+        else setEdited(stored ? null : { ...entries, pendingId: unresolved.requestId });
+      } catch {
+        // A storage failure before onSent means no request went out.
+        if (pendingId) setEdited({ ...entries, pendingId });
+        else keep(entries);
+      }
       return;
     }
     const markedSent = andSend && await action.run("send_purchase_order", { poId, sentVia: "mailto" }, undefined, { refresh: false });

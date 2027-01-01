@@ -39,7 +39,7 @@ describe("compliance period status (#1310)", () => {
     expect(model.periodStatus).toBe("Past");
     const html = htmlOf(createElement(MonthlyComplianceView, { model }));
     expect(html).toContain(">Past</span>");
-    expect(html).toContain("Does not balance");
+    expect(html).toContain("Blocking warnings");
     const filed = htmlOf(createElement(MonthlyComplianceView, { model: toMonthlyComplianceViewProps(monthlyComplianceAmended) }));
     expect(filed).toContain("Filed Sep 2, 2026");
     expect(helpTexts(createElement(MonthlyComplianceView, { model: toMonthlyComplianceViewProps(monthlyComplianceAmended) }))).not.toHaveProperty("generated figures");
@@ -172,6 +172,50 @@ describe("Monthly compliance view", () => {
     expect(save).toMatch(/\sdisabled=""/);
     const describedBy = save.match(/aria-describedby="([^"]+)"/)?.[1];
     expect(html).toContain(`<p id="${describedBy}" class="text-sm text-muted-foreground md:self-center">${model.fileReason}</p>`);
+  });
+
+  it.each(["keg", "can", "bottle"] as const)("names negative %s stock and both possible causes in live figures and stored amendments", (packageType) => {
+    for (const edge of ["begin", "end"] as const) {
+      const figures = {
+        ...monthlyComplianceAugust.report.figures, balances: false,
+        lines: monthlyComplianceAugust.report.figures.lines.map(line => line.class === packageType
+          ? { ...line, begin: edge === "begin" ? -1 : 0, in: edge === "begin" ? 2 : 0, out: edge === "end" ? 1 : 0, end: edge === "end" ? -1 : 1 }
+          : line),
+      };
+      const live = toMonthlyComplianceViewProps({
+        ...monthlyComplianceAugust, report: { figures, warnings: [`${packageType} has negative stock`] },
+      });
+      const liveHtml = htmlOf(createElement(MonthlyComplianceView, { model: live }));
+      expect(liveHtml).toContain(">Blocking warnings</span>");
+      expect(liveHtml).not.toContain("Does not balance");
+      expect(liveHtml).toContain("Check opening stock and source records for missing beer.");
+      expect(liveHtml).toContain("Beer entered before Books opened on is not counted");
+      expect(live.fileReason).toContain("Correct reporting basis after a filing");
+      const filing = monthlyComplianceAmended.filing!;
+      const amended = toMonthlyComplianceViewProps({
+        ...monthlyComplianceAmended,
+        filing: { ...filing, basis_amendments: filing.basis_amendments!.map(row => ({ ...row, new_figures: figures })) },
+      });
+      const amendedHtml = htmlOf(createElement(MonthlyComplianceView, { model: amended }));
+      expect(amendedHtml).toContain(`${{ keg: "Kegs", can: "Cans", bottle: "Bottles" }[packageType]} show less than zero stock.`);
+      expect(amendedHtml).toContain("Check opening stock and source records for missing beer.");
+      expect(amendedHtml).toContain("Books opened on");
+      expect(amendedHtml).toContain("Correct reporting basis after a filing");
+      expect(amendedHtml).not.toContain("The corrected figures do not balance");
+      expect(amended.lines).toEqual(toMonthlyComplianceViewProps(monthlyComplianceAmended).lines);
+      expect(amendedHtml).not.toContain("Save filed snapshot");
+    }
+  });
+
+  it("still names a non-stock amendment imbalance as a source-record problem", () => {
+    const filing = monthlyComplianceAmended.filing!;
+    const model = toMonthlyComplianceViewProps({
+      ...monthlyComplianceAmended,
+      filing: { ...filing, basis_amendments: filing.basis_amendments!.map(row => ({
+        ...row, new_figures: { ...row.new_figures, balances: false },
+      })) },
+    });
+    expect(htmlOf(createElement(MonthlyComplianceView, { model }))).toContain("The corrected figures do not balance. Resolve the source records");
   });
 
   it("passes an unknown server warning through unchanged and still withholds Save", () => {

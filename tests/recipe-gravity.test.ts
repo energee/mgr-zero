@@ -24,13 +24,13 @@ describe("recipeGravity", () => {
     expect(result?.abv).toBeCloseTo(0.84, 2);
   });
 
-  it("ignores a boil line with no extract potential (hops, finings)", () => {
+  it.each(["boil", "whirlpool"])("ignores a %s line with no extract potential (hops, finings)", (stage) => {
     const withHops = recipeGravity({
       brewhouseEfficiency: 0.75,
       yeastAttenuation: 0.75,
       ingredients: [
         { perBblQty: 10, extractPotential: 1.037, stage: "mash", unit: "lb" },
-        { perBblQty: 1, extractPotential: null, stage: "boil", unit: "lb" },
+        { perBblQty: 1, extractPotential: null, stage, unit: "lb" },
       ],
     });
     const mashOnly = recipeGravity({
@@ -58,10 +58,13 @@ describe("recipeGravity", () => {
     expect(result.ogPlato).toBeCloseTo(sgToPlato(1 + (10 * 37 / 31 * 0.75 + 2 * 44 / 31) / 1000), 9);
   });
 
-  it("converts a kettle sugar's unit to pounds, as for mash lines", () => {
-    const gravity = (perBblQty: number, unit: string) => recipeGravity({ brewhouseEfficiency: 0.75, yeastAttenuation: 0.75,
-      ingredients: [{ perBblQty: 10, extractPotential: 1.037, stage: "mash", unit: "lb" }, { perBblQty, extractPotential: 1.044, stage: "boil", unit }] })!;
-    expect(gravity(32, "oz").ogPlato).toBeCloseTo(gravity(2, "lb").ogPlato, 9);
+  it("predicts the same OG, FG and ABV for sugar at boil or whirlpool, converting mass to pounds", () => {
+    const gravity = (stage: string, perBblQty: number, unit: string) => recipeGravity({ brewhouseEfficiency: 0.75, yeastAttenuation: 0.75,
+      ingredients: [{ perBblQty: 10, extractPotential: 1.037, stage: "mash", unit: "lb" }, { perBblQty, extractPotential: 1.044, stage, unit }] });
+    const boil = gravity("boil", 2, "lb");
+    expect(gravity("boil", 32, "oz")).toEqual(boil);
+    expect(gravity("whirlpool", 2, "lb")).toEqual(boil);
+    expect(gravity("whirlpool", 32, "oz")).toEqual(boil);
   });
 
   it("predicts nothing when a kettle sugar is not stocked by mass (#540)", () => {
@@ -74,10 +77,10 @@ describe("recipeGravity", () => {
     }
   });
 
-  it("ignores extract added at stages other than mash and boil", () => {
+  it("ignores extract added after knockout", () => {
     const mashOnly = recipeGravity({ brewhouseEfficiency: 0.75, yeastAttenuation: 0.75,
       ingredients: [{ perBblQty: 10, extractPotential: 1.037, stage: "mash", unit: "lb" }] });
-    for (const stage of ["whirlpool", "fermentation"]) {
+    for (const stage of ["fermentation", "dry_hop", "packaging"]) {
       expect(recipeGravity({ brewhouseEfficiency: 0.75, yeastAttenuation: 0.75,
         ingredients: [{ perBblQty: 10, extractPotential: 1.037, stage: "mash", unit: "lb" }, { perBblQty: 2, extractPotential: 1.044, stage, unit: "gal" }] })).toEqual(mashOnly);
     }
@@ -166,22 +169,21 @@ describe("gravityBlockers", () => {
     expect(gravity(ingredients)).not.toBeNull();
   });
 
-  it("names a kettle sugar stocked by volume", () => {
-    const ingredients = [malt, { ...boil, extractPotential: 1.044 }];
+  it.each(["boil", "whirlpool"])("names a %s sugar stocked by volume", (stage) => {
+    const ingredients = [malt, { ...boil, stage, extractPotential: 1.044 }];
     expect(gravityBlockers(ingredients)).toEqual([{ index: 1, reason: "no_weight" }]);
     expect(gravity(ingredients)).toBeNull();
   });
 });
 
 describe("kettlePointsPerBbl", () => {
-  it("is the boil lines' full points per barrel, ignoring lines with no extract and other stages", () => {
-    // 2 lb at 1.044 is 2 * 44 / 31 points; hops and mash lines add none here.
+  it("adds full boil and whirlpool points once each, excluding hops and mash lines", () => {
     expect(kettlePointsPerBbl([
       { perBblQty: 62, extractPotential: 1.037, stage: "mash", unit: "lb" },
       { perBblQty: 2, extractPotential: 1.044, stage: "boil", unit: "lb" },
       { perBblQty: 1, extractPotential: null, stage: "boil", unit: "lb" },
-      { perBblQty: 2, extractPotential: 1.044, stage: "whirlpool", unit: "lb" },
-    ])).toBeCloseTo((2 * 44) / 31, 9);
+      { perBblQty: 3, extractPotential: 1.044, stage: "whirlpool", unit: "lb" },
+    ])).toBeCloseTo((5 * 44) / 31, 9);
     expect(kettlePointsPerBbl([])).toBe(0);
   });
 });

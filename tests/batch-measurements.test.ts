@@ -123,13 +123,16 @@ describe("list_batch_measurements", () => {
     await expect(runCommand("list_batch_measurements", {}, owner)).resolves.toHaveLength(3);
   });
 
-  it("reads a kettle-sugar copy's efficiency from the grain alone, keyed on its mash lines", async () => {
-    // 60 lb of malt at 1.037 and 2 lb of sugar at 1.044 at boil: the sugar's points come out of the OG first.
+  it("excludes boil and whirlpool sugars from grain efficiency and the grain bill", async () => {
     const sugar = await seedMaterial(owner.breweryId, { name: "Measured kettle sugar", category: "adjunct", extractPotential: 1.044 });
     const recipeId = ((await runCommand("create_recipe", { name: "Measured sugared" }, brewer)) as { id: string }).id;
     const version = ((await runCommand("create_recipe_version", {
       recipeId, brewhouseEfficiency: 0.75, yeastAttenuation: 0.75, mashSchedule: MASH,
-      ingredients: [{ materialId: malt, perBblQty: 60, stage: "mash" }, { materialId: sugar, perBblQty: 2, stage: "boil" }],
+      ingredients: [
+        { materialId: malt, perBblQty: 60, stage: "mash" },
+        { materialId: sugar, perBblQty: 1, stage: "boil" },
+        { materialId: sugar, perBblQty: 1, stage: "whirlpool" },
+      ],
     }, brewer)) as { id: string }).id;
     ids.sugared = await schedule(version, 10);
     await brew(ids.sugared, 10, "2026-10-08");

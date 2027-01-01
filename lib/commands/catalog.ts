@@ -314,8 +314,8 @@ defineCommand({
     });
     // inventory_movements, customers, orders and channel_prices reference the
     // channel `on delete restrict` and pos_menus by a plain foreign key, so a
-    // channel in use comes back as a raw foreign-key violation; say it in
-    // product terms rather than letting it fall through to a generic 500. The
+    // channel in use comes back as a raw foreign-key violation; name the
+    // channel here, because rpcError can only say "This is still in use". The
     // RPC refuses the system Taproom channel itself, in its own words.
     if (result.error?.code === "23503") throw new CommandError("channel is in use");
     return unwrap(Promise.resolve(result));
@@ -401,8 +401,8 @@ defineCommand({
   handler: async (ctx, i, execution) => {
     const result = await ctx.db.rpc("delete_price_group", { p_brewery: ctx.breweryId, p_id: i.priceGroupId, p_request_id: execution.requestId });
     // brands, pours and channel_prices reference the group without a cascade, so a
-    // group still in use comes back as a raw foreign-key violation; say it in
-    // product terms rather than letting it fall through to a generic 500.
+    // group still in use comes back as a raw foreign-key violation; name the
+    // group here, because rpcError can only say "This is still in use".
     if (result.error?.code === "23503") throw new CommandError("price group is in use");
     return unwrap(Promise.resolve(result));
   },
