@@ -124,6 +124,7 @@ export type DeliveryContext = {
   link_active: boolean;
   source_current: boolean;
   recipient_eligible: boolean;
+  can_withdraw: boolean;
   external_user_id: string | null;
   preference_enabled: boolean;
   counts: Record<string, number> | null;
@@ -237,6 +238,7 @@ export async function runChatDeliveryBatch({ limit = 50, now = new Date(), db = 
   const currentTime = () => now.getTime() + Date.now() - startedAt;
   const leaseSpent = (lease: Lease) => Date.parse(lease.lease_expires_at) - currentTime() < LEASE_SAFETY_MS;
   const leaseExpired = new Error("chat delivery lease expired");
+  const contextChanged = new Error("chat delivery context changed");
   const counts = { sent: 0, updated: 0, suppressed: 0, retried: 0, terminal: 0, expired: 0 };
   for (const [i, lease] of leased.entries()) {
     // Not failed: lease expiry returns these rows to `retrying` for the next batch.
@@ -252,18 +254,21 @@ export async function runChatDeliveryBatch({ limit = 50, now = new Date(), db = 
       }
     };
     const complete = async (ref: ProviderMessageRef, kind: "sent" | "updated") => {
-      await unwrap(db.rpc("complete_chat_delivery", { p_delivery: lease.id, p_lease: lease.lease_expires_at, p_conversation_id: ref.conversationId, p_message_id: ref.messageId }));
+      await unwrap(db.rpc("complete_chat_delivery", { p_delivery: lease.id, p_lease: lease.lease_expires_at, p_conversation_id: ref.conversationId, p_message_id: ref.messageId, p_resolved: resolved }));
       counts[kind]++;
     };
-    const ctx = (await unwrap(db.rpc("get_chat_delivery_context", { p_delivery: lease.id, p_now: now.toISOString() }))) as DeliveryContext | null;
+    const context = async () => (await unwrap(db.rpc("get_chat_delivery_context", { p_delivery: lease.id, p_now: now.toISOString() }))) as DeliveryContext | null;
+    const ctx = await context();
     if (!ctx) { await stop("terminal", "context_missing"); continue; }
     if (ctx.installation.state !== "active") { await stop("terminal", "installation_inactive"); continue; }
     if (ctx.destination.state !== "active") { await stop("terminal", "destination_blocked"); continue; }
     const personal = ctx.destination.kind === "personal";
-    if (personal && (!ctx.link_active || !ctx.preference_enabled || !ctx.recipient_eligible)) { await stop("suppressed", "recipient_ineligible"); continue; }
-    const resolved = ctx.occurrence.state !== "active" || !ctx.source_current;
     const existing = ctx.delivery.provider_message_id && ctx.delivery.provider_conversation_id
       ? { conversationId: ctx.delivery.provider_conversation_id, messageId: ctx.delivery.provider_message_id } : null;
+    const withdraw = existing !== null && ctx.can_withdraw;
+    if (personal && (!ctx.link_active || !ctx.preference_enabled || (!ctx.recipient_eligible && !withdraw))) { await stop("suppressed", "recipient_ineligible"); continue; }
+    // A driver can get the stop back after the scan closed their occurrence.
+    const resolved = !ctx.source_current || (ctx.occurrence.reason !== "delivery_next" && ctx.occurrence.state !== "active");
     if (resolved && !existing) { await stop("suppressed", "resolved"); continue; }
     if (personal && ctx.quiet_release_at && new Date(ctx.quiet_release_at) > now) {
       await unwrap(db.rpc("retry_chat_delivery", { p_delivery: lease.id, p_lease: lease.lease_expires_at,
@@ -296,10 +301,19 @@ export async function runChatDeliveryBatch({ limit = 50, now = new Date(), db = 
       if (leaseSpent(lease)) { counts.expired += leased.length - i; break; }
       // Credential reads can wait on the lifecycle lock. Check after that
       // wait too, immediately before the provider write.
-      const beforeRequest = () => { if (leaseSpent(lease)) throw leaseExpired; };
+      const checkLease = () => { if (leaseSpent(lease)) throw leaseExpired; };
+      const beforeRequest = ctx.occurrence.reason !== "delivery_next" ? checkLease : async () => {
+        const fresh = await context();
+        if (!fresh || fresh.delivery.state !== "leased" || fresh.installation.state !== "active" ||
+            fresh.destination.state !== "active" || !fresh.link_active || !fresh.preference_enabled ||
+            fresh.source_current !== ctx.source_current || fresh.recipient_eligible !== ctx.recipient_eligible ||
+            fresh.can_withdraw !== ctx.can_withdraw) throw contextChanged;
+        checkLease();
+      };
       const paceKey = `${installationId}:${ctx.destination.external_destination_id}`;
       if (existing) {
-        await paced(paceKey, () => transport.update({ installationId, ref: existing, notification, intentId: lease.id, resolved, beforeRequest }));
+        await paced(paceKey, () => transport.update({ installationId, ref: existing, notification: withdraw ? null : notification,
+          intentId: lease.id, resolved, beforeRequest }));
         delivered = { ref: existing, kind: "updated" };
       } else {
         const ref = await paced(paceKey, () => transport.send({ installationId, destinationId: ctx.destination.external_destination_id, notification, intentId: lease.id, beforeRequest }));
@@ -308,7 +322,7 @@ export async function runChatDeliveryBatch({ limit = 50, now = new Date(), db = 
     } catch (e) {
       if (e === leaseExpired) { counts.expired += leased.length - i; break; }
       const failedAt = currentTime();
-      const cls = classifySlackError(e);
+      const cls = e === contextChanged ? { retryable: true as const, code: "context_changed", retryAfterMs: 0 } : classifySlackError(e);
       try {
         if (cls.retryable) {
           const next = new Date(failedAt + (cls.retryAfterMs ?? backoffMs(lease.attempt_count)));

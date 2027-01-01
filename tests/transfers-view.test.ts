@@ -3,11 +3,11 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import { NewTransferView } from "../components/mgr/views/new-transfer";
 import { countDefaultBin } from "../lib/mgr/cycle-count-view";
-import { newTransferDraft } from "./fixtures/transfers";
-import { transferDetailSubmitted } from "./fixtures/transfers";
+import { newTransferDraft, transferDetailSubmitted, transfersList } from "./fixtures/transfers";
+import { newTransferReason, transferBinStock, transferDraftLines } from "../lib/mgr/new-transfer-view";
 import { toTransferDetailViewProps, transferReceiveReason, transferLineStatus, transferReceiveSources, transferSourceQty, type TransferSourceLine } from "../lib/mgr/transfer-detail-view";
-import { toTransfersViewProps } from "../lib/mgr/transfers-view";
-import { stockTransferReceiptQty } from "../lib/mgr/fulfillment-workflow";
+import { singleTransferSku, toTransfersViewProps } from "../lib/mgr/transfers-view";
+import { stockTransferOpenQty, stockTransferReceiptQty } from "../lib/mgr/fulfillment-workflow";
 import { TransferActions } from "../app/(app)/transfers/[id]/transfer-actions";
 
 const run = vi.hoisted(() => vi.fn<(name: string, input: unknown) => Promise<boolean>>(async () => true));
@@ -46,6 +46,20 @@ describe("receiving from the transfer page", () => {
 });
 
 describe("transfer lifecycle", () => {
+  it("uses brewery dates and names a single beer instead of counting it", () => {
+    const transfer = { ...transferDetailSubmitted.transfer, status: "received", received_at: "2026-12-26T01:00:00Z" };
+    const { rows } = toTransfersViewProps({
+      ...transfersList, transfers: [...transfersList.transfers, { ...transfer, line_count: 1, sku: "Harbor · Case" }],
+    });
+    expect(rows[0].detail).toContain("2 lines · Submitted · Created Dec 24, 2026");
+    expect(rows[1].detail).toContain("1 line · Picked · Created Dec 23, 2026");
+    expect(rows[2].detail).toContain("Harbor · Case · Received Dec 25, 2026");
+    expect(toTransferDetailViewProps({ ...transferDetailSubmitted, transfer })).toMatchObject({
+      created: "Dec 24, 2026", receivedOn: "Dec 25, 2026",
+    });
+    expect(toTransferDetailViewProps(transferDetailSubmitted).receivedOn).toBeUndefined();
+  });
+
   it.each(["submitted", "picked", "in_transit"])("keeps %s transfers receivable", status => {
     const model = toTransferDetailViewProps({ ...transferDetailSubmitted, transfer: { ...transferDetailSubmitted.transfer, status } });
     expect(model.nextVerb).toBeDefined();
@@ -55,7 +69,7 @@ describe("transfer lifecycle", () => {
   it("keeps Sales read-only and permits combined Warehouse memberships", () => {
     const snapshot = { ...transferDetailSubmitted, roles: ["sales"] };
     expect(toTransferDetailViewProps(snapshot).nextVerb).toBeUndefined();
-    expect(toTransfersViewProps({ transfers: [{ ...snapshot.transfer, line_count: 2 }], roles: ["sales"] }).rows[0].verb).toBeUndefined();
+    expect(toTransfersViewProps({ timeZone: snapshot.timeZone, transfers: [{ ...snapshot.transfer, line_count: 2 }], roles: ["sales"] }).rows[0].verb).toBeUndefined();
     expect(toTransferDetailViewProps({ ...snapshot, roles: ["sales", "warehouse"] }).nextVerb).toBe("Receive");
     const routed = toTransferDetailViewProps({ ...snapshot, roles: ["warehouse"], transfer: { ...snapshot.transfer, deliveries: [{ delivered_at: null }] } });
     expect(routed.cancelBlockedReason).toContain("before cancelling");
@@ -64,7 +78,7 @@ describe("transfer lifecycle", () => {
   it.each(["received", "cancelled"])("removes the next action from %s transfers in both list and detail", status => {
     const transfer = { ...transferDetailSubmitted.transfer, status, cancel_reason: status === "cancelled" ? "Wrong destination" : null };
     const detail = toTransferDetailViewProps({ ...transferDetailSubmitted, transfer });
-    const list = toTransfersViewProps({ transfers: [{ ...transfer, line_count: 2 }] });
+    const list = toTransfersViewProps({ timeZone: transferDetailSubmitted.timeZone, transfers: [{ ...transfer, line_count: 2 }] });
     expect(detail.nextVerb).toBeUndefined();
     expect(list.rows[0].verb).toBeUndefined();
     expect(detail.received).toBe(status === "received");
@@ -72,6 +86,16 @@ describe("transfer lifecycle", () => {
 });
 
 describe("transfer source allocation", () => {
+  it.each([
+    ["submitted", null, 10], ["submitted", 4, 10],
+    ["picked", 6, 6], ["in_transit", 6, 6],
+    ["picked", null, 0], ["in_transit", null, 0],
+    ["picked", 0, 0], ["in_transit", 0, 0],
+    ["picked", 12, 10], ["in_transit", 12, 10],
+  ] as const)("counts a %s transfer picked at %s as %s promised units", (status, picked, expected) => {
+    expect(stockTransferOpenQty({ qty: 10, qty_picked: picked, stock_transfers: { status } })).toBe(expected);
+  });
+
   it("caps a receipt at the requested quantity without turning a zero pick into a full receipt", () => {
     expect(stockTransferReceiptQty(2, 3)).toBe(2);
     expect(stockTransferReceiptQty(2, 1)).toBe(1);
@@ -172,6 +196,13 @@ describe("transfer source allocation", () => {
   });
 });
 
+it("names only a single SKU line, not a material, keg or multi-line transfer", () => {
+  const labels = new Map([["a", "Harbor · Case"], ["b", "Pils · Keg"]]);
+  expect(singleTransferSku([{ sku_id: "b" }], labels)).toBe("Pils · Keg");
+  expect(singleTransferSku([{ sku_id: null }], labels)).toBeUndefined();
+  expect(singleTransferSku([{ sku_id: "a" }, { sku_id: "b" }], labels)).toBeUndefined();
+});
+
 describe("New transfer sheet (inventory-L166, L191, L192)", () => {
   const html = (node: Parameters<typeof renderToStaticMarkup>[0]) => renderToStaticMarkup(node);
   const model = { ...newTransferDraft, from: "", to: "" };
@@ -180,6 +211,42 @@ describe("New transfer sheet (inventory-L166, L191, L192)", () => {
     const markup = html(createElement(NewTransferView, { model }));
     expect(markup).toMatch(/<span id="[^"]+" hidden="">Line 1 SKU<\/span>/);
     expect(markup).not.toMatch(/aria-label="Line 1 SKU"/);
+  });
+
+  it("checks all lines for each SKU against the selected bin without blocking planned stock", () => {
+    const rows = [
+      { bin_id: "cold", sku_id: "a", qty: "73" }, { bin_id: "dry", sku_id: "a", qty: "125" },
+      { bin_id: "cold", sku_id: "b", qty: 0.3 }, { bin_id: "dry", sku_id: "c", qty: 4 },
+    ];
+    const skus = ["a", "b", "c"].map(id => ({ id, label: id }));
+    const lines = [
+      { skuId: "a", qty: "50" }, { skuId: "b", qty: "0.1" }, { skuId: "a", qty: "50" },
+      { skuId: "b", qty: "0.2" }, { skuId: "c", qty: "1" },
+    ];
+    const draft = (bin: string) => transferDraftLines(lines, skus, transferBinStock(rows, bin), bin === "cold" ? "Cold" : "Dry");
+    const markup = html(createElement(NewTransferView, { model: { ...newTransferDraft, fromBin: "Cold", lines: draft("cold") } }));
+    expect(markup.match(/Only 73 on hand in Cold\. You can still create this transfer\./g)).toHaveLength(2);
+    expect(markup).toContain("0.3 on hand in Cold");
+    expect(markup).not.toContain("Only 0.3");
+    expect(markup).toContain("Only 0 on hand in Cold");
+    expect(draft("dry")[0].stockNote).toBe("125 on hand in Dry");
+    expect(draft("")[0].stockNote).toBeUndefined();
+    expect(newTransferReason({ fromId: "wh", toId: "tap", fromBinId: "cold", toBinId: "tap-cold", lines })).toBeNull();
+    lines.pop();
+    lines[2].qty = "23";
+    expect(draft("cold")[0].stockNote).toBe("73 on hand in Cold");
+  });
+
+  it("puts Remove below each transfer line's picker, quantity and stock note", () => {
+    const lines = model.lines.map((line, i) => ({ ...line, stockNote: `${i + 1} on hand in Cold` }));
+    const markup = html(createElement(NewTransferView, { model: { ...model, lines } }));
+    const rows = markup.split('data-slot="item"').slice(1);
+    expect(rows).toHaveLength(2);
+    rows.forEach((row, i) => {
+      expect(row).toContain(`Line ${i + 1} SKU`);
+      expect(row).toContain(`aria-label="Line ${i + 1} qty"`);
+      expect(row).toMatch(new RegExp(`${i + 1} on hand in Cold.*?>Remove</button>`));
+    });
   });
 
   it("labels each line's quantity Qty and keeps its line in the accessible name", () => {
@@ -201,6 +268,6 @@ describe("New transfer sheet (inventory-L166, L191, L192)", () => {
   });
 
   it("an empty Transfers list says how to start one", () => {
-    expect(toTransfersViewProps({ transfers: [] }).empty).toEqual({ title: "No transfers yet: New transfer moves stock between locations" });
+    expect(toTransfersViewProps({ timeZone: transfersList.timeZone, transfers: [] }).empty).toEqual({ title: "No transfers yet: New transfer moves stock between locations" });
   });
 });

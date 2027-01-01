@@ -1,6 +1,6 @@
 // app/(app)/work/page.tsx — Work: everything currently in motion, ordered by
-// next due action (list_work). The role's default chips show first; the chip
-// bar and its memory are work-list.tsx. New order is size="sm" like every Work
+// next due action (list_work). The role's usual work shows first; the Show
+// pick and its memory are work-list.tsx. New order is size="sm" like every Work
 // list's create button, so the tab strip sits at the same height (#1226). An
 // order row opens the order sheet (?order=, OrderSheetFromAddress) over the list.
 import Link from "next/link";

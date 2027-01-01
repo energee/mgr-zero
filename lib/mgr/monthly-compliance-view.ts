@@ -42,6 +42,7 @@ export type MonthlyComplianceViewModel = ComplianceFiguresViewModel & {
 
 export type ComplianceFiguresViewModel = {
   balances: boolean;
+  stockWarnings: string[];
   lines: string[][];
   inProcess: string;
   inProcessAsOf?: string;
@@ -65,13 +66,17 @@ const FORM_FIGURES: { key: FormFigure; title: string; detail: string }[] = [
   { key: "openingStock", title: "Opening stock entered", detail: "Adds opening balances. Included in In." },
   { key: "countShortage", title: "Count shortage", detail: "Adds adjustments that removed stock. Included in Out." },
 ];
-const CLASS_LABEL = { keg: "Kegs", can: "Cans", bottle: "Bottles" } as const;
+export const CLASS_LABEL = { keg: "Kegs", can: "Cans", bottle: "Bottles" } as const;
 const removalBbl = (key: string, value: number) => key === "loss" ? bblExact(value, 8) : bblFixed(value);
 const label = (value: string) => REMOVAL_LABEL[value] ?? sentenceCase(value);
+/** A report line's title on this page, from its key in the report's figures: Packaged, Count overage, Taxpaid removals. */
+export const reportLineTitle = (key: string) => FORM_FIGURES.find((figure) => figure.key === key)?.title ?? label(key);
 
 function toComplianceFigures(figures: Report["figures"]): ComplianceFiguresViewModel {
   return {
     balances: figures.balances,
+    stockWarnings: figures.lines.filter(line => line.begin < 0 || line.end < 0)
+      .map(line => complianceWarning(`${line.class} has negative stock`)),
     lines: figures.lines.map((line) => [CLASS_LABEL[line.class], line.begin.toFixed(2), line.in.toFixed(2), line.out.toFixed(2), line.end.toFixed(2)]),
     inProcess: bblFixed(figures.inProcess),
     inProcessAsOf: figures.inProcessAsOf ? formatDate(figures.inProcessAsOf) : undefined,

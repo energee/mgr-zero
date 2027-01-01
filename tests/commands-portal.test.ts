@@ -3,7 +3,7 @@ import { assert } from "vitest";
 // scoping to the caller's own customer, availability badges never leak raw ATP,
 // and staff-only commands reject a customer ctx.
 import { describe, it, expect, beforeAll } from "vitest";
-import { admin, allowFractionalOrders, ins, makeBrewery, makeStaffCtx, makeCustomerUser, asUser, seedCatalog, seedLocation, seedCustomer, pgSession, priceSku, sql } from "./helpers";
+import { admin, allowFractionalOrders, ins, makeBrewery, makeStaffCtx, makeCustomerUser, asUser, seedCatalog, seedLocation, seedCustomer, pgSession, priceSku, sql, orderLineBaseline } from "./helpers";
 import { runCommand } from "../lib/commands/registry";
 import { breweryDate } from "../lib/date-format";
 import "../lib/commands/all";
@@ -143,24 +143,20 @@ describe("portal commands", () => {
     expect(line!.unit_price_cents).toBe(3600);
     expect(event).toEqual({ actor: custCtx.userId, event: "created" });
 
-    await runCommand("portal_update_draft_order", {
-      orderId: created.order_id, poNumber: "PO-2", note: "revised", lines: [{ skuId, qty: 4 }],
-    }, custCtx);
+    await runCommand("portal_update_draft_order", { orderId: created.order_id, expectedLines: orderLineBaseline(created.order_id), poNumber: "PO-2", note: "revised", lines: [{ skuId, qty: 4 }], }, custCtx);
     const { data: updated } = await admin.from("orders").select("po_number, note, status").eq("id", created.order_id).single();
     expect(updated).toEqual({ po_number: "PO-2", note: "revised", status: "draft" });
 
     // Omitted PO/note leave the saved values alone; an empty string clears them
     // (the cart sends the fields verbatim on update for exactly this reason).
-    await runCommand("portal_update_draft_order", { orderId: created.order_id, lines: [{ skuId, qty: 5 }] }, custCtx);
+    await runCommand("portal_update_draft_order", { orderId: created.order_id, expectedLines: orderLineBaseline(created.order_id), lines: [{ skuId, qty: 5 }] }, custCtx);
     const { data: kept } = await admin.from("orders").select("po_number, note").eq("id", created.order_id).single();
     expect(kept).toEqual({ po_number: "PO-2", note: "revised" });
-    await runCommand("portal_update_draft_order", { orderId: created.order_id, poNumber: "", note: "", lines: [{ skuId, qty: 5 }] }, custCtx);
+    await runCommand("portal_update_draft_order", { orderId: created.order_id, expectedLines: orderLineBaseline(created.order_id), poNumber: "", note: "", lines: [{ skuId, qty: 5 }] }, custCtx);
     const { data: cleared } = await admin.from("orders").select("po_number, note").eq("id", created.order_id).single();
     expect(cleared).toEqual({ po_number: "", note: "" });
 
-    // The cart's Submit path (app/(portal)/portal/cart.tsx) pushes the current
-    // lines through portal_update_draft_order before submitting, so the
-    // submitted order must carry the latest quantity, not the created one.
+    // The legacy submit path places the saved draft without replacing its lines.
     await runCommand("portal_submit_order", { orderId: created.order_id }, custCtx);
     const { data: after } = await admin.from("orders").select("status").eq("id", created.order_id).single();
     expect(after!.status).toBe("submitted");
@@ -172,14 +168,14 @@ describe("portal commands", () => {
     const made = await runCommand("portal_create_order", { shipToId, requestedShipDate: "2026-10-01", lines: [{ skuId, qty: 2 }] }, custCtx) as { order_id: string };
     const read = async () => (await runCommand("portal_order", { orderId: made.order_id }, custCtx) as { order: { requested_ship_date: string | null } }).order.requested_ship_date;
     expect(await read()).toBe("2026-10-01");
-    await runCommand("portal_update_draft_order", { orderId: made.order_id, lines: [{ skuId, qty: 3 }] }, custCtx);
+    await runCommand("portal_update_draft_order", { orderId: made.order_id, expectedLines: orderLineBaseline(made.order_id), lines: [{ skuId, qty: 3 }] }, custCtx);
     expect(await read()).toBe("2026-10-01");
-    await runCommand("portal_update_draft_order", { orderId: made.order_id, requestedShipDate: "2026-10-02", lines: [{ skuId, qty: 3 }] }, custCtx);
+    await runCommand("portal_update_draft_order", { orderId: made.order_id, expectedLines: orderLineBaseline(made.order_id), requestedShipDate: "2026-10-02", lines: [{ skuId, qty: 3 }] }, custCtx);
     expect(await read()).toBe("2026-10-02");
     const oldCaller = await adminCtx.db.rpc("update_draft_order", { p_order: made.order_id, p_ship_to: null, p_requested: null, p_po: null, p_note: null, p_lines: [{ sku_id: skuId, qty: 3 }], p_request_id: crypto.randomUUID() });
     expect(oldCaller.error).toBeNull();
     expect(await read()).toBe("2026-10-02");
-    await runCommand("portal_update_draft_order", { orderId: made.order_id, requestedShipDate: null, lines: [{ skuId, qty: 3 }] }, custCtx);
+    await runCommand("portal_update_draft_order", { orderId: made.order_id, expectedLines: orderLineBaseline(made.order_id), requestedShipDate: null, lines: [{ skuId, qty: 3 }] }, custCtx);
     expect(await read()).toBeNull();
   });
 
@@ -240,10 +236,10 @@ describe("portal commands", () => {
       requestedShipDate: "2099-10-03",
       lines: [{ skuId, qty: 4 }],
     };
-    await runCommand("portal_update_draft_order", { orderId: made.order_id, ...reviewed }, custCtx);
+    await runCommand("portal_update_draft_order", { orderId: made.order_id, expectedLines: orderLineBaseline(made.order_id), ...reviewed }, custCtx);
     const quote = await runCommand("portal_quote_order", reviewed, custCtx) as { quoteId: string; lines: { skuId: string; qty: number }[] };
     expect(quote.lines).toMatchObject([{ skuId, qty: 4 }]);
-    await runCommand("portal_submit_quote", { quoteId: quote.quoteId, orderId: made.order_id }, custCtx);
+    await runCommand("portal_submit_quote", { quoteId: quote.quoteId, orderId: made.order_id, expectedLines: orderLineBaseline(made.order_id) }, custCtx);
 
     expect((await admin.from("orders")
       .select("status,ship_to_id,po_number,note,requested_ship_date")
@@ -265,7 +261,7 @@ describe("portal commands", () => {
       const { data: order, error } = await admin.from("orders").insert({ sale_channel_id: other.saleChannelId, from_location_id: location.id, brewery_id: brewery.id, kind: "wholesale", customer_id: other.customerId, ship_to_id: other.shipToId, created_by: adminCtx.userId }).select("id").single();
       expect(error).toBeNull();
       await expect(runCommand("portal_order", { orderId: order!.id }, custCtx)).rejects.toMatchObject({ code: "not_found" });
-      await expect(runCommand("portal_update_draft_order", { orderId: order!.id, lines: [{ skuId, qty: 1 }] }, custCtx)).rejects.toThrow();
+      await expect(runCommand("portal_update_draft_order", { orderId: order!.id, expectedLines: orderLineBaseline(order!.id), lines: [{ skuId, qty: 1 }] }, custCtx)).rejects.toThrow();
       await expect(runCommand("portal_submit_order", { orderId: order!.id }, custCtx)).rejects.toThrow();
     }
   });
@@ -374,7 +370,7 @@ describe("portal commands", () => {
       const wh = await seedLocation(brewery.id, { name: `Target WH-${crypto.randomUUID()}` });
       await admin.from("breweries").update({ portal_fulfillment_location_id: wh.id }).eq("id", brewery.id);
       const made = await runCommand("portal_create_order", { shipToId: target.shipToId, lines: [{ skuId: catalog.skuId, qty: 1 }] }, targetCtx) as { order_id: string };
-      const update = { orderId: made.order_id, lines: [{ skuId: catalog.skuId, qty: 2 }] };
+      const update = { orderId: made.order_id, expectedLines: orderLineBaseline(made.order_id), lines: [{ skuId: catalog.skuId, qty: 2 }] };
       const updateExecution = { requestId: crypto.randomUUID(), correlationId: crypto.randomUUID() };
       const wrongIdentity = { actorId: custCtx.userId, customerId };
       await expect(runCommand("portal_update_draft_order", { ...update, expectedIdentity: wrongIdentity }, custCtx, updateExecution)).rejects.toThrow(/permission denied/);
@@ -417,7 +413,7 @@ describe("portal commands", () => {
     const created = await runCommand("portal_create_order", { shipToId, lines: [{ skuId, qty: 1 }] }, custCtx) as { order_id: string };
     const empty = await custCtx.db.rpc("update_draft_order", {
       p_order: created.order_id, p_ship_to: null, p_requested: null, p_po: null, p_note: null,
-      p_lines: [], p_request_id: crypto.randomUUID(),
+      p_lines: [], p_request_id: crypto.randomUUID(), p_expected_lines: orderLineBaseline(created.order_id),
     });
     expect(empty.error?.message).toMatch(/at least one line/);
     const { data: lines } = await admin.from("order_lines").select("id").eq("order_id", created.order_id);
@@ -426,7 +422,7 @@ describe("portal commands", () => {
     await admin.from("skus").update({ active: false }).eq("id", skuId);
     const inactive = await custCtx.db.rpc("update_draft_order", {
       p_order: created.order_id, p_ship_to: null, p_requested: null, p_po: null, p_note: null,
-      p_lines: [{ sku_id: skuId, qty: 2 }], p_request_id: crypto.randomUUID(),
+      p_lines: [{ sku_id: skuId, qty: 2 }], p_request_id: crypto.randomUUID(), p_expected_lines: orderLineBaseline(created.order_id),
     });
     await admin.from("skus").update({ active: true }).eq("id", skuId);
     expect(inactive.error?.message).toMatch(/not active and priced/);
@@ -706,6 +702,24 @@ describe("account and invoice reads", () => {
     const { data: inv } = await admin.from("invoices").insert({ brewery_id: b.id, customer_id: customerId, kind: "invoice" }).select("id").single();
     const got = await runCommand("portal_invoice", { invoiceId: inv!.id }, custCtx) as { brewery: { name: string; customer_phone: string | null } };
     expect(got.brewery.customer_phone).toBe("(610) 555-0142");
+  });
+
+  it("gives the invoice address to staff who can open an invoice, and to no buyer, Taproom or other brewery", async () => {
+    const address = "12 Harbor Street\nPittsburgh, PA 15201";
+    await runCommand("update_brewery", { name: "Demo", timezone: "America/New_York", invoiceAddress: address }, adminCtx);
+    const { data: inv } = await admin.from("invoices").insert({ brewery_id: b.id, customer_id: customerId, kind: "invoice" }).select("id").single();
+    const input = { invoiceId: inv!.id };
+    for (const role of ["admin", "sales", "warehouse"] as const) {
+      const got = await runCommand("get_invoice", input, await makeStaffCtx(b.id, role)) as { invoice: { breweries: object } };
+      expect(got.invoice.breweries, role).toEqual({ name: "Demo", invoice_address: address });
+    }
+    const taproom = await makeStaffCtx(b.id, "taproom"), outsider = await makeStaffCtx((await makeBrewery()).id);
+    for (const ctx of [taproom, outsider]) await expect(runCommand("get_invoice", input, ctx)).rejects.toThrow();
+    for (const { db } of [taproom, outsider, custCtx]) {
+      expect(await db.from("breweries").select("invoice_address").eq("id", b.id)).toMatchObject({ error: null, data: [] });
+    }
+    expect((await custCtx.db.from("portal_brewery").select("invoice_address" as "name")).error?.code).toBe("42703");
+    expect(JSON.stringify(await runCommand("portal_invoice", input, custCtx))).not.toContain("Harbor Street");
   });
 
   it("get_portal_account returns the caller's customer, ship-tos, membership and deposits only", async () => {

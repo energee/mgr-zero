@@ -1,6 +1,6 @@
 import { assert } from "vitest";
 import { beforeAll, describe, expect, it } from "vitest";
-import { admin, asUser, channelId, makeBrewery, makeCustomerUser, makeStaffCtx } from "./helpers";
+import { admin, asUser, channelId, makeBrewery, makeCustomerUser, makeStaffCtx, seedCatalog } from "./helpers";
 import { runCommand } from "../lib/commands/registry";
 import "../lib/commands/all";
 import { upsertCustomerInput } from "../app/(app)/customers/customer-form";
@@ -12,7 +12,7 @@ async function customer() {
 }
 beforeAll(async () => {
   breweryId = (await makeBrewery()).id;
-  ctx = await makeStaffCtx(breweryId, "sales");
+  ctx = await makeStaffCtx(breweryId, "admin");
   channel = await channelId(breweryId, "Wholesale");
 });
 describe("customer controls", () => {
@@ -95,6 +95,23 @@ describe("customer controls", () => {
     const { rows: orders } = await runCommand("list_orders", { customerId: a.id, status: "draft" }, ctx) as { rows: { customer_id: string; status: string }[] };
     expect(orders).toHaveLength(1);
     expect(orders[0]).toMatchObject({ customer_id: a.id, status: "draft" });
+    const { skuId } = await seedCatalog(breweryId, { product: "Customer history stout", sku: "History keg" });
+    const order = await admin.from("orders").select("id").eq("brewery_id", breweryId).eq("customer_id", a.id).eq("status", "draft").single().throwOnError();
+    await admin.from("order_lines").insert({ brewery_id: breweryId, order_id: order.data!.id, sku_id: skuId, qty_ordered: 4, unit_price_cents: 1000 }).throwOnError();
+    for (const role of ["sales", "admin", "warehouse"] as const) {
+      const reader = role === "sales" ? ctx : await makeStaffCtx(breweryId, role);
+      const scoped = await runCommand("list_orders", { customerId: a.id, status: "draft", page: 1 }, reader) as { rows: { order_lines: unknown[] }[] };
+      expect(scoped.rows).toHaveLength(1);
+      expect(scoped.rows[0].order_lines).toEqual([expect.objectContaining({ qty_ordered: 4, skus: expect.objectContaining({ brands: expect.objectContaining({ name: "Customer history stout" }) }) })]);
+      const plain = await runCommand("list_orders", { status: "draft" }, reader) as { rows: Record<string, unknown>[] };
+      expect(plain.rows.every(row => !("order_lines" in row))).toBe(true);
+    }
+    const outsider = await makeStaffCtx((await makeBrewery()).id, "admin");
+    expect((await runCommand("list_orders", { customerId: a.id }, outsider) as { rows: unknown[] }).rows).toEqual([]);
+    const brewer = await makeStaffCtx(breweryId, "brewer");
+    await expect(runCommand("list_orders", { customerId: a.id }, brewer)).rejects.toThrow(/permission denied/);
+    const buyer = await makeCustomerUser(a.id);
+    await expect(runCommand("list_orders", { customerId: a.id }, { db: await asUser(buyer.email), userId: buyer.id, breweryId, roles: ["customer"], customerId: a.id })).rejects.toThrow(/permission denied/);
   });
 });
 

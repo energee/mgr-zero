@@ -10,9 +10,9 @@ import "@/lib/commands/all";
 
 let b: { id: string }, sales: Ctx, warehouse: Ctx, buyer: Ctx, other: Ctx, invoiceId: string;
 
-async function customerCtx(customerId: string): Promise<Ctx> {
+async function customerCtx(customerId: string, breweryId = b.id): Promise<Ctx> {
   const u = await makeCustomerUser(customerId);
-  return { db: await asUser(u.email), userId: u.id, breweryId: b.id, roles: ["customer"], customerId };
+  return { db: await asUser(u.email), userId: u.id, breweryId, roles: ["customer"], customerId };
 }
 
 beforeAll(async () => {
@@ -48,6 +48,20 @@ describe("invoice questions", () => {
     expect((await runCommand("list_invoice_questions", { invoiceId }, sales) as { answered_at: string | null }[])[0].answered_at).not.toBeNull();
   });
 
+  it.each(["admin", "sales"] as const)("a buyer cannot read the responder after %s marks their question answered", async (role) => {
+    const staff = await makeStaffCtx(b.id, role);
+    const question = await runCommand("raise_invoice_question", { invoiceId, body: "Can you check the price?" }, buyer) as { id: string };
+    expect(await runCommand("list_invoice_questions", { invoiceId }, staff)).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: question.id, answered_at: null }),
+    ]));
+    await runCommand("resolve_invoice_question", { questionId: question.id }, staff);
+    const answered = await staff.db.from("invoice_questions").select("*").eq("id", question.id).single().throwOnError();
+    expect(answered.data).toMatchObject({ answered_by: staff.userId, answered_at: expect.any(String) });
+    const read = await buyer.db.from("invoice_questions").select("*").eq("invoice_id", invoiceId);
+    expect(read.error).toBeNull();
+    expect(read.data).toEqual([]);
+  });
+
   it("two open questions on one invoice are two rows with their own identities", async () => {
     await runCommand("raise_invoice_question", { invoiceId, body: "And the delivery date?" }, buyer);
     await runCommand("raise_invoice_question", { invoiceId, body: "Is the deposit included?" }, buyer);
@@ -57,11 +71,56 @@ describe("invoice questions", () => {
     expect(rows.every((r) => r.href === `/invoices/${invoiceId}`)).toBe(true);
   });
 
-  it("another customer cannot read it", async () => {
-    const { data } = await other.db.from("invoice_questions").select("id").eq("invoice_id", invoiceId);
-    expect(data).toEqual([]);
-    const { data: mine } = await buyer.db.from("invoice_questions").select("id, customer_id").eq("invoice_id", invoiceId);
-    expect(mine?.length).toBeGreaterThan(0);
-    expect(mine?.every((q) => q.customer_id === buyer.customerId)).toBe(true);
+  it("reports only the latest brewery day to buyers of the same account, not other customers", async () => {
+    const coworker = await customerCtx(buyer.customerId!);
+    const invoice = await admin.from("invoices").insert({ brewery_id: b.id, customer_id: buyer.customerId!, kind: "invoice" }).select("id").single().throwOnError();
+    const id = invoice.data.id;
+    const read = (ctx: Ctx) => runCommand("portal_invoice", { invoiceId: id }, ctx);
+    expect(await read(coworker)).toMatchObject({ latestQuestionOn: null });
+    for (const created_at of ["2026-12-26T02:30:00Z", "2026-12-22T10:00:00Z"]) {
+      const q = await runCommand("raise_invoice_question", { invoiceId: id, body: "How can I pay?" }, buyer) as { id: string };
+      await admin.from("invoice_questions").update({ created_at }).eq("id", q.id).throwOnError();
+      await runCommand("resolve_invoice_question", { questionId: q.id }, sales);
+    }
+    const latest = await read(coworker);
+    expect(latest).toMatchObject({ latestQuestionOn: "2026-12-25" });
+    expect(JSON.stringify(latest)).not.toContain("How can I pay?");
+    expect(await read(buyer)).toMatchObject({ latestQuestionOn: "2026-12-25" });
+    await expect(read(other)).rejects.toMatchObject({ code: "not_found" });
+  });
+
+  it("projects only question dates for the buyer's account, not another customer or brewery", async () => {
+    const foreignBrewery = await makeBrewery();
+    const foreignCustomer = await seedCustomer(foreignBrewery.id, { name: "Foreign Bar" });
+    const foreignBuyer = await customerCtx(foreignCustomer.customerId, foreignBrewery.id);
+    const questions = [];
+    for (const sender of [buyer, other, foreignBuyer]) {
+      const invoice = await admin.from("invoices").insert({
+        brewery_id: sender.breweryId, customer_id: sender.customerId!, kind: "invoice",
+      }).select("id").single().throwOnError();
+      const question = await runCommand("raise_invoice_question", {
+        invoiceId: invoice.data.id, body: "Please check this invoice.",
+      }, sender) as { id: string; invoice_id: string; customer_id: string; created_at: string };
+      questions.push(question);
+    }
+    const [mine, ...foreign] = questions;
+    await runCommand("resolve_invoice_question", { questionId: mine.id }, sales);
+    const safe = { invoice_id: mine.invoice_id, customer_id: mine.customer_id, created_at: mine.created_at };
+    const ids = questions.map((question) => question.invoice_id);
+    const view = await buyer.db.from("portal_invoice_questions").select("*").in("invoice_id", ids).throwOnError();
+    expect(view.data).toEqual([safe]);
+    const all = await buyer.db.rpc("portal_invoice_question_rows").select("*").in("invoice_id", ids).throwOnError();
+    expect(all.data).toEqual([safe]);
+    const scoped = await buyer.db.rpc("portal_invoice_question_rows", { p_invoice: mine.invoice_id }).select("*").throwOnError();
+    expect(scoped.data).toEqual([safe]);
+    for (const id of [...foreign.map((question) => question.invoice_id), crypto.randomUUID()]) {
+      const denied = await buyer.db.rpc("portal_invoice_question_rows", { p_invoice: id }).select("*").throwOnError();
+      expect(denied.data).toEqual([]);
+    }
+    for (const ctx of [buyer, other, foreignBuyer]) {
+      const base = await ctx.db.from("invoice_questions").select("*").eq("invoice_id", mine.invoice_id);
+      expect(base.error).toBeNull();
+      expect(base.data).toEqual([]);
+    }
   });
 });

@@ -1,20 +1,22 @@
 import { rawDatabase } from "./raw-database";
 // tests/pricing.test.ts — the price grid: channel × group × format (spec 2026-09-07-mgr-pricing-grid-naming).
 import { describe, it, expect, beforeAll } from "vitest";
-import { orderLineBaseline, admin, makeBrewery, makeStaffCtx, seedCatalog, seedCustomer, seedLocation, seedPriceGroup, channelId, makeCustomerUser, asUser } from "./helpers"
+import { insertFixture, orderLineBaseline, admin, makeBrewery, makeStaffCtx, seedCatalog, seedCustomer, seedLocation, seedPriceGroup, priceSku, channelId, makeCustomerUser, asUser } from "./helpers"
 import { runCommand } from "@/lib/commands/registry";
+import { itemsEstimate } from "@/lib/mgr/new-order-view";
+import { toOrderViewProps, type OrderSnapshot } from "@/lib/mgr/order-view";
 import "@/lib/commands/all";
 
 let b: { id: string }; let ctx: Awaited<ReturnType<typeof makeStaffCtx>>;
 let cat: Awaited<ReturnType<typeof seedCatalog>>; let wholesale: string; let taproom: string; let group: string;
 beforeAll(async () => {
-  b = await makeBrewery(); ctx = await makeStaffCtx(b.id, "sales"); cat = await seedCatalog(b.id);
+  b = await makeBrewery(); ctx = await makeStaffCtx(b.id, ["sales", "pricing_manager"]); cat = await seedCatalog(b.id);
   wholesale = await channelId(b.id, "Wholesale"); taproom = await channelId(b.id, "Taproom");
   group = await seedPriceGroup(b.id, "1", 1);   // the one row every describe below prices on
 });
 
 // The grid RPCs run as staff: assert_staff reads auth.uid(), which the service
-// key does not carry, so these go through the sales user's client.
+// key does not carry, so these go through the pricing manager's client.
 async function setCell(channel: string, group: string, cents: number) {
   return ctx.db.rpc("set_channel_price", { p_brewery: b.id, p_sale_channel: channel, p_price_group: group, p_format: cat.formatId, p_unit_price_cents: cents, p_request_id: crypto.randomUUID() });
 }
@@ -159,7 +161,7 @@ describe("pricing commands", () => {
   let cb: { id: string }; let cctx: Awaited<ReturnType<typeof makeStaffCtx>>;
   let ccat: Awaited<ReturnType<typeof seedCatalog>>; let cWholesale: string;
   beforeAll(async () => {
-    cb = await makeBrewery(); cctx = await makeStaffCtx(cb.id, "sales"); ccat = await seedCatalog(cb.id);
+    cb = await makeBrewery(); cctx = await makeStaffCtx(cb.id, ["sales", "pricing_manager"]); ccat = await seedCatalog(cb.id);
     cWholesale = await channelId(cb.id, "Wholesale");
     await seedPriceGroup(cb.id, "1", 1);
   });
@@ -189,6 +191,13 @@ describe("pricing commands", () => {
     expect((await runCommand("list_price_groups", {}, cctx) as unknown[]).length).toBe(1);
   });
 
+  it("a price for a group a coworker just deleted says it is gone, not a database error (#2692)", async () => {
+    const { id: gone } = await runCommand("upsert_price_group", { name: "Gone", position: 98 }, cctx) as { id: string };
+    await runCommand("delete_price_group", { priceGroupId: gone }, cctx);
+    await expect(runCommand("set_channel_price", { saleChannelId: cWholesale, priceGroupId: gone, formatId: ccat.formatId, unitPriceCents: 1250 }, cctx))
+      .rejects.toMatchObject({ status: 404, code: "not_found" });
+  });
+
   it("upsert_customer requires a sale channel and upsert_brand takes a price group", async () => {
     await expect(runCommand("upsert_customer", { name: "X", type: "retailer", state: "PA" }, cctx)).rejects.toThrow();
     const c = await runCommand("upsert_customer", { name: "X", type: "retailer", state: "PA", saleChannelId: cWholesale }, cctx) as { id: string; sale_channel_id: string };
@@ -205,6 +214,84 @@ describe("pricing commands", () => {
     await runCommand("list_price_groups", {}, wh);
     const pg = (await runCommand("list_price_groups", {}, cctx) as { id: string }[])[0].id;
     await expect(runCommand("set_channel_price", { saleChannelId: cWholesale, priceGroupId: pg, formatId: ccat.formatId, unitPriceCents: 1 }, wh)).rejects.toThrow();
+  });
+});
+
+// #2523: New order quotes a price before anything is saved, so what it shows must be what the save charges.
+describe("the price New order shows is the price a saved order gets", () => {
+  it("matches on each customer's own channel, and a package with no price there is neither offered nor saved", async () => {
+    const nb = await makeBrewery();
+    const sales = await makeStaffCtx(nb.id, "sales");
+    const cans = await seedCatalog(nb.id, { product: "Alpha", sku: "Alpha case" });
+    const keg = await seedCatalog(nb.id, { product: "Beta", sku: "Beta keg", packageType: "keg", bblPerUnit: 0.5 });
+    const loc = await seedLocation(nb.id);
+    const dtc = await channelId(nb.id, "DTC");
+    const buyers = [await seedCustomer(nb.id, { name: "Bar" }), await seedCustomer(nb.id, { name: "Club", saleChannelId: dtc })];
+    await priceSku(nb.id, { ...cans, saleChannelId: buyers[0].saleChannelId, cents: 4850 });
+    await priceSku(nb.id, { ...cans, saleChannelId: dtc, cents: 6125 });
+    await priceSku(nb.id, { ...keg, saleChannelId: buyers[0].saleChannelId, cents: 18900 });
+    const offered = (saleChannelId: string) => runCommand("list_skus", { saleChannelId }, sales) as Promise<{ id: string; unit_price_cents: number }[]>;
+    const create = (buyer: typeof buyers[number], lines: { skuId: string; qty: number }[]) =>
+      runCommand("create_order", { kind: "wholesale", customerId: buyer.customerId, shipToId: buyer.shipToId, fromLocationId: loc.id, lines }, sales) as Promise<{ order_id: string }>;
+
+    const quoted = [];
+    for (const buyer of buyers) {
+      const shown = await offered(buyer.saleChannelId);
+      const { order_id: orderId } = await create(buyer, shown.map(sku => ({ skuId: sku.id, qty: 3 })));
+      const { data } = await admin.from("order_lines").select("sku_id, unit_price_cents").eq("order_id", orderId).order("sku_id").throwOnError();
+      expect(data).toEqual(shown.map(sku => ({ sku_id: sku.id, unit_price_cents: sku.unit_price_cents })).sort((a, b) => a.sku_id < b.sku_id ? -1 : 1));
+      // The estimate beside the save buttons is the one the saved draft opens with.
+      const draft = await runCommand("get_order", { orderId }, sales) as Omit<OrderSnapshot, "timeZone">;
+      expect(toOrderViewProps({ ...draft, timeZone: "UTC" }).summary.total)
+        .toEqual({ label: "Items estimate", value: itemsEstimate(shown.map(sku => ({ skuId: sku.id, qty: "3", unitPriceCents: sku.unit_price_cents }))) });
+      quoted.push(shown.map(sku => sku.unit_price_cents));
+    }
+    expect(quoted).toEqual([[4850, 18900], [6125]]);
+    await expect(create(buyers[1], [{ skuId: keg.skuId, qty: 1 }])).rejects.toThrow(/Beta keg is not active and priced/);
+  });
+
+  // #2875: Edit draft and an added line on the order page show the same price and stock before they save.
+  it("matches on Edit draft and on a line added after confirm, and the stock shown leaves out only confirmed beer", async () => {
+    const nb = await makeBrewery();
+    const sales = await makeStaffCtx(nb.id, "sales");
+    const cans = await seedCatalog(nb.id, { product: "Alpha", sku: "Alpha case" });
+    const kegs = await seedCatalog(nb.id, { product: "Beta", sku: "Beta keg", format: "Beta keg" });
+    const loc = await seedLocation(nb.id);
+    const buyer = await seedCustomer(nb.id);
+    const price = (sku: typeof cans, cents: number) => priceSku(nb.id, { ...sku, saleChannelId: buyer.saleChannelId, cents });
+    await price(cans, 4800); await price(kegs, 3000);
+    insertFixture("inventory_movements", { brewery_id: nb.id, sku_id: cans.skuId, location_id: loc.id, bin_id: loc.binId, created_by: sales.userId, qty: 10, type: "opening_balance", occurred_on: "2026-01-01" });
+    const available = async () => ((await runCommand("get_atp", { skuId: cans.skuId }, sales)) as { qty: number }[]).map(row => Number(row.qty));
+    const order = async () => await runCommand("get_order", { orderId }, sales) as { lines: { id: string; sku_id: string; qty_ordered: number; unit_price_cents: number }[] };
+    const expected = async () => Object.fromEntries((await order()).lines.map(line => [line.id, Number(line.qty_ordered)]));
+    const saved = async () => Object.fromEntries((await order()).lines.map(line => [line.sku_id, line.unit_price_cents]));
+
+    const { order_id: orderId } = await runCommand("create_order", { kind: "wholesale", customerId: buyer.customerId, shipToId: buyer.shipToId, fromLocationId: loc.id,
+      lines: [{ skuId: cans.skuId, qty: 4 }] }, sales) as { order_id: string };
+    expect(await available()).toEqual([10]);
+    await price(cans, 5100);
+    await runCommand("update_draft_order", { orderId, expectedLines: await expected(), lines: [{ skuId: cans.skuId, qty: 6 }] }, sales);
+    expect(await saved()).toEqual({ [cans.skuId]: 5100 });
+    // A saved draft holds nothing, so Edit draft shows the same stock as New order.
+    expect(await available()).toEqual([10]);
+
+    await runCommand("submit_order", { orderId }, sales);
+    await runCommand("confirm_order", { orderId, expectedLines: await expected() }, sales);
+    expect(await available()).toEqual([4]);
+    // A beer the order holds keeps its price and its reservation, even in a save that adds another at today's price.
+    await price(cans, 9900); await price(kegs, 3300);
+    await runCommand("adjust_order_lines", { orderId, expectedLines: await expected(), reasonCode: "customer_request",
+      lines: [{ skuId: cans.skuId, qty: 5 }, { skuId: kegs.skuId, qty: 2 }] }, sales);
+    expect(await saved()).toEqual({ [cans.skuId]: 5100, [kegs.skuId]: 3300 });
+    expect(await available()).toEqual([5]);
+  });
+
+  it("gives no price to a role that cannot read the price grid", async () => {
+    for (const role of ["warehouse", "brewer", "taproom"] as const) {
+      expect(await runCommand("list_skus", { saleChannelId: wholesale }, await makeStaffCtx(b.id, role))).toEqual([]);
+    }
+    // Without a channel nobody is sent a price.
+    for (const sku of await runCommand("list_skus", {}, ctx) as object[]) expect(sku).not.toHaveProperty("unit_price_cents");
   });
 });
 

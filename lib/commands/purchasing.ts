@@ -176,7 +176,7 @@ defineQuery({
   }), roles: [...PURCHASING],
   handler: async (ctx, i) => {
     let vendorQuery = ctx.db.from("vendors").select("id, name, email, phone, payment_terms, lead_time_days, active", { count: "exact" }).eq("brewery_id", ctx.breweryId).order("name").order("id");
-    let contractQuery = ctx.db.from("material_contracts").select("id, vendor_id, material_id, contract_no, unit_cost_cents, starts_on, ends_on, materials(name, purchase_uom)", { count: "exact" }).eq("brewery_id", ctx.breweryId).order("created_at").order("id");
+    let contractQuery = ctx.db.from("material_contracts").select("id, vendor_id, material_id, contract_no, unit_cost_cents, starts_on, ends_on, materials(name, purchase_uom, pack_name)", { count: "exact" }).eq("brewery_id", ctx.breweryId).order("created_at").order("id");
     let balanceQuery = ctx.db.from("contract_balances").select("contract_id, qty_committed, qty_received, qty_on_order, qty_available", { count: "exact" }).eq("brewery_id", ctx.breweryId).order("contract_id");
     let observedQuery = ctx.db.from("vendor_lead_times").select("vendor_id, sent_via, n, avg_lead_days, avg_first_lead_days, avg_late_days", { count: "exact" }).eq("brewery_id", ctx.breweryId).order("vendor_id").order("sent_via");
     if (i.q) vendorQuery = vendorQuery.regexIMatch("name", escapeRegex(i.q));
@@ -226,9 +226,9 @@ defineQuery({
       contracts: (contractsBy.get(v.id as string) ?? []).map(({ materials, ...c }) => {
         const b = balance.get(c.id as string);
         if (!b) throw new CommandError("Contracts changed while loading. Reload and try again.", 409, "conflict");
-        const material = materials as unknown as { name: string; purchase_uom: string } | null;
+        const material = materials as unknown as { name: string; purchase_uom: string; pack_name: string | null } | null;
         return {
-          ...c, material_name: material?.name ?? null, purchase_uom: material?.purchase_uom ?? null,
+          ...c, material_name: material?.name ?? null, purchase_uom: material?.purchase_uom ?? null, pack_name: material?.pack_name ?? null,
           qty_committed: Number(b.qty_committed), qty_received: Number(b.qty_received),
           qty_on_order: Number(b.qty_on_order), qty_available: Number(b.qty_available),
         };
@@ -405,14 +405,17 @@ defineCommand({
   compensation: "Reverse with correct_purchase_receipt until its lots are used.",
   input: z.object({
     poId: z.string().uuid(), locationId: z.string().uuid(), binId: z.string().uuid(), receivedOn: isoDate.optional(),
-    // Only a new receipt takes a crop year: a correction keeps the lot's recorded facts.
-    lines: z.array(receiptCountLine.extend({ cropYear: z.number().int().min(1900).max(2100).optional().describe("The lot's crop year, such as 2026; kept when the lot already has one") })).min(1),
+    // Only a new receipt takes a crop year: a correction works out the new lot's year in SQL.
+    lines: z.array(receiptCountLine.extend({
+      cropYear: z.number().int().min(1900).max(2100).optional().describe("The lot's crop year, such as 2026; kept when the lot already has one"),
+      qtyDue: z.number().nonnegative().optional().describe("What the caller saw still due on this line, in purchase units; the receipt is refused if it has changed"),
+    })).min(1),
   }),
   roles: [...PO_ROLES],
   handler: (ctx, i, execution) => unwrap(ctx.db.rpc("receive_purchase_order", {
     p_brewery: ctx.breweryId, p_po: i.poId, p_location: i.locationId, p_bin: i.binId, p_received_on: i.receivedOn ?? null,
-    // crop_year is sent only when given, so a request recorded before it existed still replays as the same request.
-    p_lines: i.lines.map((l) => ({ po_line_id: l.poLineId, qty_counted: l.qtyCounted, ...(l.unitCostCents === undefined ? {} : { unit_cost_cents: l.unitCostCents }), lot_code: l.lotCode ?? null, best_by: l.bestBy ?? null, ...(l.cropYear === undefined ? {} : { crop_year: l.cropYear }) })),
+    // Optional additions are sent only when given, so older saved requests keep the same canonical payload.
+    p_lines: i.lines.map((l) => ({ po_line_id: l.poLineId, qty_counted: l.qtyCounted, ...(l.unitCostCents === undefined ? {} : { unit_cost_cents: l.unitCostCents }), lot_code: l.lotCode ?? null, best_by: l.bestBy ?? null, ...(l.cropYear === undefined ? {} : { crop_year: l.cropYear }), ...(l.qtyDue === undefined ? {} : { qty_due: l.qtyDue }) })),
     p_request_id: execution.requestId,
   })),
 });
@@ -618,7 +621,7 @@ defineQuery({
 
 defineCommand({
   name: "draft_purchase_order_from_requirements",
-  description: "Draft one purchase order per vendor for the chosen material gaps, quantities rounded up to whole purchase units, contract price up to the available commitment; labels, materials with no vendor, and those past their buy-by are skipped and named with the reason (label, no_vendor, out_of_reach)",
+  description: "Draft one purchase order per vendor for the chosen material gaps, rounded up to whole purchase units and expected today plus the vendor's lead time; draws the vendor's contracts in force, soonest to end first, each at its own price, and leaves the rest unpriced; labels, materials with no vendor, and those past their buy-by are skipped and named with the reason (label, no_vendor, out_of_reach)",
   compensation: "Reverse with cancel_purchase_order on each draft.",
   input: z.object({ materialIds: z.array(z.string().uuid()).min(1) }),
   roles: [...PO_ROLES],
@@ -694,7 +697,7 @@ const materialCountInput = z.object({
 });
 
 defineQuery({
-  name: "get_material_count_preview", description: "Preview exact base-unit lot adjustments and the stock revision required to record a material count; refuses a material planned for a brew turn whose ingredients are pending, and names the turn to reconcile",
+  name: "get_material_count_preview", description: "Preview exact base-unit lot adjustments and the stock revision required to record a material count; refuses a material planned for a brew turn whose ingredients are pending or used by a started packaging run, and names the turn to reconcile or the run to close",
   input: materialCountInput, roles: [...PURCHASING],
   handler: (ctx, i) => unwrap(ctx.db.rpc("get_material_count_preview", {
     p_brewery: ctx.breweryId, p_location: i.locationId, p_bin: i.binId,

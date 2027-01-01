@@ -89,6 +89,14 @@ export class UncertainCommandError extends CommandError {
   readonly outcomeUnknown = true;
 }
 
+/**
+ * Postgres undid one database call to end a deadlock. A command that saved
+ * something before that call must report an uncertain outcome instead (#2822).
+ */
+export class DeadlockError extends CommandError {
+  constructor() { super("Someone else was saving a related record at the same moment, so this was not saved. Try again.", 409, "conflict"); }
+}
+
 // Awaits a Supabase query and turns its { data, error } into data-or-throw,
 // so handlers don't each repeat `if (error) throw new CommandError(...)`.
 // This is the one place database errors become public: see rpcError.
@@ -183,6 +191,10 @@ z.config({
   },
 });
 
+/** `expected` for a command that replaces a whole record: its saved columns as the caller last read them.
+ *  The RPC refuses the save when one of them has changed since (private.refuse_outdated_save). */
+export const expectedColumns = (columns: readonly string[]) => z.partialRecord(z.enum(columns), z.union([z.string(), z.number()]).nullable());
+
 /** Whole cents stored in an int column: never negative, never past PG_INT_MAX. */
 export const cents = z.number().int().nonnegative().max(PG_INT_MAX);
 
@@ -206,8 +218,11 @@ export const phone = z.string().trim().refine(
 // `raise exception` without an errcode, i.e. the domain rules our own RPCs
 // raise, so its message is the user-facing one. 23505 (unique violation) is a
 // 409; one on a name or label key also carries a `name` or `label` issue, so a
-// form shows it under that field (#1488, #1487). 22003 (numeric out of range)
-// and 22023 (invalid parameter) are 400s.
+// form shows it under that field (#1488, #1487). 23503 (foreign key) means the
+// input names a deleted record, or a delete hit one still in use (#2692). 40P01
+// (deadlock) is a 409, since Postgres rolled the write back (#2822); fix the lock
+// order that caused it (.agents/ARCHITECTURE.md, Schema conventions). 22003
+// (numeric out of range) and 22023 (invalid parameter) are 400s.
 // These use fixed messages: raw text may name constraints, types or internal
 // arguments, so it is only logged (#422, #427, #1306). Anything unlisted is logged
 // here and surfaces as a generic 500 so raw Postgres text never reaches a
@@ -228,6 +243,12 @@ function rpcError(error: { message: string; code?: string; details?: string }): 
     case "23505":
       console.error("database error 23505:", error.message);
       return uniqueViolation(error.details);
+    case "23503":
+      console.error("database error 23503:", error.message);
+      return foreignKeyViolation(error.details);
+    case "40P01":
+      console.error("database error 40P01:", error.message);
+      return new DeadlockError();
     case "22003":
       console.error("database error 22003:", error.message);
       return new CommandError("A number is out of range.");
@@ -253,6 +274,14 @@ function uniqueViolation(details = ""): CommandError {
   if (/\bname\b/.test(columns)) return new CommandError(NAME_TAKEN, 409, "conflict", [{ path: ["name"], code: "duplicate", message: NAME_TAKEN }]);
   if (/\blabel\b/.test(columns)) return new CommandError(LABEL_TAKEN, 409, "conflict", [{ path: ["label"], code: "duplicate", message: LABEL_TAKEN }]);
   return new CommandError("That already exists. Use a different name or value.", 409, "conflict");
+}
+
+// Postgres uses one code for both directions, and only the details say which:
+// "… is not present in table …" or "… is still referenced from table …".
+function foreignKeyViolation(details = ""): CommandError {
+  if (details.includes("is not present in table")) return new CommandError("Something this uses no longer exists. Reload the page and choose again.", 404, "not_found");
+  if (details.includes("is still referenced from table")) return new CommandError("This is still in use, so it cannot be deleted.", 409, "conflict");
+  return new CommandError("A record this uses was changed or removed. Reload the page and try again.", 409, "conflict");
 }
 
 type DefinitionBase<In> = {

@@ -17,7 +17,9 @@ its source tank is allowed.
   Keg counts must be whole. The rule reads the format's `package_type`, not its name.
 - `bblDrawn` must be nonnegative and finite. It is stored rounded to three decimals.
 - Output may exceed the draw by at most **0.0005 bbl**; more is refused with `400 bad_request`.
-  Tank availability uses the same tolerance. The batch total may never go negative.
+  Tank availability uses the same tolerance. The batch balance treats a shortfall of up to
+  **0.0001 bbl** as package-size rounding, with zero residual and no gain or loss. Larger
+  shortfalls are refused. Baseline and packaged volume keep full precision.
 - `record_repack` requires positive, finite `parentQty` and `childQty`, each at most
   9,999,999,999.99 with no more than two decimals. The child must equal the parent times the saved
   composition exactly.
@@ -62,8 +64,13 @@ correction.
 ### Late counts
 
 These operations are for Admin or Brewer. `release_tank_for_packaging` ends the exact occupancy
-on `emptiedOn` without counting its confirmed balance as loss or stock. Batch completion and
-filings through the affected date are blocked until the counts are reconciled.
+on `emptiedOn` without counting its confirmed balance as loss or stock. A positive balance
+leaves counts pending and blocks batch completion and filings through the affected date
+until the counts are reconciled.
+
+With exactly zero barrels, the stay must have no unfinished packaging run. Releasing it
+leaves no pending counts and does not block completion or filing. `resolve_pending_packaging`
+cannot restore that stay, and an output correction cannot reduce the barrels drawn from it.
 
 1. **Find the stay.** `list_late_packaging_sources` lists pending stays. Pass `batchId` to include
    eligible ended stays and their separate recoverable losses. A pending stay's linked unfinished
@@ -190,7 +197,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `command` · admin, sales
 
-Create a packaged format and its atomic child quantities together; volume is always derived, never stored on the parent
+Create a packaged format and its atomic child quantities together; volume and units_per_case always come from the children
 
 | Field | Type | Required |
 | --- | --- | --- |
@@ -209,7 +216,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `command` · admin, sales
 
-Delete an unused format and its own contents and materials; refuse formats referenced by SKUs, other packages, prices or history. Sales may delete an unused pour; packaged formats stay admin.
+Delete an unused format and its own contents and materials; refuse formats referenced by SKUs, other packages, prices or history. Deleting a pour requires Admin or both Sales and Pricing Manager. Only Admin can delete packaged formats.
 
 | Field | Type | Required |
 | --- | --- | --- |
@@ -226,7 +233,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `query` · admin, sales, warehouse
 
-One format with its components, packaging BOM, atomic child options, and material names and base units
+One format with its components, packaging BOM, atomic child options, material names and base units, and whether any active SKU uses it (hasActiveSku)
 
 | Field | Type | Required |
 | --- | --- | --- |
@@ -332,7 +339,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `query` · admin, brewer, warehouse
 
-One packaging run with planned and recorded actual outputs, committed lot and packaging dates. Each output has the current bbl_per_unit and the actual bbl frozen on its stock movement. Historical outputs without a movement use the current format volume. Unknown volumes and unrecorded actuals have null bbl. counts_correctable is false when correct_packaging_run_outputs would always refuse the run; finished_bin is the bin its stock went to, null when it made none
+One packaging run with planned and recorded actual outputs, committed lot and packaging dates. Each output has the current bbl_per_unit and the actual bbl frozen on its stock movement. Historical outputs without a movement use the current format volume. Unknown volumes and unrecorded actuals have null bbl. counts_correctable is false when correct_packaging_run_outputs would always refuse the run, and materials_correctable when correct_packaging_material_record would; finished_bin is the bin its stock went to, null when it made none
 
 | Field | Type | Required |
 | --- | --- | --- |
@@ -362,7 +369,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 ## list_formats [#list_formats]
 
-`query` · admin, sales, warehouse, taproom
+`query` · admin, sales, warehouse, taproom, pricing_manager
 
 Formats alphabetical; brandId filters pours on that brand's price group
 
@@ -416,7 +423,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `query` · admin, brewer, warehouse
 
-One page of closed or cancelled packaging runs, newest created first, with brand, source tank and the plan by package unit (case, keg, or each) with its barrels. A closed run adds its actual output by the same units
+One page of closed or cancelled packaging runs, newest created first, with brand, source tank and the plan by package unit (case, keg, or each) with its barrels. A closed run adds its actual output by the same units and packaged_on, the day it was packaged. packaged_on is null for a cancelled run and one that made no stock
 
 | Field | Type | Required |
 | --- | --- | --- |
@@ -435,7 +442,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `query` · admin, brewer, warehouse
 
-Unfinished packaging runs by planned date, soonest first, with brand, source tank, the plan by package unit (case, keg, or each) with its barrels, and the materials the plan is short of, leaving out a brand's label (list_label_needs has those). Use list_packaging_history for closed or cancelled runs.
+Unfinished packaging runs by planned date, soonest first, with brand, source tank, the plan by package unit (case, keg, or each) with its barrels, and the materials the plan is short of after earlier planned runs take theirs, leaving out a brand's label (list_label_needs has those). Use list_packaging_history for closed or cancelled runs.
 
 Takes no input.
 
@@ -538,7 +545,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `command` · admin, brewer
 
-Release a physically empty tank while its final packaging counts are pending; keeps the original tank stay and posts no stock or loss
+Release a physically empty tank, either at exactly zero after counts close or while its final counts are pending; keeps the original tank stay and posts no stock or loss. Zero requires no unfinished run and leaves no reconciliation pending.
 
 | Field | Type | Required |
 | --- | --- | --- |
@@ -575,7 +582,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `command` · admin, sales
 
-Replace a composed format's atomic packaged children. Once the format is in use, preserve its volume; do not clear a derived volume.
+Replace a composed format's atomic packaged children. Once the format is in use, preserve its volume and units_per_case; do not clear a derived volume. units_per_case is recalculated from the children, and is null while any child has none.
 
 | Field | Type | Required |
 | --- | --- | --- |
@@ -660,6 +667,7 @@ Revise a planned run: pick the tank it draws from, replace the planned units, or
 | `occupancyId` | uuid | no |
 | `outputs` | array of object | no |
 | `startedAt` | string | no |
+| `requireUnstarted` | boolean | no |
 
 ```bash
 curl -X POST "$MGR_URL/api/command" \
@@ -672,7 +680,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `command` · admin, sales
 
-Create or edit a format: packaged (holds stock; atomic ones carry bbl_per_unit) or poured (priceGroupId and ounces from 0.0001 to 999.9999 required; no package facts, never stock). A format in use keeps its basis: one used by a SKU, component or BOM stays packaged; one used by a POS mapping, menu or sale stays poured. The same use also fixes its bblPerUnit, unitsPerCase and ounces; a rename still saves. palletFit and palletFitMixed (advisory, packaged only) are Admin only: omit to keep, null to clear
+Create or edit a format: packaged (holds stock; atomic ones carry bbl_per_unit) or poured (priceGroupId and ounces from 0.0001 to 999.9999 required; no package facts, never stock). Creating, editing or converting a pour requires Admin or both Sales and Pricing Manager. A format in use keeps its basis: one used by a SKU, component or BOM stays packaged; one used by a POS mapping, menu or sale stays poured. The same use also fixes its bblPerUnit, unitsPerCase and ounces; a rename still saves. palletFit and palletFitMixed (advisory, packaged only) are Admin only: omit to keep, null to clear
 
 | Field | Type | Required |
 | --- | --- | --- |

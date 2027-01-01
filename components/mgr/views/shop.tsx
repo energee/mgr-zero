@@ -5,7 +5,8 @@ import { E } from "@/components/mgr/e";
 import { OrderQuantity } from "./new-order";
 import { OrderSummary, type DeliveryDetailsOpen } from "./order-summary";
 import { BrandHeading } from "./brand-heading";
-import { brandAnchor, type ShopGroupView, type ShopViewModel } from "@/lib/mgr/shop-view";
+import { formatDate } from "@/lib/date-format";
+import { type ShopGroupView, type ShopViewModel } from "@/lib/mgr/shop-view";
 
 export type ShopControls = {
   quantity?: (id: string, value: string) => void;
@@ -35,7 +36,7 @@ export function ShopView({ model, footer, controls = {}, quantities, quantityErr
   details?: DeliveryDetailsOpen;
   /** Which page this is: absent draws Order (what can ship now); "pre-order" draws the Pre-order page (packages released from a planned batch, then planned beers not open yet). Both show the one order summary. */
   section?: "pre-order";
-  /** Whether Order now and Pre-order fill this same cart. False for a draft, reorder or pending-request cart: this browser does not keep those between the two pages, so the row that says the cart is shared is not drawn. */
+  /** Whether Order now and Pre-order fill this same cart. False for a draft, which is its own cart, and for a pending request, so the row that says the cart is shared is not drawn. */
   sharedCart?: boolean;
   /** The live Shop's brand heading: BrandHeading with the label and reference sheet. Absent draws the plain BrandHeading. `anchor` is the heading's id; `order` is the brand's package rows, for ordering from its sheet. */
   brandHeading?: (group: ShopGroupView, view: { anchor?: string; order: ReactNode }) => ReactNode;
@@ -68,7 +69,7 @@ export function ShopView({ model, footer, controls = {}, quantities, quantityErr
       {E.row(item.name, item.offers.length > 1
         ? <>{item.price} · {E.pick(`${item.name} · order from`, item.offer, item.offers, { inline: true, onChange: controls.offer && (value => controls.offer?.(item.skuId, value)) })}</>
         : item.price,
-      <OrderQuantity label={`${group.product} ${item.name}`} value={item.active ? quantities?.[item.skuId] ?? item.qty : 0} error={item.active ? quantityErrors?.[item.skuId] : undefined} step="1" onChange={controls.quantity && (value => {
+      <OrderQuantity label={`${group.product} ${item.name}${group.shipsFrom ? `, ships ${formatDate(group.shipsFrom)}` : ""}`} value={item.active ? quantities?.[item.skuId] ?? item.qty : 0} error={item.active ? quantityErrors?.[item.skuId] : undefined} step="1" onChange={controls.quantity && (value => {
         // A cart holds one offer per SKU: a quantity typed in the other page's row moves the SKU to this row's offer.
         if (!item.active) controls.offer?.(item.skuId, item.offer);
         controls.quantity?.(item.skuId, value);
@@ -80,9 +81,9 @@ export function ShopView({ model, footer, controls = {}, quantities, quantityErr
   </div>;
   /** A page's brands, one band each. Pre-order brands are listed by ship date, each date heading the brands that ship on it. */
   const brands = (groups: ShopGroupView[]) => <div className="flex flex-col">{groups.map((group, index) => {
-    const anchor = brandAnchor(group.product);
+    const { anchor } = group;
     const startsDate = group.ships && group.ships !== groups[index - 1]?.ships;
-    return <Fragment key={group.product}>
+    return <Fragment key={group.items[0].key}>
       {/* Each ship date is its own order, so each has its own suggestion to take or leave. */}
       {/* The date stays at the top while its beers scroll under it; the negative offset and matching padding cover the page's own top padding. */}
       {startsDate ? <div className="sticky -top-4 z-10 flex flex-wrap items-baseline justify-between gap-x-3 bg-background pb-1 pt-4 md:-top-6 md:pt-6">
@@ -102,7 +103,7 @@ export function ShopView({ model, footer, controls = {}, quantities, quantityErr
   })}</div>;
   let body: ReactNode;
   if (section === "pre-order") body = model.preOrder ? <>
-    {E.polite("Each ship date becomes its own order.")}
+    {E.polite("Each ship date becomes its own order. Suggested quantities are alternatives by date, not reserved beer. Packages of the same batch share availability: adding to your cart reduces other dates’ suggestions; removing quantities restores them when available.")}
     {model.preOrder.note ? <p className="text-sm text-muted-foreground">{model.preOrder.note}</p> : null}
     {brands(model.preOrder.groups)}
     {model.preOrder.planned.map(row => <Fragment key={row.key}>{E.row(row.title, row.detail)}</Fragment>)}
@@ -122,7 +123,7 @@ export function ShopView({ model, footer, controls = {}, quantities, quantityErr
           ? E.nav("Order now", "Beer in stock. Same cart.", "", undefined, "/portal")
           : E.nav("Pre-order", "Planned beer by ship date. Same cart.", "", undefined, "/portal/pre-order"))}
       </div>
-      {footer !== undefined ? footer : <OrderSummary model={model} controls={controls} locked={locked} disabled={disabled} preparing={preparing} messages={messages} typing={typing} details={details} />}
+      {footer !== undefined ? footer : <OrderSummary model={model} listed={(section === "pre-order" ? model.preOrder?.groups : model.groups) ?? []} controls={controls} locked={locked} disabled={disabled} preparing={preparing} messages={messages} typing={typing} details={details} />}
     </div>
   </>;
 }

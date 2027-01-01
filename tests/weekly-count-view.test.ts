@@ -1,18 +1,77 @@
 import { expect, it, vi } from "vitest";
-import { createElement, type ReactNode } from "react";
+import { Children, createElement, isValidElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { WeeklyCountCorrectionView, WeeklyCountDraftView, WeeklyCountPrintAction, WeeklyCountView } from "../components/mgr/views/weekly-count";
 import { weeklyCount } from "./fixtures/taproom";
 import { readFileSync } from "node:fs";
-import { countDraftFromSnapshot, correctionStateFromReceipt, updateCorrectionReason, updateCountQuantity, beginCorrectionAttempt, beginCountAttempt, failCorrectionAttempt, failCountAttempt } from "../lib/mgr/taproom-count-state";
+import { countDraftFromSnapshot, correctionStateFromReceipt, updateCorrectionReason, updateCountQuantity, updateCountDisposition, beginCorrectionAttempt, beginCountAttempt, failCorrectionAttempt, failCountAttempt } from "../lib/mgr/taproom-count-state";
 import type { StaffRole } from "@/lib/commands/registry";
 import type * as CommandFormModule from "@/components/mgr/command-form";
+import { BinCountForm } from "@/app/(app)/locations/bin-count-form";
+
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
+vi.mock("@/lib/commands/use-command-form", () => ({ useCommandForm: () => ({ open: true }) }));
 
 // Portaled dialog bodies do not render on the server; expose an open body's real children.
 vi.mock("@/components/mgr/command-form", async (original) => {
   const real = await original<typeof CommandFormModule>();
   return { ...real, CommandForm: ({ open, trigger, children }: { open: boolean; trigger?: ReactNode; children: ReactNode }) =>
     createElement("div", null, trigger, open ? children : null) };
+});
+
+it.each([
+  ["weekly count", () => WeeklyCountDraftView({ state: weeklyCount.draft!, roles: ["taproom"], lotLabels: {}, timeZone: "UTC" })],
+  ["correction", () => WeeklyCountCorrectionView({ state: weeklyCount.receipt!.correctionForm!, open: true })],
+  ["bin count", () => BinCountForm({ bin: { id: "cold", name: "Cold" }, stock: [], timeZone: "UTC" })],
+] as const)("keeps Enter in a number box from posting a %s", (_, draw) => {
+  type KeyEvent = { key: string; target: { tagName: string }; preventDefault: () => void };
+  let onKeyDown: ((event: KeyEvent) => void) | undefined;
+  // Render with real React hooks, retaining the form's event handler before HTML serialization.
+  renderToStaticMarkup(createElement(function CountForm() {
+    const view = draw();
+    Children.forEach(view.props.children, child => {
+      if (isValidElement<{ onKeyDown?: typeof onKeyDown }>(child) && child.type === "form") onKeyDown = child.props.onKeyDown;
+    });
+    return null;
+  }));
+  const stops = (key: string, tagName: string) => {
+    const preventDefault = vi.fn();
+    onKeyDown?.({ key, target: { tagName }, preventDefault });
+    return preventDefault.mock.calls.length > 0;
+  };
+  expect(stops("Enter", "INPUT")).toBe(true);
+  expect(stops("Tab", "INPUT")).toBe(false);
+  expect(stops("Enter", "BUTTON")).toBe(false);
+  expect(stops(" ", "BUTTON")).toBe(false);
+  expect(stops("Enter", "TEXTAREA")).toBe(false);
+});
+
+it("summarizes the pending sale and destruction beside Record count without offsetting excess stock", () => {
+  let state = countDraftFromSnapshot({ location_id: "taproom", counted_on: "2026-09-12", prior_count: null, revision: "captured", lines: [
+    { bin_id: "cold", bin_name: "Cold", sku_id: "case", sku_name: "Case", brand_id: "brand", brand_name: "Brand", bbl_per_unit: .1, lot_id: null, qty_before: 12 },
+    { bin_id: "cold", bin_name: "Cold", sku_id: "keg", sku_name: "Keg", brand_id: "brand", brand_name: "Brand", bbl_per_unit: .5, lot_id: null, qty_before: 3 },
+  ] }, null);
+  const renderBar = (roles: StaffRole[] = ["taproom"]) => {
+    const html = renderToStaticMarkup(createElement(WeeklyCountDraftView, { state, roles, lotLabels: {}, timeZone: "America/New_York" }));
+    return html.slice(html.indexOf("sticky bottom-0"));
+  };
+  expect(renderBar()).toContain("Still needed: a count for 2 of 2 buckets.");
+  expect(renderBar()).not.toContain("All match recorded stock.");
+  state = updateCountQuantity(state, state.draft.lines[0].key, "2");
+  state = updateCountQuantity(state, state.draft.lines[1].key, "2");
+  expect(renderBar()).toContain("11 short: 11 sold, 0 destroyed. Only Admin can correct a saved count.");
+  expect(renderBar()).toContain('data-variant="irreversible"');
+  state = updateCountDisposition(state, state.draft.lines[1].key, "destroyed");
+  expect(renderBar()).toContain("11 short: 10 sold, 1 destroyed.");
+  expect(renderBar(["admin"])).not.toContain("Only Admin can correct");
+  state = updateCountQuantity(state, state.draft.lines[0].key, "14");
+  expect(renderBar()).toContain("1 short: 0 sold, 1 destroyed. 2 more than recorded. Warehouse will check.");
+  state = updateCountQuantity(state, state.draft.lines[0].key, "12");
+  state = updateCountQuantity(state, state.draft.lines[1].key, "3");
+  expect(renderBar()).toContain("All match recorded stock.");
+  state = updateCountQuantity(state, state.draft.lines[1].key, "5");
+  expect(renderBar()).toContain("2 more than recorded. Warehouse will check.");
+  expect(renderBar()).not.toContain("All match recorded stock.");
 });
 
 it("freezes the shared bucket controls while keeping exact retry available", () => {

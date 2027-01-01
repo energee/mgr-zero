@@ -5,6 +5,7 @@
 // chrome), withheld while the sheet is empty.
 import { PickSheetView } from "@/components/mgr/views/pick-sheet";
 import { getActiveBrewery } from "@/lib/brewery";
+import { breweryDate } from "@/lib/date-format";
 import { buildContext } from "@/lib/commands/context";
 import { runPageQuery as runCommand } from "@/lib/mgr/page-query";
 import { pickSheetPrintReason, toPickSheetViewProps } from "@/lib/mgr/pick-sheet-view";
@@ -23,7 +24,7 @@ export default async function PickSheetPage({ searchParams }: { searchParams: Pr
   const brewery = await getActiveBrewery();
   const ctx = await buildContext(brewery.id);
   const orders = (await runCommand("daily_pick_sheet", date ? { date } : {}, ctx)) as Order[];
-  const model = toPickSheetViewProps({ orders }, brewery.roles);
+  const model = toPickSheetViewProps({ orders }, brewery.roles, breweryDate(brewery.timeZone));
   return (
     <PickSheetView
       model={model}

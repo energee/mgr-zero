@@ -6,6 +6,9 @@
 // Confirm order sits in the footer that sticks to the bottom of the phone's
 // scroll; Cancel order is the order page's quiet trigger in the row below.
 import { Fragment, type ReactNode } from "react";
+import Link from "next/link";
+import { FactsGrid } from "./facts-grid";
+import { PriceSummary } from "./price-summary";
 import { E } from "@/components/mgr/e";
 import { startsGroup } from "@/lib/mgr/brand-lines";
 import type { ConfirmOrderViewModel } from "@/lib/mgr/confirm-order-view";
@@ -21,6 +24,7 @@ export function ConfirmOrderView({
   onQuantity,
   readOnly = false,
   reason,
+  reasonError,
   onReason,
 }: {
   model: ConfirmOrderViewModel;
@@ -34,25 +38,36 @@ export function ConfirmOrderView({
   readOnly?: boolean;
   /** Shown, and required, once a quantity is edited: adjust_order_lines records it. */
   reason?: string;
+  reasonError?: string;
   onReason?: (value: string) => void;
   fulfillmentOptions?: string[];
   complianceNote?: string;
 }) {
   return (
     <>
-      {E.back("Orders", model.title, undefined, model.backHref)}
+      {E.back("Orders", <Link href={model.orderHref} target="_blank" rel="noopener" aria-label={`${model.title} (opens in a new tab)`} className="underline">{model.title}</Link>, undefined, model.backHref)}
       {E.ttl(model.where)}
-      {E.fld("State", model.state)}
-      {fulfillmentOptions
-        ? E.pick("Fulfillment source", model.fulfillmentSource ?? "", fulfillmentOptions)
-        : model.fulfillmentSource ? E.fld("Fulfillment source", model.fulfillmentSource) : null}
+      <FactsGrid facts={fulfillmentOptions ? model.facts.filter(f => f.label !== "Fulfillment source") : model.facts} />
+      {fulfillmentOptions ? E.pick("Fulfillment source", model.fulfillmentSource ?? "", fulfillmentOptions) : null}
       {model.lines.map((line, i) => (
-        <Fragment key={line.key}>{startsGroup(model.lines, i) ? <>{E.group(line.group)}{line.alias ? <p className="-mt-1 text-xs text-muted-foreground">{line.alias}</p> : null}</> : null}{E.row(line.name, line.warning ? <>{line.detail}<span className="mt-1 block">{E.status(line.warning, "w")}</span></> : line.detail, <div className="w-32 pointer-coarse:w-38"><OrderQuantity label={`${line.group ? `${line.group} ` : ""}${line.name} quantity`} value={quantities?.[line.key] ?? line.qty} readOnly={readOnly} onChange={onQuantity && (value => onQuantity(line.key, value))} error={quantityErrors?.[line.key]} /></div>, line.tone ?? "")}</Fragment>
+        <Fragment key={line.key}>
+          {startsGroup(model.lines, i) ? <>{E.group(line.group)}{line.alias ? <p className="-mt-1 text-xs text-muted-foreground">{line.alias}</p> : null}</> : null}
+          <div className="[&_[data-slot=item-description]]:line-clamp-none">
+            {E.row(
+              line.name,
+              line.warning ? <>{line.detail}<span className="mt-1 block">{E.status(line.warning, "w")}</span></> : line.detail,
+              <div className="w-32 pointer-coarse:w-38"><OrderQuantity label={`${line.group ? `${line.group} ` : ""}${line.name} quantity`} value={quantities?.[line.key] ?? line.qty} readOnly={readOnly} onChange={onQuantity && (value => onQuantity(line.key, value))} error={quantityErrors?.[line.key]} /></div>,
+              line.tone ?? "",
+            )}
+          </div>
+        </Fragment>
       ))}
-      {model.shortageNote ? E.note(model.shortageNote) : null}
+      {model.shortageNote ? E.note(<>{model.shortageNote}{model.inventoryHref ? <> <Link href={model.inventoryHref} target="_blank" rel="noopener" aria-label="Finished goods (opens in a new tab)" className="underline">Finished goods</Link></> : null}</>) : null}
       {complianceNote ? E.note(complianceNote) : null}
-      {onReason ? E.edit("Reason", reason ?? "", "text", undefined, { onChange: onReason, required: true }) : null}
+      {onReason ? E.edit("Reason", reason ?? "", "text", undefined, { id: "line-change-reason", onChange: onReason, required: true, error: reasonError }) : null}
       {E.sp()}
+      {model.summary ? <PriceSummary model={model.summary} /> : null}
+      {model.emailNotice ? E.info(model.emailNotice) : null}
       {footer}
     </>
   );

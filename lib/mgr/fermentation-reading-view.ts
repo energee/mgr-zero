@@ -1,11 +1,37 @@
 import { READING_BOUNDS } from "@/lib/composer/offline-policy";
+import { breweryDate, dateTimeInputInstant, formatDate } from "@/lib/date-format";
 import { formatGravity, INVALID_GRAVITY, gravityUnitShort, parseGravity, type GravityUnit } from "./gravity-unit";
 import { isNumber, numberNotationError } from "./quantity-input";
 import { submitReason } from "./submit-reason";
 import type { VesselReading } from "./vessel-detail-view";
+import { sgToPlato } from "@/lib/recipe-gravity";
 
-/** One parse drives field errors, readiness and the fresh outbox payload. */
-export function readingValidation(values: { observedAt: string; tempF: string; gravity: string; ph: string }, unit: GravityUnit) {
+/** Warn about hydrometer-style text in a Plato field without changing or rejecting a valid low reading. */
+export function gravityUnitHint(value: string, unit: GravityUnit): string | undefined {
+  const text = value.trim();
+  if (unit !== "plato" || !/^[01]\.\d{3}$/.test(text)) return undefined;
+  const sg = Number(text);
+  if (sg < 0.990 || sg > 1.200) return undefined;
+  return `Looks like specific gravity. ${text} is about ${sgToPlato(sg).toFixed(1)} °P.`;
+}
+
+/** Why a tank takes no reading at `observedAt` (brewery wall-clock text), as record_fermentation_reading refuses it: more
+ *  than ten minutes ahead, or before the day the tank took the beer. `instant` is the moment the text was filled from,
+ *  which tells apart the two times of an hour the clocks repeat. */
+export function readingTimeError(observedAt: string, { timeZone, startedAt, instant }: { timeZone: string; startedAt: string; instant?: string }): string | undefined {
+  let at: number;
+  // An empty time has its own reason, and saving explains one the clocks skip or repeat.
+  try { at = Date.parse(dateTimeInputInstant(observedAt, timeZone, instant)); } catch { return undefined; }
+  const now = Date.now(), day = (time: number) => breweryDate(timeZone, new Date(time));
+  if (at > now + 10 * 60_000) return "Enter a time that is not in the future.";
+  // A tank whose start is dated ahead still takes a reading now.
+  const firstDay = day(Math.min(Date.parse(startedAt), now));
+  return day(at) < firstDay ? `Enter a time on or after ${formatDate(firstDay)}, the day the tank took this beer.` : undefined;
+}
+
+/** One parse drives field errors, readiness and the fresh outbox payload. `timeError` is readingTimeError's; a
+ *  correction leaves it out, so a reading already misdated can still be corrected. */
+export function readingValidation(values: { observedAt: string; tempF: string; gravity: string; ph: string }, unit: GravityUnit, timeError?: string) {
   const parsedGravity = parseGravity(values.gravity, unit);
   const gravityPlato = typeof parsedGravity === "number" ? parsedGravity : undefined;
   const tempF = Number(values.tempF);
@@ -15,6 +41,7 @@ export function readingValidation(values: { observedAt: string; tempF: string; g
     // The field's ⓘ already says negative °P is valid, so the error does not repeat it.
     : "Enter a gravity in °P like 12.5, or leave it blank.";
   const errors = {
+    observedAt: timeError,
     tempF: !isNumber(values.tempF) || tempF < READING_BOUNDS.tempF.min || tempF > READING_BOUNDS.tempF.max
       ? numberNotationError(values.tempF) ?? "Enter a temperature from 25 to 212 °F."
       : undefined,
@@ -25,6 +52,7 @@ export function readingValidation(values: { observedAt: string; tempF: string; g
   };
   const reason = submitReason([
     ...(!values.observedAt ? ["an observation time"] : []),
+    ...(errors.observedAt ? ["a valid observation time"] : []),
     ...(errors.tempF ? ["a temperature from 25 to 212 °F"] : []),
     ...(errors.gravity ? [`a valid gravity in ${gravityUnitShort(unit)} or a blank gravity`] : []),
     ...(errors.ph ? ["a pH from 0 to 14, or a blank pH"] : []),

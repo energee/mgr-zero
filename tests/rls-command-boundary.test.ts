@@ -15,6 +15,7 @@ let salesCtx: StaffCtx;
 let warehouseCtx: StaffCtx;
 let brewerCtx: StaffCtx;
 let taproomCtx: StaffCtx;
+let pricingCtx: StaffCtx;
 let formatId: string;
 let skuId: string;
 let locationId: string;
@@ -33,6 +34,7 @@ beforeAll(async () => {
   warehouseCtx = await makeStaffCtx(brewery.id, "warehouse");
   brewerCtx = await makeStaffCtx(brewery.id, "brewer");
   taproomCtx = await makeStaffCtx(brewery.id, "taproom");
+  pricingCtx = await makeStaffCtx(brewery.id, "pricing_manager");
 
   const cat = await seedCatalog(brewery.id, { product: "Boundary IPA", sku: "Boundary case" });
   ({ formatId, skuId } = cat);
@@ -120,7 +122,7 @@ describe("staff command database boundary", () => {
     expect(brewer.error?.code).toBe("42501");
   });
 
-  it("keeps admin-only location and sales/admin customer RPCs role-bound", async () => {
+  it("refuses location and customer creation by Sales alone", async () => {
     const location = await adminCtx.db.rpc("create_location", { p_request_id: crypto.randomUUID(),
       p_brewery: brewery.id, p_name: "admin rpc location", p_uses: ["taproom"],
     });
@@ -138,17 +140,17 @@ describe("staff command database boundary", () => {
 
     expect(location.error).toBeNull();
     expect(salesLocation.error?.code).toBe("42501");
-    expect(customer.error).toBeNull();
+    expect(customer.error?.code).toBe("42501");
     expect(warehouseCustomer.error?.code).toBe("42501");
   });
 
   it("keeps warehouse movement and sales order lifecycle RPCs role-bound", async () => {
     const movement = await warehouseCtx.db.rpc("record_inventory_movement", { p_request_id: crypto.randomUUID(),
-      p_brewery: brewery.id, p_sku: skuId, p_location: locationId, p_bin: binId, p_qty: 10,
+      p_brewery: brewery.id, p_sku: skuId, p_location: locationId, p_bin: binId, p_qty: 100,
       p_type: "opening_balance", p_sale_channel: null, p_dest_state: null, p_note: null,
     });
     const salesMovement = await salesCtx.db.rpc("record_inventory_movement", { p_request_id: crypto.randomUUID(),
-      p_brewery: brewery.id, p_sku: skuId, p_location: locationId, p_bin: binId, p_qty: 10,
+      p_brewery: brewery.id, p_sku: skuId, p_location: locationId, p_bin: binId, p_qty: 100,
       p_type: "opening_balance", p_sale_channel: null, p_dest_state: null, p_note: null,
     });
     const order = await salesCtx.db.rpc("create_order", { p_request_id: crypto.randomUUID(),
@@ -177,13 +179,14 @@ type MatrixCase = {
   input: (role: StaffRole) => Promise<MatrixInput>;
 };
 
-const staffRoles: StaffRole[] = ["admin", "sales", "warehouse", "brewer", "taproom"];
+const staffRoles: StaffRole[] = ["admin", "sales", "warehouse", "brewer", "taproom", "pricing_manager"];
 const contexts = (): Record<StaffRole, StaffCtx> => ({
   admin: adminCtx,
   sales: salesCtx,
   warehouse: warehouseCtx,
   brewer: brewerCtx,
   taproom: taproomCtx,
+  pricing_manager: pricingCtx,
 });
 const unique = (label: string, role: StaffRole) => `${label} ${role} ${crypto.randomUUID().slice(0, 8)}`;
 // price_groups is unique on (brewery, position); seedPriceGroup picks the next free one.
@@ -281,14 +284,14 @@ describe("tenant-safe document counters", () => {
 describe("registered staff mutation role × RPC matrix", () => {
   const matrix: MatrixCase[] = [
     {
-      command: "configure_pos_menu", rpc: "configure_pos_menu", allowed: ["admin", "warehouse"],
+      command: "configure_pos_menu", rpc: "configure_pos_menu", allowed: ["admin"],
       input: async role => {
         const fixture = await posMenuFixture(role);
         return { command: { posLocationId: fixture.externalLocation, binId: fixture.location.binId, saleChannelId }, rpc: { p_brewery: brewery.id, p_external_location: fixture.externalLocation, p_bin: fixture.location.binId, p_sale_channel: saleChannelId } };
       },
     },
     {
-      command: "set_pos_price_override", rpc: "set_pos_price_override", allowed: ["admin", "warehouse"],
+      command: "set_pos_price_override", rpc: "set_pos_price_override", allowed: ["admin", "pricing_manager"],
       input: async role => {
         const fixture = await posMenuFixture(role, true);
         return { command: { posLocationId: fixture.externalLocation, formatId: fixture.formatId, brandId: fixture.brandId, unitPriceCents: 725 }, rpc: { p_brewery: brewery.id, p_external_location: fixture.externalLocation, p_format: fixture.formatId, p_brand: fixture.brandId, p_unit_price_cents: 725 } };
@@ -452,7 +455,7 @@ describe("registered staff mutation role × RPC matrix", () => {
       },
     },
     {
-      command: "upsert_customer", rpc: "upsert_customer", allowed: ["admin", "sales"],
+      command: "upsert_customer", rpc: "upsert_customer", allowed: ["admin", "pricing_manager"],
       input: async role => {
         const name = unique("matrix customer", role);
         return {
@@ -465,7 +468,25 @@ describe("registered staff mutation role × RPC matrix", () => {
       },
     },
     {
-      command: "upsert_price_group", rpc: "upsert_price_group", allowed: ["admin", "sales"],
+      command: "set_customer_sale_channel", rpc: "set_customer_sale_channel", allowed: ["admin", "pricing_manager"],
+      input: async () => ({
+        command: { customerId, saleChannelId },
+        rpc: { p_brewery: brewery.id, p_customer: customerId, p_sale_channel: saleChannelId },
+      }),
+    },
+    {
+      command: "set_brand_price_group", rpc: "set_brand_price_group", allowed: ["admin", "pricing_manager"],
+      input: async role => {
+        const { brandId } = await seedCatalog(brewery.id, { product: unique("assign", role), sku: unique("assign sku", role) });
+        const priceGroupId = await seedPriceGroup(brewery.id, unique("assign group", role));
+        return {
+          command: { brandId, priceGroupId },
+          rpc: { p_brewery: brewery.id, p_brand: brandId, p_price_group: priceGroupId },
+        };
+      },
+    },
+    {
+      command: "upsert_price_group", rpc: "upsert_price_group", allowed: ["admin", "pricing_manager"],
       input: async role => {
         const name = unique("matrix group", role);
         const pos = await nextPosition();
@@ -476,14 +497,14 @@ describe("registered staff mutation role × RPC matrix", () => {
       },
     },
     {
-      command: "delete_price_group", rpc: "delete_price_group", allowed: ["admin", "sales"],
+      command: "delete_price_group", rpc: "delete_price_group", allowed: ["admin", "pricing_manager"],
       input: async role => {
         const data = { id: await seedPriceGroup(brewery.id, unique("matrix drop group", role)) };
         return { command: { priceGroupId: data!.id }, rpc: { p_brewery: brewery.id, p_id: data!.id } };
       },
     },
     {
-      command: "set_channel_price", rpc: "set_channel_price", allowed: ["admin", "sales"],
+      command: "set_channel_price", rpc: "set_channel_price", allowed: ["admin", "pricing_manager"],
       input: async role => {
         const data = { id: await seedPriceGroup(brewery.id, unique("matrix cell group", role)) };
         return {
@@ -493,7 +514,7 @@ describe("registered staff mutation role × RPC matrix", () => {
       },
     },
     {
-      command: "set_price_group_barcode", rpc: "set_price_group_barcode", allowed: ["admin", "sales"],
+      command: "set_price_group_barcode", rpc: "set_price_group_barcode", allowed: ["admin", "pricing_manager"],
       input: async role => {
         const data = { id: await seedPriceGroup(brewery.id, unique("matrix barcode group", role)) };
         return {
@@ -503,7 +524,7 @@ describe("registered staff mutation role × RPC matrix", () => {
       },
     },
     {
-      command: "clear_channel_price", rpc: "clear_channel_price", allowed: ["admin", "sales"],
+      command: "clear_channel_price", rpc: "clear_channel_price", allowed: ["admin", "pricing_manager"],
       input: async role => {
         const data = { id: await seedPriceGroup(brewery.id, unique("matrix clear group", role)) };
         await admin.from("channel_prices").insert({ brewery_id: brewery.id, sale_channel_id: saleChannelId, price_group_id: data!.id, format_id: formatId, unit_price_cents: 1500 });
@@ -627,10 +648,11 @@ describe("registered staff mutation role × RPC matrix", () => {
       command: "set_order_date_and_po", rpc: "set_order_date_and_po", allowed: ["admin", "sales"],
       input: async () => {
         const orderId = await submittedOrder();
-        return { command: { orderId, requestedShipDate: "2030-01-17", poNumber: "matrix PO", shipToId }, rpc: { p_order: orderId, p_requested: "2030-01-17", p_clear_requested: false, p_po: "matrix PO", p_ship_to: shipToId } };
+        return { command: { orderId, requestedShipDate: "2030-01-17", poNumber: "matrix PO", shipToId, note: "Delivery instructions" }, rpc: { p_order: orderId, p_requested: "2030-01-17", p_clear_requested: false, p_po: "matrix PO", p_ship_to: shipToId, p_note: "Delivery instructions" } };
       },
     },
     {
+      // Warehouse may cancel only a taproom order (#2879, below), so it is refused on this customer's order.
       command: "cancel_order", rpc: "cancel_order", allowed: ["admin", "sales"],
       input: async () => {
         const orderId = await draftOrder();
@@ -848,7 +870,7 @@ describe("registered staff mutation role × RPC matrix", () => {
       },
     },
     {
-      command: "create_replenishment_order", rpc: "create_replenishment_order", allowed: ["admin", "sales"],
+      command: "create_replenishment_order", rpc: "create_replenishment_order", allowed: ["admin", "sales", "warehouse"],
       input: async () => ({
         command: { fromLocationId: locationId, toLocationId: taproomId, lines: [{ skuId, qty: 1 }] },
         rpc: { p_from: locationId, p_to: taproomId, p_lines: [{ sku_id: skuId, qty: 1 }] },
@@ -858,7 +880,7 @@ describe("registered staff mutation role × RPC matrix", () => {
       command: "file_compliance_report", rpc: "file_compliance_report", allowed: ["admin", "sales"],
       input: async role => {
         // one whole calendar month per role (#486): a filed period conflicts on its second filing
-        const [month, last] = { admin: ["01", "31"], sales: ["02", "28"], warehouse: ["03", "31"], brewer: ["04", "30"], taproom: ["05", "31"] }[role];
+        const [month, last] = { admin: ["01", "31"], sales: ["02", "28"], warehouse: ["03", "31"], brewer: ["04", "30"], taproom: ["05", "31"], pricing_manager: ["06", "30"] }[role];
         return {
           command: { jurisdiction: "TTB", periodStart: `2025-${month}-01`, periodEnd: `2025-${month}-${last}` },
           rpc: { p_brewery: brewery.id, p_jurisdiction: "TTB", p_start: `2025-${month}-01`, p_end: `2025-${month}-${last}`, p_note: null },
@@ -869,7 +891,7 @@ describe("registered staff mutation role × RPC matrix", () => {
       command: "upsert_brand_approval", rpc: "upsert_brand_approval", allowed: ["admin", "sales"],
       input: async role => {
         const { data: brand } = await admin.from("skus").select("brand_id").eq("id", skuId).single();
-        const ttbId = `2600100100012${["admin", "sales", "warehouse", "brewer", "taproom"].indexOf(role)}`;
+        const ttbId = `2600100100012${staffRoles.indexOf(role)}`;
         return {
           command: { brandId: brand!.brand_id, kind: "cola", ttbId },
           rpc: { p_brewery: brewery.id, p_id: null, p_brand: brand!.brand_id, p_kind: "cola", p_ttb_id: ttbId, p_approved_on: null, p_expires_on: null, p_note: null },
@@ -910,4 +932,53 @@ describe("registered staff mutation role × RPC matrix", () => {
       }
     });
   }
+
+  it("lets Warehouse open and pick the replenishment order it created (#2524)", async () => {
+    const { order_id: orderId } = await runCommand("create_replenishment_order", { fromLocationId: locationId, toLocationId: taproomId, lines: [{ skuId, qty: 1 }] }, warehouseCtx) as { order_id: string };
+    const read = async () => await runCommand("get_order", { orderId }, warehouseCtx) as { order: { status: string }; lines: { id: string }[] };
+    const created = await read();
+    expect(created.order.status).toBe("confirmed");
+    await runCommand("record_pick", { orderId, picks: [{ lineId: created.lines[0]!.id, qty: 1 }] }, warehouseCtx);
+    expect((await read()).order.status).toBe("picked");
+  });
+
+  /** A replenishment order Sales created for 3, the par of a taproom no other test orders for. */
+  async function taproomOrder() {
+    const bar = await seedLocation(brewery.id, { name: unique("matrix bar", "sales"), uses: ["taproom"] });
+    await runCommand("set_taproom_par", { locationId: bar.id, skuId, parQty: 3 }, adminCtx);
+    const { order_id: orderId } = await runCommand("create_replenishment_order", { fromLocationId: locationId, toLocationId: bar.id, lines: [{ skuId, qty: 3 }] }, salesCtx) as { order_id: string };
+    return { barId: bar.id, orderId, lineId: await orderLine(orderId) };
+  }
+
+  it.each(["confirmed", "picked"] as const)("lets Warehouse cancel a %s taproom order Sales created, and Replenishment suggests the beer again (#2879)", async status => {
+    const { barId, orderId, lineId } = await taproomOrder();
+    const picked = status === "picked";
+    if (picked) await runCommand("record_pick", { orderId, picks: [{ lineId, qty: 3 }] }, warehouseCtx);
+    const read = async () => {
+      const [order, allocation, suggestions] = await Promise.all([
+        admin.from("orders").select("status, needs_restock").eq("id", orderId).single().throwOnError(),
+        admin.from("allocations").select("status").eq("ref", lineId).single().throwOnError(),
+        runCommand("replenishment_suggestions", { locationId: barId }, warehouseCtx) as Promise<{ onOrder: number; suggested: number }[]>,
+      ]);
+      return { ...order.data, reservation: allocation.data.status, onOrder: suggestions[0]!.onOrder, suggested: suggestions[0]!.suggested };
+    };
+    expect(await read()).toEqual({ status, needs_restock: false, reservation: "open", onOrder: 3, suggested: 0 });
+    await runCommand("cancel_order", { orderId, reason: "Wrong quantity" }, warehouseCtx);
+    expect(await read()).toEqual({ status: "cancelled", needs_restock: picked, reservation: "released", onOrder: 0, suggested: 3 });
+    if (picked) {
+      await runCommand("confirm_restock", { orderId }, warehouseCtx);
+      expect((await read()).needs_restock).toBe(false);
+    }
+  });
+
+  it("refuses a taproom order's cancellation to other roles, to another brewery's Warehouse, and once it has shipped (#2879)", async () => {
+    const { orderId, lineId } = await taproomOrder();
+    const cancel = (ctx: StaffCtx) => ctx.db.rpc("cancel_order", { p_order: orderId, p_reason: "Not needed", p_request_id: crypto.randomUUID() });
+    const elsewhere = await makeStaffCtx((await makeBrewery()).id, "warehouse");
+    for (const ctx of [brewerCtx, taproomCtx, pricingCtx, elsewhere]) expect((await cancel(ctx)).error?.code).toBe("42501");
+    await runCommand("record_movement", { skuId, locationId, binId, qty: 3, type: "opening_balance" }, warehouseCtx);
+    await runCommand("record_pick", { orderId, picks: [{ lineId, qty: 3 }] }, warehouseCtx);
+    await runCommand("ship_order", { orderId, ship: [{ lineId, qty: 3 }] }, warehouseCtx);
+    expect((await cancel(warehouseCtx)).error?.message).toBe("order is shipped");
+  });
 });

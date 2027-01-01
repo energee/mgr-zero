@@ -24,7 +24,7 @@ export const PACK_NAMES = ["bag", "sack", "box", "bottle", "pitch", "pail", "dru
 export type PackName = (typeof PACK_NAMES)[number];
 
 /** Every staff role, in the database enum's display order. */
-export const STAFF_ROLES = ["admin", "sales", "warehouse", "brewer", "taproom"] as const;
+export const STAFF_ROLES = ["admin", "sales", "warehouse", "brewer", "taproom", "pricing_manager"] as const;
 
 /** The package_type enum, in the order Shop lists a brand's packages. The Format form keeps its own order. */
 export const PACKAGE_TYPES = ["keg", "can", "bottle"] as const;
@@ -37,6 +37,8 @@ export const KEG_EVENT_REASONS = ["acquired", "retired", "shipped", "returned", 
 
 // Customer rejection reasons; unattempted stops use leave_delivery_for_later.
 export const REFUSAL_REASONS = ["customer_refused", "damaged", "wrong_item", "other"] as const;
+/** Older stops retain "closed" even though drivers can no longer choose it. */
+export type RecordedRefusalReason = (typeof REFUSAL_REASONS)[number] | "closed";
 
 // Why a confirmed or picked order's lines changed (adjust_order_lines, Phase C of
 // docs/plans/portal-release-windows.md). other needs a note; a submitted

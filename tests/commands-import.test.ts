@@ -100,6 +100,65 @@ describe("import_csv rows", () => {
     expect(await execute("opening_balances", [row], id)).toEqual(first);
     expect((await admin.from("inventory_movements").select("id").eq("sku_id", sku)).data).toHaveLength(1);
   });
+  it("replays pre-validation commits but checks unfinished rows under current ZIP and UPC rules", async () => {
+    const buyer = await execute("customers", [{ name: "Legacy imports", type: "retailer", state: "PA", saleChannelId: channel }]);
+    const customerId = buyer.outcomes[0].result!.id;
+    const otherAdmin = await makeStaffCtx(ctx.breweryId);
+    const batches: { kind: string; rows: Record<string, string>[]; error: RegExp }[] = [
+      { kind: "ship_tos", error: /^ZIP \/ postal code:/, rows: [
+        { customerId, label: "Saved", state: "PA", zip: "1910" },
+        { customerId, label: "Unfinished", state: "PA", zip: "1911" },
+        { customerId, label: "Ready", state: "PA", zip: "19103" },
+      ] },
+      { kind: "products_skus", error: /^UPC:/, rows: [
+        { product: "Saved", formatId: format, upc: "12345" },
+        { product: "Unfinished", formatId: format, upc: "12346" },
+        { product: "Ready", formatId: format, upc: "12345678" },
+      ] },
+    ];
+    for (const { kind, rows, error } of batches) {
+      // The old handler submitted raw rows to Postgres before checking their format.
+      const requestId = crypto.randomUUID();
+      const args = { p_brewery: ctx.breweryId, p_request_id: requestId };
+      await ctx.db.rpc("begin_csv_import", { ...args, p_kind: kind, p_rows: rows }).throwOnError();
+      const { data: saved } = await ctx.db.rpc("import_csv_row", { ...args, p_row_n: 0 }).throwOnError();
+      expect(saved).toMatchObject({ status: "committed", result: { id: expect.any(String) } });
+      await expect(execute(kind, rows.slice(0, 1), requestId)).rejects.toThrow(/different payload/);
+      const retry = await execute(kind, rows, requestId);
+      expect(retry).toEqual({ committed: 2, blocked: 1, outcomes: [
+        { ...saved, row: 1 },
+        { row: 2, status: "blocked", error: expect.stringMatching(error) },
+        { row: 3, status: "committed", result: expect.any(Object) },
+      ] });
+      expect(await execute(kind, rows, requestId)).toEqual(retry);
+      const fresh = { outcomes: [{ row: 1, status: "blocked", error: expect.stringMatching(error) }] };
+      expect(await execute(kind, [rows[0]])).toMatchObject(fresh);
+      const otherInput = { kind, rows: [rows[0]] };
+      const otherExecution = { requestId, correlationId: crypto.randomUUID() };
+      await expect(runCommand("import_csv", otherInput, otherAdmin, otherExecution)).resolves.toMatchObject(fresh);
+      await expect(runCommand("import_csv", otherInput, otherAdmin, otherExecution)).resolves.toMatchObject(fresh);
+    }
+  });
+  it("blocks damaged spreadsheet values before creating a brand or ship-to, without blocking valid siblings", async () => {
+    const rows = [
+      { product: "Damaged barcode", formatId: format, upc: "8.50012E+11" },
+      { product: "Readable barcode", formatId: format, upc: "012345678901" },
+    ];
+    const id = crypto.randomUUID();
+    const first = await execute("products_skus", rows, id);
+    expect(first).toMatchObject({ committed: 1, blocked: 1, outcomes: [
+      { row: 1, status: "blocked", error: expect.stringMatching(/^UPC: .*digits/) }, { row: 2, status: "committed" },
+    ] });
+    expect(await execute("products_skus", rows, id)).toEqual(first);
+    const brands = await admin.from("brands").select("name").eq("brewery_id", ctx.breweryId).in("name", rows.map(row => row.product)).throwOnError();
+    expect(brands.data).toEqual([{ name: "Readable barcode" }]);
+    const buyer = await execute("customers", [{ name: "Excel imports", type: "retailer", state: "MA", saleChannelId: channel }]);
+    const customerId = buyer.outcomes[0].result!.id;
+    const addresses = await execute("ship_tos", [{ customerId, label: "Side door", state: "MA", zip: "1501" }]);
+    expect(addresses.outcomes).toMatchObject([{ status: "blocked", error: expect.stringMatching(/^ZIP \/ postal code:/) }]);
+    const stored = await admin.from("ship_tos").select("id").eq("customer_id", customerId).eq("label", "Side door").throwOnError();
+    expect(stored.data).toEqual([]);
+  });
   it("dependent SKU failure rolls back new brand/style", async () => {
     const result = await execute("products_skus", [{ product: "Rollback brand", style: "Rollback style", formatId: crypto.randomUUID() }]);
     expect(result.blocked).toBe(1);
@@ -107,9 +166,24 @@ describe("import_csv rows", () => {
     expect((await admin.from("styles").select("id").eq("brewery_id", ctx.breweryId).eq("name", "Rollback style")).data).toEqual([]);
     expect((await execute("products_skus", [{ product: "Imported brand", formatId: format }])).committed).toBe(1);
   });
-  it("blocks an imported brand whose ABV is out of range, as the brand form does (#489)", async () => {
-    expect((await execute("products_skus", [{ product: "Negative ABV brand", abv: "-5", formatId: format }])).blocked).toBe(1);
+  it("blocks an imported brand whose ABV is out of range, as the brand form does (#489, #2633)", async () => {
+    const { outcomes } = await execute("products_skus", [{ product: "Negative ABV brand", abv: "-5", formatId: format }]);
+    expect(outcomes).toEqual([{ row: 1, status: "blocked", error: "ABV must be a percent from 0 to 99.99" }]);
     expect((await admin.from("brands").select("id").eq("brewery_id", ctx.breweryId).eq("name", "Negative ABV brand")).data).toEqual([]);
+  });
+  it("checks ABV before rounding and replays the original mixed batch (#2633)", async () => {
+    const rows = ["99.991", "5.555", "-0.001"].map((abv, i) => ({ product: `Precision ${i}`, formatId: format, abv }));
+    const requestId = crypto.randomUUID();
+    const result = await execute("products_skus", rows, requestId);
+    const blocked = { status: "blocked", error: "ABV must be a percent from 0 to 99.99" };
+    expect(result).toMatchObject({ committed: 1, blocked: 2, outcomes: [
+      { row: 1, ...blocked }, { row: 2, status: "committed" }, { row: 3, ...blocked },
+    ] });
+    expect(await execute("products_skus", rows, requestId)).toEqual(result);
+    const brands = await admin.from("brands").select("name, abv").eq("brewery_id", ctx.breweryId).in("name", rows.map(row => row.product));
+    expect(brands.data).toEqual([{ name: "Precision 1", abv: 5.56 }]);
+    rows[1].abv = "5.56";
+    await expect(execute("products_skus", rows, requestId)).rejects.toThrow(/different payload/);
   });
   it("rejects nonadmin and direct row calls without a matching manifest", async () => {
     await expect(runCommand("import_csv", { kind: "customers", rows: [] }, sales)).rejects.toThrow(/permission/);
@@ -205,6 +279,7 @@ describe("import_csv rows", () => {
     const { result, peak } = await concurrentImport("products_skus", rows, row => row === 0);
     expect(peak).toBe(1);
     expect(result.outcomes.map(o => o.status)).toEqual(["committed", "blocked"]);
+    expect(result.outcomes[1]).toMatchObject({ error: "This package or UPC already exists" });
   });
   it("stops starting rows after a row RPC fails (#758)", async () => {
     const tag = crypto.randomUUID().slice(0, 8);
@@ -224,6 +299,22 @@ describe("import_csv rows", () => {
     await new Promise(r => setTimeout(r, 1500));
     expect(calls, "workers stop after the failure").toBeLessThan(rows.length);
   });
+  it("reports a deadlocked row as uncertain, so the same batch can be retried without a second copy (#2822)", async () => {
+    const tag = crypto.randomUUID().slice(0, 8);
+    const rows = ["A", "B"].map(n => ({ name: `Deadlock ${tag} ${n}`, type: "retailer", state: "PA", saleChannelId: channel }));
+    const rpc = ctx.db.rpc.bind(ctx.db);
+    const db = Object.assign(Object.create(ctx.db), {
+      rpc: async (fn: string, args: { p_row_n?: number }) => {
+        if (fn !== "import_csv_row" || args.p_row_n !== 1) return rpc(fn as never, args as never);
+        await expect.poll(async () => (await admin.from("customers").select("id").eq("name", rows[0].name)).data).toHaveLength(1);
+        return { data: null, error: { message: "deadlock detected", code: "40P01" } };
+      },
+    });
+    const execution = { requestId: crypto.randomUUID(), correlationId: crypto.randomUUID() };
+    await expect(runCommand("import_csv", { kind: "customers", rows }, { ...ctx, db }, execution)).rejects.toMatchObject({ outcomeUnknown: true });
+    expect(await runCommand("import_csv", { kind: "customers", rows }, ctx, execution)).toMatchObject({ committed: 2, blocked: 0 });
+    expect((await admin.from("customers").select("id").like("name", `Deadlock ${tag}%`)).data).toHaveLength(2);
+  });
   it("imports ship-tos and channel price cells and reports duplicate creates explicitly", async () => {
     const customer = await execute("customers", [{ name: "Ship customer", type: "retailer", state: "PA", saleChannelId: channel }]);
     const customerId = customer.outcomes[0].result!.id;
@@ -232,7 +323,8 @@ describe("import_csv rows", () => {
     const group = await seedPriceGroup(ctx.breweryId, "Import");
     const prices = await execute("channel_prices", [{ saleChannelId: channel, priceGroupId: group, formatId: format, unitPriceCents: "1234" }, { saleChannelId: channel, priceGroupId: group, formatId: format, unitPriceCents: "1.2" }]);
     expect(prices.committed).toBe(1); expect(prices.blocked).toBe(1);
-    expect((await execute("customers", [{ name: "Ship customer", type: "retailer", state: "PA", saleChannelId: channel }])).blocked).toBe(1);
+    const duplicate = await execute("customers", [{ name: "Ship customer", type: "retailer", state: "PA", saleChannelId: channel }]);
+    expect(duplicate.outcomes).toMatchObject([{ status: "blocked", error: "A customer with this name already exists" }]);
   });
 
 });
