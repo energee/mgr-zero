@@ -3,6 +3,7 @@
 "use client";
 
 import { useState } from "react";
+import { toast } from "sonner";
 import { PackagingMaterialCorrection } from "@/components/mgr/views/packaging-materials";
 import { CommandFormMessage } from "@/components/mgr/command-form";
 import { emptyPackagingActual, packagingActualPayload, packagingCorrectionPlan, packagingCorrectionReason, patchActual, removeActual, type PackagingActualDraft, type PackagingClosePlan, type PackagingMaterialRecord } from "@/lib/mgr/packaging-actuals";
@@ -21,8 +22,8 @@ export function MaterialCorrection({ runId, record, plan, locations, bins }: { r
     onRemove={key => setRows(previous => removeActual(previous, key))}
     onSubmit={() => {
       if (busy) return;
-      if (retry) { void run(pending.name, pending.input, undefined, { requestId: pending.requestId }); return; }
-      if (!blocked && !needs) void run("correct_packaging_material_record", { recordId: record.id, reason, actuals: packagingActualPayload(rows) });
+      if (retry) { void run(pending.name, pending.input, () => toast.success("Material actuals corrected"), { requestId: pending.requestId }); return; }
+      if (!blocked && !needs) void run("correct_packaging_material_record", { recordId: record.id, reason, actuals: packagingActualPayload(rows) }, () => toast.success("Material actuals corrected"));
     }}
     messages={<CommandFormMessage error={error} />} />;
 }

@@ -218,15 +218,15 @@ describe("composer setup load (#1105)", () => {
     const second: Call[] = [];
     clock();
     const setup = await loadComposerSetup(fake({ ...answers, create_chat_conversation: { id: "new" } }, second), createRequest, new AbortController().signal);
-    expect(setup).toEqual({ conversationId: "new", messages: [] });
+    expect(setup).toEqual({ conversationId: "new", messages: [], conversations: [{ id: "new" }] });
     const ids = [...first, ...second].filter((call) => call.name === "create_chat_conversation").map((call) => call.requestId);
     expect(ids).toHaveLength(2);
     expect(new Set(ids).size).toBe(1);
   });
 
-  it("an abort that command() reports as a malformed response is still the timeout", async () => {
+  it("an abort that command() reports as no answer is still the timeout", async () => {
     const { expire } = clock();
-    const load = loadComposerSetup(async () => { expire(); throw new Error("malformed response (200)"); }, { current: undefined }, new AbortController().signal);
+    const load = loadComposerSetup(async () => { expire(); throw new Error("MGR did not answer. Check your connection, then try again. (200)"); }, { current: undefined }, new AbortController().signal);
     await expect(load).rejects.toThrow(COMPOSER_SETUP_TIMEOUT_MESSAGE);
   });
 

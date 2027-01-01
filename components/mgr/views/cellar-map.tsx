@@ -1,8 +1,8 @@
 // components/mgr/views/cellar-map.tsx — Beer › Cellar: the in-place actions
 // (Reading, Transfer, Addition, Complete batch), the note saying why any are
 // off, then one section per vessel type. Its heading counts the tanks in use.
-// Each tank holding beer is a tile whose last line is its ABV and one link to
-// Reading on that tank: Add reading, or ✓ Today once it was read today; the section's
+// Each tank holding beer is a tile whose last line is its ABV, Overdue when due,
+// and one link to Reading: Add reading, or ✓ Today once it was read today; the section's
 // empty tanks are one line of links under the tiles. Tiles / Rows switches the
 // tanks holding beer between tiles and one list row each; both show the same
 // facts and actions. CellarLayout saves the choice, and model.layout is the
@@ -32,11 +32,14 @@ const readingLink = (tile: Tile, linkClassName?: string): ReactNode => {
     : <span className={className}>{label}</span>;
 };
 
-/** A tile's last line: its ABV so far, then its reading actions when the tile has a path to Reading. */
+/** A tile's last line: its ABV so far, then its overdue status and reading action. */
 function tileReading(tile: Tile): ReactNode {
   return tile.readingHref === undefined ? E.polite(tile.reading) : <div className="flex w-full flex-wrap items-center justify-between gap-x-2 gap-y-1">
     {E.polite(tile.reading)}
-    {readingLink(tile)}
+    <span className="flex items-center gap-2">
+      {tile.overdue && E.status("Overdue", "w")}
+      {readingLink(tile)}
+    </span>
   </div>;
 }
 
@@ -51,7 +54,7 @@ const tileName = (tile: Tile): ReactNode => <span className="min-w-0">{tile.name
 const tankRow = (tile: Tile): ReactNode => <Fragment key={tile.name}>{E.row(
   <>{vesselLink(tile, tile.name, "relative z-10")}{" "}<span className="font-normal text-muted-foreground">{tile.detail}</span></>,
   [tile.day, tile.volume, tile.reading].filter(Boolean).join(" · "),
-  tile.readingHref === undefined ? "" : readingLink(tile, ROW_LINK_COVER),
+  <>{tile.overdue && E.status("Overdue", "w")}{tile.readingHref !== undefined && readingLink(tile, ROW_LINK_COVER)}</>,
 )}</Fragment>;
 
 /** One section per vessel type: its tanks holding beer as tiles or as list rows, then its Empty line. */

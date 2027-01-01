@@ -8,6 +8,7 @@ import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { CommandForm, CommandFormFooter, CommandFormMessage } from "@/components/mgr/command-form";
+import { stopEnterSubmit } from "@/components/mgr/irreversible-submit";
 import { E } from "@/components/mgr/e";
 import { useCommandQuery } from "@/components/mgr/query-provider";
 import { useCommandForm } from "@/lib/commands/use-command-form";
@@ -39,7 +40,7 @@ export function BinCountForm({ bin, stock, timeZone }: { bin: { id: string; name
   useEffect(() => { if (form.failure) { router.refresh(); void readBlocks(); } }, [form.failure, router, readBlocks]);
   return <CommandForm open={form.open} onOpenChange={form.setOpen} title={`Count · ${bin.name}`}
     trigger={<Button variant="ghost" size="sm" aria-label={`Count ${bin.name}`}>Count</Button>}>
-    <form className="flex flex-col gap-4" onSubmit={event => { if (count.reason) { event.preventDefault(); event.stopPropagation(); return; } void form.submit(event); }}>
+    <form className="flex flex-col gap-4" onKeyDown={stopEnterSubmit} onSubmit={event => { if (count.reason) { event.preventDefault(); event.stopPropagation(); return; } void form.submit(event); }}>
       {E.edit("Counted on", day, "date", undefined, { onChange: setPickedDay, max: today, required: true })}
       {E.info(<>Leave out beer on an order already shipped in MGR, even if it is still here.
         {day < today && " Leave a beer blank if any of it moved after you counted, even later that same day."}</>)}

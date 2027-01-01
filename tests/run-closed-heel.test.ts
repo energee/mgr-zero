@@ -1,10 +1,31 @@
 // tests/run-closed-heel.test.ts — the closed run's small-heel prompt (production-L81): shown when
 // the run's batch still holds at most HEEL_BBL across its open tanks, never when it holds more, has ended, or still feeds an open run.
 import { describe, expect, it } from "vitest";
-import { HEEL_BBL, heelPrompt } from "@/lib/mgr/run-closed-view";
+import { HEEL_BBL, emptyTankPrompt, heelPrompt } from "@/lib/mgr/run-closed-view";
 
 const fv3 = { occupancy_id: "occ-fv3", vessel_name: "FV3", batch_id: "batch-416", batch_no: 416, brand_name: "Hazy IPA", bbl: 0.3 };
 const fv4 = { occupancy_id: "occ-fv4", vessel_name: "FV4", batch_id: "batch-417", batch_no: 417, brand_name: "Pils", bbl: 12 };
+
+describe("emptyTankPrompt", () => {
+  it("offers only the empty run tank while its batch has beer elsewhere", () => {
+    const empty = { ...fv3, bbl: 0 };
+    const other = { ...fv3, occupancy_id: "other", vessel_name: "FV4", bbl: 5 };
+    expect(emptyTankPrompt(empty.occupancy_id, [empty, other], [])).toEqual(empty);
+    const smallHeel = [empty, { ...other, bbl: 0.3 }];
+    expect(emptyTankPrompt(empty.occupancy_id, smallHeel, [])).toEqual(empty);
+    expect(heelPrompt(empty.occupancy_id, smallHeel, [])).toMatchObject({
+      batch: { id: empty.batch_id },
+      text: "FV4 still holds 0.3 bbl of B-0416 · Hazy IPA. If that is only the heel, complete the batch to free the tanks. Completing writes what is left off as loss.",
+    });
+    expect(heelPrompt(empty.occupancy_id, smallHeel, [{ occupancy_id: empty.occupancy_id }])).toBeNull();
+    expect(emptyTankPrompt(empty.occupancy_id, [empty, other], [{ occupancy_id: other.occupancy_id }])).toEqual(empty);
+    expect(emptyTankPrompt(empty.occupancy_id, [empty, other], [{ occupancy_id: empty.occupancy_id }])).toBeNull();
+    expect(emptyTankPrompt(empty.occupancy_id, [empty, fv4], [])).toBeNull();
+    expect(emptyTankPrompt(empty.occupancy_id, [fv3, other], [])).toBeNull();
+    expect(emptyTankPrompt(empty.occupancy_id, [other], [])).toBeNull();
+    expect(emptyTankPrompt(null, [empty, other], [])).toBeNull();
+  });
+});
 
 describe("heelPrompt", () => {
   it("prompts Complete batch when the tank holds a heel at or below the threshold", () => {
@@ -13,7 +34,10 @@ describe("heelPrompt", () => {
       text: "FV3 still holds 0.3 bbl of B-0416 · Hazy IPA. If that is only the heel, complete the batch to free the tank. Completing writes what is left off as loss.",
     });
     expect(heelPrompt("occ-fv3", [{ ...fv3, bbl: HEEL_BBL }], [])?.batch.id).toBe("batch-416");
-    expect(heelPrompt("occ-fv3", [{ ...fv3, bbl: 0 }], [])?.batch.id).toBe("batch-416");
+  });
+
+  it.each([0, -0.0004])("names the tank even when no beer remains (%s bbl)", bbl => {
+    expect(heelPrompt("occ-fv3", [{ ...fv3, bbl }], [])?.text).toMatch(/^FV3 still holds 0 bbl of B-0416/);
   });
 
   it("stays quiet above the threshold", () => {

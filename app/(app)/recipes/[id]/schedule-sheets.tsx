@@ -21,7 +21,7 @@ import { useCommandAction } from "@/lib/commands/use-command-form";
 import { RecipeNumbersView, type RecipeNumberField } from "@/components/mgr/views/recipe-numbers";
 import { MashScheduleView, MashStepView } from "@/components/mgr/views/mash-schedule";
 import { WaterAdditionView, WaterView } from "@/components/mgr/views/water";
-import { additionReason, fromIngredientFields, mashStepReason, moveItem, removeAt, stageReason, toAdditionFields, toIngredientFields, toMashStepFields, toStageFields, upsertAt, type FermentationStage, type IngredientFields, type IngredientLine, type IngredientStage, type MashStep, type TimingLimits, type SaltMaterial, type WaterAddition, type WaterDraft, type WaterProfileIons } from "@/lib/mgr/recipe-process-view";
+import { additionReason, fromIngredientFields, isBrewDayStage, mashStepReason, moveItem, removeAt, stageReason, toAdditionFields, toIngredientFields, toMashStepFields, toStageFields, upsertAt, withIngredientStage, type FermentationStage, type IngredientFields, type IngredientLine, type IngredientStage, type MashStep, type TimingLimits, type SaltMaterial, type WaterAddition, type WaterDraft, type WaterProfileIons } from "@/lib/mgr/recipe-process-view";
 
 type Editing = { index?: number } | null;
 type ListProps<T> = { items: T[]; onEdit: (index: number) => void; onMove: (index: number, by: -1 | 1) => void; add: ReactNode; onAdd: () => void };
@@ -98,16 +98,45 @@ export function IngredientSheet({ line, stage = "mash", materials, limits, batch
   const start = line ?? { materialId: "", perBblQty: "", stage, timingMinutes: "" };
   // Timing is edited in the stage's unit (days or minutes) and stored as minutes on save (#1478).
   const [f, setF] = useState<IngredientFields>(toIngredientFields(start));
-  const patch = (p: Partial<IngredientFields>) => setF((c) => ({ ...c, ...p }));
+  const [entry, setEntry] = useState(0);
+  const [stageChosenAt, setStageChosenAt] = useState<number | null>(null);
+  const [body, setBody] = useState<HTMLDivElement | null>(null);
+  const patch = (p: Partial<IngredientFields>) => {
+    if (p.stage !== undefined) setStageChosenAt(entry);
+    let defaultStage: IngredientStage | undefined;
+    if (!line && p.stage === undefined && stageChosenAt !== entry && p.materialId !== undefined) {
+      const category = materials.find((m) => m.id === p.materialId)?.category;
+      // A carried choice keeps successive hops together, but malt starts from the list again.
+      if (category === "malt") {
+        defaultStage = stage;
+        setStageChosenAt(null);
+      } else if (stageChosenAt === null) {
+        if (category === "yeast") defaultStage = "fermentation";
+        if (category === "hop") defaultStage = isBrewDayStage(stage) && !cellarOnly ? "boil" : "dry_hop";
+      }
+    }
+    setF((current) => {
+      const next = { ...current, ...p };
+      return defaultStage ? withIngredientStage(next, defaultStage) : next;
+    });
+  };
+  const saveAnother = () => {
+    onSave(fromIngredientFields(f));
+    setF({ materialId: "", perBblQty: "", timing: "", stage: f.stage });
+    // Remount the quantity controls too: their typed batch total and pack count belong to the saved line.
+    setEntry((n) => n + 1);
+    requestAnimationFrame(() => body?.querySelector<HTMLElement>('button[id$="-material"]')?.focus());
+  };
   const changeOpen = (next: boolean) => {
     setOpen(next);
     onOpenChange?.(next);
-    if (next) setF(toIngredientFields(start));
+    if (next) { setF(toIngredientFields(start)); setStageChosenAt(null); setEntry((n) => n + 1); }
   };
   return <CommandForm open={open} onOpenChange={changeOpen} title={line ? "Edit ingredient" : "Add ingredient"} trigger={asTrigger(trigger)}>
-    <div className="flex flex-col gap-4">
-      <IngredientView fields={f} materials={materials} limits={limits} batchBbl={batchBbl} cellarOnly={cellarOnly} onChange={patch}
+    <div ref={setBody} className="flex flex-col gap-4">
+      <IngredientView key={entry} fields={f} materials={materials} limits={limits} batchBbl={batchBbl} cellarOnly={cellarOnly} onChange={patch}
         onSave={() => { onSave(fromIngredientFields(f)); changeOpen(false); }}
+        onSaveAnother={line ? undefined : saveAnother}
         onDelete={onDelete ? () => { onDelete(); changeOpen(false); } : null}
       />
     </div>

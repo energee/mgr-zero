@@ -37,7 +37,7 @@ export default async function ReplenishmentPage({ searchParams }: { searchParams
     runCommand("get_shortfalls", sku ? { skuId: sku } : {}, ctx) as Promise<Shortfall[]>,
     forTaproom(),
     runCommand("list_locations", {}, ctx) as Promise<LocationRow[]>,
-    runCommand("list_skus", {}, ctx) as Promise<{ id: string; name: string; formats: { name: string; package_type: string } | null; format_volume: { bbl_per_unit: number } | null }[]>,
+    runCommand("list_skus", {}, ctx) as Promise<{ id: string; name: string; active: boolean; formats: { name: string; package_type: string } | null; format_volume: { bbl_per_unit: number } | null }[]>,
   ]);
   const selectedLocation = taprooms.find(t => t.id === toLocationId);
   const model: ReplenishmentViewModel = {

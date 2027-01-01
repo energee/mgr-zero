@@ -76,6 +76,26 @@ it("guests require explicit label and finite size, and never fabricate a SKU", a
   }
 });
 
+it("saves 75% and Full through commands without changing older history or stock", async () => {
+  const f = await fixture();
+  const old = await open(f); assert(old !== null);
+  await kick(f, old.id, .25);
+  const before = await runCommand("list_tap_history", { locationId: f.location.id }, f.ctx) as { id: string }[];
+  const ledger = await removals(f);
+  for (const closeFill of [.75, 1]) {
+    for (const name of ["kick_keg", "swap_keg"]) {
+      const tapped = await open(f); assert(tapped !== null);
+      await runCommand(name, { openIntervalId: tapped.id, closeFill, reason: "Tapped by mistake", ...(name === "swap_keg" ? { incomingOpeningFill: 1 } : {}) }, f.ctx);
+    }
+  }
+  const history = await runCommand("list_tap_history", { locationId: f.location.id }, f.ctx) as { id: string; closing_fill: number; close_reason: string }[];
+  expect(history.find(row => row.id === old.id)).toEqual(before[0]);
+  expect(history.filter(row => row.id !== old.id).map(row => [row.closing_fill, row.close_reason]).sort()).toEqual([
+    [.75, "Tapped by mistake"], [.75, "Tapped by mistake"], [1, "Tapped by mistake"], [1, "Tapped by mistake"],
+  ]);
+  expect(await removals(f)).toEqual(ledger);
+});
+
 it("serializes two swaps and kick versus swap: exactly one close and at most one incoming", async () => {
   for (const rival of ["swap_keg", "kick_keg"] as const) {
     const f = await fixture(), a = await open(f);
@@ -95,7 +115,7 @@ it("rejects foreign locations, nonkeg SKUs, invalid fills and direct DML, preser
   for (const change of [{ p_location: other.location.id }, { p_location: warehouse.id }, { p_sku: can.skuId }, { p_sku: "bad" }, { p_opening_fill: 0 }, { p_opening_fill: null }, { p_sku: other.cat.skuId }, { p_nominal_bbl: .25 }])
     expect((await f.ctx.db.rpc("tap_keg", { ...input(f), ...change })).error).not.toBeNull();
   assert(a !== null);
-  for (const p_closing_fill of [.6,1,.75,null]) expect((await f.ctx.db.rpc("kick_keg", { ...close(f,a.id), p_closing_fill })).error).not.toBeNull();
+  for (const p_closing_fill of [.6, .9, -1, null]) expect((await f.ctx.db.rpc("kick_keg", { ...close(f,a.id), p_closing_fill })).error).not.toBeNull();
   expect((await other.ctx.db.rpc("kick_keg", close(f,a.id))).error?.code).toBe("42501");
   expect((await other.ctx.db.rpc("kick_keg", { ...close(other,a.id) })).error).not.toBeNull();
   for (const role of ["sales","brewer"] as const) {
@@ -351,9 +371,9 @@ it("a kick at Empty removes one keg as a taproom sale, once, and Admin can rever
   expect((await removals(f))!.map(row => row.qty)).toEqual([-1, 1]);
 });
 
-it("a keg pulled at Quarter or Half, and any guest keg, leaves stock alone", async () => {
+it("a keg pulled with beer remaining, and any guest keg, leaves stock alone", async () => {
   const f = await fixture(); await stock(f, 2);
-  for (const fill of [.25, .5]) {
+  for (const fill of [.25, .5, .75, 1]) {
     const tapped = await open(f); assert(tapped !== null);
     expect(await kick(f, tapped.id, fill)).toMatchObject({ closing_fill: fill, movement_id: null });
   }

@@ -9,7 +9,7 @@ import { ShopView } from "../components/mgr/views/shop";
 import { BrandHeading } from "../components/mgr/views/brand-heading";
 import { ridgelineQuote, ridgelineReviewModel, ridgelineShop } from "./fixtures/portal";
 import { toQuotedReviewOrderViewProps } from "../lib/mgr/review-order-view";
-import { effectiveRequestedDate, fillPallet, fitSuggestions, orderRequestedDate, shipGroups, toShopViewProps, type ShopCatalogItem } from "../lib/mgr/shop-view";
+import { effectiveRequestedDate, fillPallet, fitSuggestions, orderRequestedDate, shipGroups, toShopViewProps, type ShopCatalogItem, type ShopViewModel } from "../lib/mgr/shop-view";
 
 const htmlOf = (node: ReactNode) => renderToStaticMarkup(createElement("div", null, node));
 
@@ -61,6 +61,16 @@ describe("Shop view", () => {
     expect(html).not.toMatch(/Current catalog subtotal/);
   });
 
+  it("keeps Review order focusable while its prices load, so closing Review returns there (#2726)", () => {
+    const buttons = (props: object) => htmlOf(createElement(ShopView, { model: toShopViewProps(ridgelineShop), locked: true, disabled: true, ...props }))
+      .match(/<button[^>]*>(?:Preparing review…|Review order)/g)!;
+    // The desk panel's button and the phone bar's.
+    const loading = buttons({ preparing: true });
+    expect(loading).toHaveLength(2);
+    for (const button of loading) { expect(button).toContain('aria-disabled="true"'); expect(button).not.toContain(" disabled="); }
+    // Any other reason really disables them.
+    for (const button of buttons({})) { expect(button).toContain(" disabled="); expect(button).not.toContain("aria-disabled="); }
+  });
   it("keeps the empty phone bar with quiet guidance and a disabled review action", () => {
     const empty = { ...ridgelineShop, catalog: ridgelineShop.catalog.map((i) => ({ ...i, qty: 0 })) };
     const html = htmlOf(createElement(ShopView, { model: toShopViewProps(empty) }));
@@ -119,7 +129,8 @@ describe("Review order view", () => {
     expect(footer).toMatch(/Place order · \$948\.00 before tax/);
     expect(footer).toMatch(/data-variant="ghost"[^>]*>Back to edit</);
     expect(footer).not.toMatch(/data-variant="outline"/);
-    expect(html).toMatch(/Keg deposit/);
+    expect(html).toMatch(/Hazy IPA deposit/);
+    expect(html).not.toMatch(/>Keg deposit</);
     expect(html).toMatch(/Tax pending/);
     expect(html).toContain("Before tax");
     expect(html).toContain("Edit delivery");
@@ -129,6 +140,64 @@ describe("Review order view", () => {
     expect(html).not.toMatch(/Wed 9\/9/);
     expect(html).not.toMatch(/→/);
   });
+});
+
+it("lists each quoted deposit once so its rows add up to Before tax", () => {
+  const quote = {
+    ...ridgelineQuote,
+    deposits: [
+      ...ridgelineQuote.deposits,
+      { name: "Owned sixtels", kegSize: "sixth_bbl", qty: 2, unitPriceCents: 2000, amountCents: 4000 },
+    ],
+    depositCents: 16000,
+    amountBeforeTaxCents: 98800,
+  };
+  const model = toQuotedReviewOrderViewProps(quote, {});
+  const html = htmlOf(createElement(ReviewOrderView, { model }));
+  expect(html.match(/Hazy IPA deposit/g)).toHaveLength(1);
+  expect(html.match(/Owned sixtels deposit/g)).toHaveLength(1);
+  expect(html).not.toContain(">Keg deposit<");
+  expect(model.deposits.map(row => [row.detail, row.amount])).toEqual([
+    ["Quantity 4 at $30.00", "$120.00"],
+    ["Quantity 2 at $20.00", "$40.00"],
+  ]);
+  expect(model.amountBeforeTax).toBe("$988.00");
+});
+
+it("combines a shared pool across keg sizes by name and quoted price, like the placed order", () => {
+  const model = toQuotedReviewOrderViewProps({
+    ...ridgelineQuote,
+    deposits: [
+      { name: "Owned kegs", kegSize: "half_bbl", qty: 1, unitPriceCents: 3000, amountCents: 3000 },
+      { name: "Owned kegs", kegSize: "sixth_bbl", qty: 1, unitPriceCents: 3000, amountCents: 3000 },
+      { name: "Owned kegs", kegSize: "sixth_bbl", qty: 2, unitPriceCents: 2500, amountCents: 5000 },
+    ],
+    depositCents: 11000,
+    amountBeforeTaxCents: 93800,
+  }, {});
+  expect(model.deposits.map(({ name, detail, amount }) => ({ name, detail, amount }))).toEqual([
+    { name: "Owned kegs deposit", detail: "Quantity 2 at $30.00", amount: "$60.00" },
+    { name: "Owned kegs deposit", detail: "Quantity 2 at $25.00", amount: "$50.00" },
+  ]);
+  const html = htmlOf(createElement(ReviewOrderView, { model }));
+  expect(html.match(/Owned kegs deposit/g)).toHaveLength(2);
+  expect(html).toContain("$938.00");
+});
+
+it("shows no deposit row for a quote without deposits, and keeps a quoted zero-price deposit", () => {
+  const noDeposit = toQuotedReviewOrderViewProps({ ...ridgelineQuote, deposits: [], depositCents: 0, amountBeforeTaxCents: 82800 }, {});
+  const html = htmlOf(createElement(ReviewOrderView, { model: noDeposit }));
+  expect(html).not.toContain("deposit");
+  expect(html).toContain("$828.00");
+  const zeroDeposit = toQuotedReviewOrderViewProps({
+    ...ridgelineQuote,
+    deposits: [{ ...ridgelineQuote.deposits[0], unitPriceCents: 0, amountCents: 0 }],
+    depositCents: 0, amountBeforeTaxCents: 82800,
+  }, {});
+  const zeroHtml = htmlOf(createElement(ReviewOrderView, { model: zeroDeposit }));
+  expect(zeroHtml.match(/Hazy IPA deposit/g)).toHaveLength(1);
+  expect(zeroHtml).toContain("Quantity 4 at $0.00 · $0.00");
+  expect(zeroHtml).not.toContain(">Keg deposit<");
 });
 
 describe("live Shop", () => {
@@ -143,10 +212,13 @@ describe("live Shop", () => {
 });
 
 it("review preserves quoted amounts and identities without inventing missing tax", () => {
-  const quote = { ...ridgelineQuote, taxStatus: "calculated" as const, subtotalCents: 123, depositCents: 456, amountBeforeTaxCents: 579 };
+  const quote = {
+    ...ridgelineQuote, taxStatus: "calculated" as const, subtotalCents: 123, depositCents: 456, amountBeforeTaxCents: 579,
+    deposits: [{ name: "Quoted pool", kegSize: "half_bbl", qty: 1, unitPriceCents: 456, amountCents: 456 }],
+  };
   const model = toQuotedReviewOrderViewProps(quote, {});
   expect(model.subtotal).toBe("$1.23");
-  expect(model.depositAmount).toBe("$4.56");
+  expect(model.deposits).toEqual([{ key: "0", name: "Quoted pool deposit", detail: "Quantity 1 at $4.56", amount: "$4.56" }]);
   expect(model.tax).toBe("Tax pending");
   expect(model.estimatedTotal).toBeUndefined();
   expect(model.placeVerb).toBe("Place order · $5.79 before tax");
@@ -369,8 +441,7 @@ describe("Shop Pre-order page", () => {
     expect(htmlOf(createElement(ShopView, { model, footer: null }))).toContain("Same cart.");
     expect(htmlOf(createElement(ShopView, { model, footer: null, sharedCart: false }))).not.toContain("Same cart.");
     expect(htmlOf(createElement(ShopView, { model, footer: null, section: "pre-order", sharedCart: false }))).not.toContain("Same cart.");
-    // The live cart says whether it is the one this browser keeps between the two pages.
-    expect(readFileSync("app/(portal)/portal/cart.tsx", "utf8")).toContain("sharedCart={keepWorking}");
+    // tests/portal-cart-retry.test.ts checks which carts the live page says it for.
   });
 
   it("says so when a page has nothing to list, without hiding a stock cart on Pre-order", () => {
@@ -388,7 +459,7 @@ describe("Shop Pre-order page", () => {
 
 describe("Shop ship dates, limits and suggestions", () => {
   const rel = (id: string, shipsFrom: string, over: Partial<NonNullable<ShopCatalogItem["releases"]>[number]> = {}) =>
-    ({ releaseId: id, shipsFrom, ordersCloseOn: null, badge: "in", fromBatch: true, bblPerUnit: 0.5, ...over });
+    ({ releaseId: id, shipsFrom, ordersCloseOn: null, badge: "in", fromBatch: true, batchId: `batch-${shipsFrom}`, bblPerUnit: 0.5, ...over });
   const item = (skuId: string, product: string, qty: number, over: Partial<ShopCatalogItem> = {}): ShopCatalogItem =>
     ({ skuId, name: "Half", formatName: "Half", product, unitPriceCents: 10000, badge: null, qty, packageType: "keg", kegSize: "half_bbl", ...over });
   const cart = [
@@ -437,6 +508,114 @@ describe("Shop ship dates, limits and suggestions", () => {
     expect(html).toMatch(/role="alert"[^>]*>[\s\S]*?Your order is 0\.5 bbl over your limit/);
   });
 
+  describe("joined-order allowances (#2925)", () => {
+    const earlier = "2027-01-07", later = "2027-01-28";
+    const joined = { [earlier]: later };
+    const catalog = (earlyLimit: number | null = null, lateLimit: number | null = 1) => [
+      item("early", "Joined Saison", 3, { releases: [rel("r-early", earlier, { batchId: "joined-batch", limitLeftBbl: earlyLimit })] }),
+      item("late", "Joined Saison", 1, { releases: [rel("r-late", later, { batchId: "joined-batch", limitLeftBbl: lateLimit })] }),
+    ];
+    const model = (items = catalog(), shipWith: Record<string, string> = {}) => toShopViewProps({ ...ridgelineShop, catalog: items, shipWith });
+    const limits = (view: ShopViewModel) => view.preOrder!.groups.map((g) => [g.limit, g.overLimit]);
+
+    it("excludes lifted lines only within the joined order and immediately follows split, rejoin and removal", () => {
+      const items = catalog();
+      expect(limits(model(items, joined))).toEqual([[undefined, undefined], ["You can order 0.5 bbl more of this batch", undefined]]);
+      expect(limits(model(items))).toEqual([[undefined, undefined], ["Your order is 1 bbl over your limit on this batch", true]]);
+      expect(limits(model(items, joined))).toEqual([[undefined, undefined], ["You can order 0.5 bbl more of this batch", undefined]]);
+      expect(limits(model(items.map((i) => ({ ...i, qty: i.skuId === "early" ? 0 : i.qty })), joined)))
+        .toEqual([[undefined, undefined], ["You can order 0.5 bbl more of this batch", undefined]]);
+      expect(limits(model(items.map((i) => ({ ...i, qty: i.skuId === "late" ? 0 : i.qty })), joined)))
+        .toEqual([[undefined, undefined], ["Your order is 0.5 bbl over your limit on this batch", true]]);
+      expect(items.map((i) => i.qty)).toEqual([3, 1]);
+    });
+
+    it("does not count later orders against an earlier capped order, but counts both capped portions when joined", () => {
+      expect(limits(model(catalog(1.5, 1.5)))).toEqual([
+        ["You have reached your limit on this batch", undefined],
+        ["Your order is 0.5 bbl over your limit on this batch", true],
+      ]);
+      expect(limits(model(catalog(1.5, 1.5), joined))).toEqual([
+        ["Your order is 0.5 bbl over your limit on this batch", true],
+        ["Your order is 0.5 bbl over your limit on this batch", true],
+      ]);
+      // A lifted later order must not make an earlier allowed order look over its cap.
+      expect(limits(model(catalog(1.5, null)))[0]).toEqual(["You have reached your limit on this batch", undefined]);
+    });
+
+    it("keeps an emptied capped date joined, including a target that joins another date", () => {
+      const items = catalog(1.5, 1.5).map((i) => ({ ...i, qty: i.skuId === "early" ? 0 : 3 }));
+      expect(limits(model(items, joined))).toEqual([
+        ["You have reached your limit on this batch", undefined],
+        ["You have reached your limit on this batch", undefined],
+      ]);
+      const last = "2027-02-11";
+      const chain = [...items, item("last", "Joined Saison", 1, {
+        releases: [rel("r-last", last, { batchId: "joined-batch", limitLeftBbl: 1.5 })],
+      })];
+      expect(limits(model(chain, { ...joined, [later]: last }))).toEqual(Array(3).fill([
+        "Your order is 0.5 bbl over your limit on this batch", true,
+      ]));
+      // Re-adding the emptied source uses the order its allowance described.
+      expect(limits(model(items.map((i) => ({ ...i, qty: i.skuId === "early" ? 1 : i.qty })), joined)))
+        .toEqual(Array(2).fill(["Your order is 0.5 bbl over your limit on this batch", true]));
+      // A missing target or backward choice cannot join an order.
+      expect(limits(model(items, { [earlier]: "2028-01-01" }))[0]).toEqual(["You can order 1.5 bbl more of this batch", undefined]);
+      expect(limits(model(items, { [earlier]: "2026-12-01" }))[0]).toEqual(["You can order 1.5 bbl more of this batch", undefined]);
+    });
+
+    it("keeps automatic additions conservative so filling an earlier order cannot spoil a selected later order", () => {
+      const items = catalog(1.5, 1.5).map((i) => ({
+        ...i, qty: i.skuId === "early" ? 1 : 2, palletFit: 8, bblPerUnit: 0.5, packagingLb: 29.35, heightIn: 23.5,
+      }));
+      expect(limits(model(items))[0]).toEqual(["You can order 1 bbl more of this batch", undefined]);
+      expect(fillPallet(items, earlier)).toEqual({});
+      const emptyEarlier = items.map((i) => ({ ...i, qty: i.skuId === "early" ? 0 : 3 }));
+      expect(fitSuggestions([{ releaseId: "r-early", skuId: "early", qty: 2 }], emptyEarlier)).toEqual([]);
+      const lifted = items.map((i) => i.skuId === "early" ? {
+        ...i, qty: 3, releases: i.releases!.map((r) => ({ ...r, limitLeftBbl: null })),
+      } : { ...i, qty: 1 });
+      expect(limits(model(lifted, joined))[1]).toEqual(["You can order 1 bbl more of this batch", undefined]);
+      expect(fillPallet(lifted, later, undefined, joined)).not.toHaveProperty("late");
+    });
+
+    it("keeps batches independent and takes submitted quantities from the server's remaining allowance", () => {
+      const items = [...catalog(null, 0.25), item("other", "Other Saison", 8, {
+        releases: [rel("r-other", earlier, { batchId: "other-batch", limitLeftBbl: 5 })],
+      })];
+      expect(limits(model(items, joined))).toEqual([
+        [undefined, undefined], ["You can order 1 bbl more of this batch", undefined],
+        ["Your order is 0.25 bbl over your limit on this batch", true],
+      ]);
+      expect(limits(model(catalog(null, 0), joined))[1]).toEqual(["Your order is 0.5 bbl over your limit on this batch", true]);
+    });
+
+    it("leaves all lifted limits and scarcity badges alone", () => {
+      const items = catalog(null, null).map((i) => ({ ...i, releases: i.releases!.map((r) => ({ ...r, badge: "out" })) }));
+      const view = model(items, joined);
+      expect(limits(view)).toEqual([[undefined, undefined], [undefined, undefined]]);
+      expect(view.preOrder!.groups.map((g) => g.items[0].note)).toEqual(["Sold out", "Sold out"]);
+    });
+
+    it("rounds joined capped barrels with the existing barrel precision", () => {
+      const items = catalog().map((i) => i.skuId === "late" ? {
+        ...i, qty: 6, releases: i.releases!.map((r) => ({ ...r, bblPerUnit: 0.16666667 })),
+      } : i);
+      expect(limits(model(items, joined))[1]).toEqual(["You have reached your limit on this batch", undefined]);
+    });
+  });
+
+  it("lets the buyer take every sixtel their limit holds, whose barrels are rounded (#2701)", () => {
+    const sixtels = (qty: number, limitLeftBbl = 1) => item("six", "Sooner Saison", qty, { name: "Sixtel", formatName: "Sixtel", kegSize: "sixth_bbl", palletFit: 8,
+      releases: [rel("r-six", "2026-12-09", { bblPerUnit: 0.16666667, limitLeftBbl, limitLiftsOn: "2026-11-25" })], offer: "r-six" });
+    const limit = (qty: number) => toShopViewProps({ ...ridgelineShop, catalog: [sixtels(qty)] }).preOrder?.groups[0].limit;
+    expect(limit(5)).toBe("You can order 0.17 bbl more of this batch until Nov 25");
+    expect(limit(6)).toBe("You have reached your limit on this batch until Nov 25");
+    expect(limit(7)).toBe("Your order is 0.17 bbl over your limit on this batch until Nov 25");
+    expect(fitSuggestions([{ releaseId: "r-six", skuId: "six", qty: 9 }], [sixtels(0)])[0].qty).toBe(6);
+    expect(fillPallet([sixtels(1)], "2026-12-09")).toEqual({ six: 6 });
+  });
+
   it("lists each order with its own subtotal in the summary when the cart splits", () => {
     const html = htmlOf(createElement(ShopView, { model: toShopViewProps({ ...ridgelineShop, catalog: cart }) }));
     expect(html).toMatch(/Ships now<\/span><span[^>]*>\$300\.00[\s\S]*Ships Dec 9, 2026<\/span><span[^>]*>\$300\.00[\s\S]*Ships Dec 16, 2026/);
@@ -469,6 +648,90 @@ describe("Shop ship dates, limits and suggestions", () => {
     expect(html).toMatch(/Ships Dec 9, 2026[\s\S]*Capped Cream Ale[\s\S]*Sooner Saison[\s\S]*You can order 1\.5 bbl more[\s\S]*Ships Dec 16, 2026 · order by Dec 9, 2026[\s\S]*Later Lager/);
   });
 
+  describe("a beer with two batches open (#2787)", () => {
+    const half = (over = {}) => ({ palletFit: 8, palletFitMixed: 6, bblPerUnit: 0.5, packagingLb: 29.35, heightIn: 23.5, ...over });
+    const feb = rel("r-feb", "2027-02-11", { ordersCloseOn: "2027-02-04", limitLeftBbl: 2, limitLiftsOn: "2027-01-28" });
+    const mar = rel("r-mar", "2027-03-11", { ordersCloseOn: "2027-03-04", limitLeftBbl: 3, limitLiftsOn: "2027-02-25" });
+    const catalog = (cases: number, limits = {}) => [
+      item("keg", "Harbor Light", 0, half({ releases: [{ ...feb, ...limits }, { ...mar, ...limits }] })),
+      item("case", "Harbor Light", cases, { name: "Case", formatName: "Case", packageType: "can", kegSize: null, unitsPerCase: 24, palletFit: 10, bblPerUnit: 0.1, packagingLb: 0.87, heightIn: 6.1,
+        releases: [{ ...mar, releaseId: "r-mar-case", bblPerUnit: 0.1, ...limits }], offer: "r-mar-case" }),
+      item("other", "Autumn Ale", 0, { releases: [rel("r-other", "2027-03-11")] }),
+    ];
+    const groupsOf = (model: ReturnType<typeof toShopViewProps>) => model.preOrder!.groups;
+
+    it("lists each ship date apart, with its own packages, amount and limit", () => {
+      const model = toShopViewProps({ ...ridgelineShop, catalog: catalog(40) });
+      expect(groupsOf(model).map((g) => [g.product, g.ships, g.items.map((i) => [i.key, i.note]), g.total, g.limit, g.overLimit])).toEqual([
+        ["Harbor Light", "Ships Feb 11, 2027 · order by Feb 4, 2027", [["keg:r-feb", undefined]], undefined, "You can order 2 bbl more of this batch until Jan 28", undefined],
+        ["Autumn Ale", "Ships Mar 11, 2027", [["other:r-other", undefined]], undefined, undefined, undefined],
+        ["Harbor Light", "Ships Mar 11, 2027 · order by Mar 4, 2027", [["keg:r-mar", undefined], ["case:r-mar-case", undefined]], "$4,000.00", "Your order is 1 bbl over your limit on this batch until Feb 25", true],
+      ]);
+    });
+
+    it("gives every date with a suggestion or room on its pallets a heading and its buttons", () => {
+      const suggested = [{ releaseId: "r-feb", skuId: "keg", qty: 2 }, { releaseId: "r-mar", skuId: "keg", qty: 2 }];
+      const model = toShopViewProps({ ...ridgelineShop, catalog: catalog(40, { limitLeftBbl: null }).slice(0, 2), suggested });
+      expect(model.preOrder).toMatchObject({ suggested: ["2027-02-11", "2027-03-11"], fillable: ["2027-03-11"] });
+      const html = htmlOf(createElement(ShopView, { model, section: "pre-order", footer: null }));
+      expect(html).toMatch(/Ships Feb 11, 2027[\s\S]*Use suggested quantities[\s\S]*Ships Mar 11, 2027[\s\S]*Use suggested quantities[\s\S]*Fill the pallet/);
+    });
+
+    it("tells the two dates apart to a screen reader, and links a line in the order to its own date", () => {
+      const model = toShopViewProps({ ...ridgelineShop, catalog: catalog(40) });
+      const html = htmlOf(createElement(ShopView, { model, section: "pre-order" }));
+      for (const date of ["Feb 11, 2027", "Mar 11, 2027"]) expect(html.match(new RegExp(`aria-label="Harbor Light Half, ships ${date}"`, "g"))).toHaveLength(1);
+      const [feb, , mar] = groupsOf(model).map((g) => g.anchor);
+      expect(feb).not.toBe(mar);
+      for (const anchor of [feb, mar]) expect(html.split(`id="${anchor}"`)).toHaveLength(2);
+      expect(model.summary.lines[0].anchor).toBe(mar);
+    });
+
+    it("links a line in the order to the beer's heading on the page shown, whichever page it was added from", () => {
+      const [keg] = catalog(0);
+      const page = (offer: string, section?: "pre-order") => {
+        const html = htmlOf(createElement(ShopView, { model: toShopViewProps({ ...ridgelineShop, catalog: [{ ...keg, badge: "in", qty: 2, offer }] }), section }));
+        const link = html.match(/href="#(brand-[^"]*)"/)![1];
+        // A heading takes focus from the link that leads to it.
+        expect(html).toMatch(new RegExp(`<h2 id="${link}" tabindex="-1"`, "i"));
+        return link;
+      };
+      const [feb, mar] = keg.releases!.map((r) => r.releaseId);
+      expect(page(feb)).toBe("brand-harbor-light");
+      expect(page("")).toBe("brand-harbor-light");
+      expect(page(mar, "pre-order")).toContain("2027-03-11");
+      expect(page("", "pre-order")).toContain("2027-02-11");
+    });
+
+    it("counts a batch's earlier order against its later allowance, without counting the later order twice", () => {
+      const slipped = (id: string, shipsFrom: string, bblPerUnit: number) => rel(id, shipsFrom, { batchId: "slipped", bblPerUnit, limitLeftBbl: 2, limitLiftsOn: "2027-01-28" });
+      const [keg, cases] = catalog(0);
+      const cart = [{ ...keg, qty: 3, releases: [slipped("r-1", "2027-02-11", 0.5)] }, { ...cases, releases: [slipped("r-2", "2027-02-18", 0.1)], offer: "r-2" }];
+      const limits = (items: ShopCatalogItem[]) => groupsOf(toShopViewProps({ ...ridgelineShop, catalog: items })).map((g) => g.limit);
+      expect(limits(cart)).toEqual(Array(2).fill("You can order 0.5 bbl more of this batch until Jan 28"));
+      expect(fitSuggestions([{ releaseId: "r-2", skuId: "case", qty: 9 }], cart)).toMatchObject([{ qty: 5 }]);
+      const both = [cart[0], { ...cart[1], qty: 4 }];
+      expect(limits(both)).toEqual(["You can order 0.5 bbl more of this batch until Jan 28", "You can order 0.1 bbl more of this batch until Jan 28"]);
+      expect(fillPallet(both, "2027-02-18")).toEqual({ case: 5 });
+      // Beer whose own limit has lifted still counts against the other date's, whose order is placed after it.
+      expect(limits([{ ...both[0], releases: [{ ...both[0].releases![0], limitLeftBbl: null, limitLiftsOn: null }] }, both[1]])).toEqual([undefined, "You can order 0.1 bbl more of this batch until Jan 28"]);
+    });
+
+    it("gives two batches that ship on one date their own limits, under one date heading", () => {
+      const brew = (batchId: string, limitLeftBbl: number) => rel(`r-${batchId}`, "2027-02-11", { batchId, limitLeftBbl, limitLiftsOn: "2027-01-28" });
+      const [keg] = catalog(0);
+      const model = toShopViewProps({ ...ridgelineShop, catalog: [{ ...keg, qty: 1, releases: [brew("one", 2), brew("two", 1)], offer: "r-two" }] });
+      expect(groupsOf(model).map((g) => g.limit)).toEqual(["You can order 2 bbl more of this batch until Jan 28", "You can order 0.5 bbl more of this batch until Jan 28"]);
+      expect(htmlOf(createElement(ShopView, { model, section: "pre-order", footer: null })).match(/Ships Feb 11, 2027/g)).toHaveLength(1);
+    });
+
+    it("keeps two releases that ship on one date together, and only the one with another order-by date names it", () => {
+      const [keg, cases] = catalog(0);
+      const model = toShopViewProps({ ...ridgelineShop, catalog: [{ ...keg, releases: [mar] }, { ...cases, releases: [{ ...cases.releases![0], ordersCloseOn: "2027-02-20" }] }] });
+      expect(groupsOf(model).map((g) => g.items.map((i) => i.note))).toEqual([[undefined, "From Mar 11, 2027 · order by Feb 20, 2027"]]);
+    });
+  });
+
   it("rounds a ship date's suggestion up to full layers when that is close, and says what it is based on", () => {
     const caseOf = (skuId: string, product: string, releaseId: string, shipsFrom: string): ShopCatalogItem =>
       item(skuId, product, 0, { name: "Case", formatName: "Case", packageType: "can", kegSize: null, unitsPerCase: 24, palletFit: 10, releases: [rel(releaseId, shipsFrom, { bblPerUnit: 0.1 })] });
@@ -491,23 +754,52 @@ describe("Shop ship dates, limits and suggestions", () => {
     const capped = rel("r-keg", "2026-12-09", { limitLeftBbl: 2.2, limitLiftsOn: "2026-11-25" });
     const catalog = [
       item("k", "Sooner Saison", 0, { releases: [capped] }),
-      item("c", "Sooner Saison", 0, { name: "Case", formatName: "Case", packageType: "can", kegSize: null, releases: [{ ...capped, releaseId: "r-case", bblPerUnit: 0.1 }] }),
+      item("c", "Sooner Saison", 0, { name: "Case", formatName: "Case", packageType: "can", kegSize: null, releases: [{ ...capped, releaseId: "r-pack", bblPerUnit: 0.1 }] }),
       item("f", "Free Festbier", 0, { releases: [rel("r-free", "2026-12-16")] }),
     ];
-    const suggested = [{ releaseId: "r-keg", skuId: "k", qty: 6 }, { releaseId: "r-case", skuId: "c", qty: 10 }, { releaseId: "r-free", skuId: "f", qty: 5 }, { releaseId: "gone", skuId: "k", qty: 1 }];
+    const suggested = [{ releaseId: "r-keg", skuId: "k", qty: 6 }, { releaseId: "r-pack", skuId: "c", qty: 10 }, { releaseId: "r-free", skuId: "f", qty: 5 }, { releaseId: "gone", skuId: "k", qty: 1 }];
     // 2.2 bbl: four halves (2 bbl), then two cases from the 0.2 bbl left. No limit, no cut. A closed release is dropped.
-    expect(fitSuggestions(suggested, catalog)).toEqual([{ releaseId: "r-keg", skuId: "k", qty: 4 }, { releaseId: "r-case", skuId: "c", qty: 2 }, { releaseId: "r-free", skuId: "f", qty: 5 }]);
+    expect(fitSuggestions(suggested, catalog)).toEqual([{ releaseId: "r-keg", skuId: "k", qty: 4 }, { releaseId: "r-pack", skuId: "c", qty: 2 }, { releaseId: "r-free", skuId: "f", qty: 5 }]);
     const model = toShopViewProps({ ...ridgelineShop, catalog, suggested });
     expect(model.preOrder?.suggested).toEqual(["2026-12-09", "2026-12-16"]);
     expect(htmlOf(createElement(ShopView, { model, section: "pre-order", footer: null }))).toMatch(/Use suggested quantities/);
     expect(htmlOf(createElement(ShopView, { model: toShopViewProps({ ...ridgelineShop, catalog }), section: "pre-order", footer: null }))).not.toMatch(/Use suggested quantities/);
   });
 
+  it("offers each ship date its own suggestion, and never takes more than the limit once they are accepted", () => {
+    const [feb11, feb18] = ["2027-02-11", "2027-02-18"];
+    const slipped = (id: string, shipsFrom: string, bblPerUnit: number) => rel(id, shipsFrom, { batchId: "slipped", bblPerUnit, limitLeftBbl: 2, limitLiftsOn: "2027-01-28" });
+    const catalog = [
+      item("k", "Harbor Light", 0, { releases: [slipped("r-1", feb11, 0.5)] }),
+      item("c", "Harbor Light", 0, { name: "Case", formatName: "Case", packageType: "can", kegSize: null, releases: [slipped("r-2", feb18, 0.1)] }),
+    ];
+    const usual = (kegs: number) => [{ releaseId: "r-1", skuId: "k", qty: kegs }, { releaseId: "r-2", skuId: "c", qty: 20 }];
+    const offered = (cart: ShopCatalogItem[], kegs: number) => toShopViewProps({ ...ridgelineShop, catalog: cart, suggested: usual(kegs) }).preOrder?.suggested;
+    /** The cart after a date's Use suggested quantities. */
+    const accept = (cart: ShopCatalogItem[], kegs: number, date: string) => {
+      const fill = fitSuggestions(usual(kegs), cart);
+      return cart.map((i) => (i.releases![0].shipsFrom === date ? { ...i, qty: fill.find((s) => s.skuId === i.skuId)?.qty ?? i.qty } : i));
+    };
+    const qtys = (cart: ShopCatalogItem[]) => cart.map((i) => i.qty);
+
+    // Four half barrels are the whole 2 bbl, yet both dates are offered until one is accepted.
+    expect(offered(catalog, 4)).toEqual([feb11, feb18]);
+    const first = accept(catalog, 4, feb11);
+    expect(qtys(first)).toEqual([4, 0]);
+    expect(offered(first, 4)).toEqual([]);
+    // Three leave 0.5 bbl, which is five cases.
+    expect(qtys(accept(accept(catalog, 3, feb11), 3, feb18))).toEqual([3, 5]);
+    // The other way round, 20 cases are the whole limit and leave no keg.
+    const cases = accept(catalog, 4, feb18);
+    expect(qtys(cases)).toEqual([0, 20]);
+    expect(offered(cases, 4)).toEqual([]);
+  });
+
   describe("Fill the pallet", () => {
   const half = (qty: number, extra = {}): ShopCatalogItem =>
     item("h", "Hazy", qty, { packageType: "keg", kegSize: "half_bbl", unitsPerCase: null, palletFit: 8, palletFitMixed: 6, bblPerUnit: 0.5, packagingLb: 29.35, heightIn: 23.5, releases: [rel("r-h", "2026-12-09", { bblPerUnit: 0.5, ...extra })] });
   const cases = (qty: number): ShopCatalogItem =>
-    item("c", "Pils", qty, { name: "Case", formatName: "Case", packageType: "can", kegSize: null, unitsPerCase: 24, palletFit: 10, bblPerUnit: 0.1, packagingLb: 0.87, heightIn: 6.1, releases: [rel("r-c", "2026-12-09", { bblPerUnit: 0.1 })] });
+    item("c", "Pils", qty, { name: "Case", formatName: "Case", packageType: "can", kegSize: null, unitsPerCase: 24, palletFit: 10, bblPerUnit: 0.1, packagingLb: 0.87, heightIn: 6.1, releases: [rel("r-c", "2026-12-09", { batchId: "pils", bblPerUnit: 0.1 })] });
   const later = item("l", "Later Lager", 3, { packageType: "keg", kegSize: "half_bbl", unitsPerCase: null, palletFit: 8, releases: [rel("r-l", "2026-12-16")] });
 
   it("tops up one ship date's lines until another unit would need a second pallet", () => {
@@ -587,7 +879,7 @@ describe("Shop ship dates, limits and suggestions", () => {
     expect(orderRequestedDate(stock, false, "2026-12-20")).toBe("2026-12-20");
   });
   it("counts the order's lines with no pallet fit toward the batch limit", () => {
-    const loose = item("x", "Hazy", 10, { name: "Loose", formatName: "Loose", packageType: "can", kegSize: null, releases: [rel("r-x", "2026-12-09", { bblPerUnit: 0.1 })] });
+    const loose = item("x", "Hazy", 10, { name: "Loose", formatName: "Loose", packageType: "can", kegSize: null, releases: [rel("r-x", "2026-12-09", { bblPerUnit: 0.1, limitLeftBbl: 3 })] });
     // 3 bbl left: the ten loose cans take 1 bbl, so the halves stop at four.
     expect(fillPallet([half(2, { limitLeftBbl: 3 }), loose], "2026-12-09")).toEqual({ h: 4 });
   });

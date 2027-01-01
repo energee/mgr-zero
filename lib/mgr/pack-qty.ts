@@ -7,9 +7,7 @@
 // (a check constraint) and the receipt ledger multiplies by all of them.
 // The recipe sheet reads a batch amount another way (packText): whole packs as
 // a count, "23 bags" with the material's pack word (materials.pack_name) or
-// "19 × 50 lb" without one, and any other amount in its unit. A recipe stores
-// amounts per bbl: batchQty scales one to a batch, and perBblForPacks is the
-// way back, from a count of packs to the per-bbl amount.
+// "19 × 50 lb" without one, and any other amount in its unit.
 import type { PackName } from "./enums";
 import { plural } from "./plural";
 import { fromTicks, toTicks } from "./quantity-input";
@@ -64,11 +62,28 @@ export function packText(qty: number, { factor, unit, packName }: Pack): string 
   return whole ? packs(qty, factor, unit) : `${qty} ${unit}`;
 }
 
-/** A per-bbl amount at a batch of `bbl`, to the 4 decimals material quantities store (as brew day scales it). */
-export const batchQty = (perBbl: number, bbl: number): number => fromTicks(toTicks(perBbl * bbl));
+/** Base units at the volume where a total or pack count was entered, not the last resized volume. */
+export type QuantityBasis = { qty: number; bbl: number };
 
-/** The per-bbl amount that makes `count` packs at a batch of `bbl`, to the 6 decimals per_bbl_qty stores. */
-export const perBblForPacks = (count: number, factor: number, bbl: number): number => Number((count * factor / bbl).toFixed(6));
+// Positive quantities: round half up like Postgres numeric. The product can exceed safe integer range.
+function roundedRatio(amount: number, multiplier: number, divisor: number): number {
+  // An unfinished editor value may overflow before validation. BigInt cannot represent Infinity.
+  if (!Number.isFinite(amount)) return amount;
+  const d = BigInt(divisor);
+  return Number((BigInt(amount) * BigInt(multiplier) + d / BigInt(2)) / d);
+}
+
+/** Scale in stock ticks and thousandths of a barrel. Rate-only lines use six decimal places. */
+export function batchQty(perBbl: number, bbl: number, basis?: QuantityBasis | null): number {
+  const volume = Math.round(bbl * 1000);
+  return fromTicks(basis
+    ? roundedRatio(toTicks(basis.qty), volume, Math.round(basis.bbl * 1000))
+    : roundedRatio(Math.round(perBbl * 1e6), volume, 100000));
+}
+
+/** The six-place rate for a batch amount in stock ticks. */
+export const perBblForPacks = (count: number, factor: number, bbl: number): number =>
+  roundedRatio(toTicks(count * factor), 100000, Math.round(bbl * 1000)) / 1e6;
 
 /** Base units in `packs` packs (decimals allowed) plus `loose` base units. */
 export function fromPacks(packs: number, loose: number, factor: number): number {

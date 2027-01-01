@@ -24,7 +24,7 @@ const context = (id: string, existing: boolean): DeliveryContext => ({
   },
   destination: { id: `dest-${id}`, kind: "private_channel", external_destination_id: `C-${id}`, state: "active", user_id: null },
   installation: { id: "inst", state: "active", external_installation_id: "T1", provider: "slack", brewery_id: "b1" },
-  link_active: true, source_current: true, recipient_eligible: true, external_user_id: null,
+  link_active: true, source_current: true, recipient_eligible: true, can_withdraw: false, external_user_id: null,
   preference_enabled: true, counts: null, quiet_release_at: null,
 });
 
