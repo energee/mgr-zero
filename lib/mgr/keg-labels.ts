@@ -20,5 +20,5 @@ export const REASON_EFFECT: Record<KegEventReason, string> = {
   shipped: "Moves empty kegs from this bin to the customer. The fleet total does not change.",
   returned: "Moves empty kegs from the customer into this bin. The fleet total does not change, and no deposit is refunded.",
   lost: "Removes kegs from the fleet. With a customer they come off that customer’s balance; without one, out of this bin.",
-  found: "Adds kegs back to the fleet in this bin. A keg back from a customer is Returned, not Found.",
+  found: "Adds kegs back to the fleet in this bin, including a recovered keg previously marked Lost. Use Returned for kegs still on the customer's balance. Found does not change customer Lost history or resolve a deposit mismatch.",
 };

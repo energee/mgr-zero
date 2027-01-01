@@ -100,6 +100,45 @@ describe("import_csv rows", () => {
     expect(await execute("opening_balances", [row], id)).toEqual(first);
     expect((await admin.from("inventory_movements").select("id").eq("sku_id", sku)).data).toHaveLength(1);
   });
+  it("replays pre-validation commits but checks unfinished rows under current ZIP and UPC rules", async () => {
+    const buyer = await execute("customers", [{ name: "Legacy imports", type: "retailer", state: "PA", saleChannelId: channel }]);
+    const customerId = buyer.outcomes[0].result!.id;
+    const otherAdmin = await makeStaffCtx(ctx.breweryId);
+    const batches: { kind: string; rows: Record<string, string>[]; error: RegExp }[] = [
+      { kind: "ship_tos", error: /^ZIP \/ postal code:/, rows: [
+        { customerId, label: "Saved", state: "PA", zip: "1910" },
+        { customerId, label: "Unfinished", state: "PA", zip: "1911" },
+        { customerId, label: "Ready", state: "PA", zip: "19103" },
+      ] },
+      { kind: "products_skus", error: /^UPC:/, rows: [
+        { product: "Saved", formatId: format, upc: "12345" },
+        { product: "Unfinished", formatId: format, upc: "12346" },
+        { product: "Ready", formatId: format, upc: "12345678" },
+      ] },
+    ];
+    for (const { kind, rows, error } of batches) {
+      // The old handler submitted raw rows to Postgres before checking their format.
+      const requestId = crypto.randomUUID();
+      const args = { p_brewery: ctx.breweryId, p_request_id: requestId };
+      await ctx.db.rpc("begin_csv_import", { ...args, p_kind: kind, p_rows: rows }).throwOnError();
+      const { data: saved } = await ctx.db.rpc("import_csv_row", { ...args, p_row_n: 0 }).throwOnError();
+      expect(saved).toMatchObject({ status: "committed", result: { id: expect.any(String) } });
+      await expect(execute(kind, rows.slice(0, 1), requestId)).rejects.toThrow(/different payload/);
+      const retry = await execute(kind, rows, requestId);
+      expect(retry).toEqual({ committed: 2, blocked: 1, outcomes: [
+        { ...saved, row: 1 },
+        { row: 2, status: "blocked", error: expect.stringMatching(error) },
+        { row: 3, status: "committed", result: expect.any(Object) },
+      ] });
+      expect(await execute(kind, rows, requestId)).toEqual(retry);
+      const fresh = { outcomes: [{ row: 1, status: "blocked", error: expect.stringMatching(error) }] };
+      expect(await execute(kind, [rows[0]])).toMatchObject(fresh);
+      const otherInput = { kind, rows: [rows[0]] };
+      const otherExecution = { requestId, correlationId: crypto.randomUUID() };
+      await expect(runCommand("import_csv", otherInput, otherAdmin, otherExecution)).resolves.toMatchObject(fresh);
+      await expect(runCommand("import_csv", otherInput, otherAdmin, otherExecution)).resolves.toMatchObject(fresh);
+    }
+  });
   it("blocks damaged spreadsheet values before creating a brand or ship-to, without blocking valid siblings", async () => {
     const rows = [
       { product: "Damaged barcode", formatId: format, upc: "8.50012E+11" },
@@ -259,6 +298,22 @@ describe("import_csv rows", () => {
     // Workers that outlive the rejection would keep calling; give them time to show it.
     await new Promise(r => setTimeout(r, 1500));
     expect(calls, "workers stop after the failure").toBeLessThan(rows.length);
+  });
+  it("reports a deadlocked row as uncertain, so the same batch can be retried without a second copy (#2822)", async () => {
+    const tag = crypto.randomUUID().slice(0, 8);
+    const rows = ["A", "B"].map(n => ({ name: `Deadlock ${tag} ${n}`, type: "retailer", state: "PA", saleChannelId: channel }));
+    const rpc = ctx.db.rpc.bind(ctx.db);
+    const db = Object.assign(Object.create(ctx.db), {
+      rpc: async (fn: string, args: { p_row_n?: number }) => {
+        if (fn !== "import_csv_row" || args.p_row_n !== 1) return rpc(fn as never, args as never);
+        await expect.poll(async () => (await admin.from("customers").select("id").eq("name", rows[0].name)).data).toHaveLength(1);
+        return { data: null, error: { message: "deadlock detected", code: "40P01" } };
+      },
+    });
+    const execution = { requestId: crypto.randomUUID(), correlationId: crypto.randomUUID() };
+    await expect(runCommand("import_csv", { kind: "customers", rows }, { ...ctx, db }, execution)).rejects.toMatchObject({ outcomeUnknown: true });
+    expect(await runCommand("import_csv", { kind: "customers", rows }, ctx, execution)).toMatchObject({ committed: 2, blocked: 0 });
+    expect((await admin.from("customers").select("id").like("name", `Deadlock ${tag}%`)).data).toHaveLength(2);
   });
   it("imports ship-tos and channel price cells and reports duplicate creates explicitly", async () => {
     const customer = await execute("customers", [{ name: "Ship customer", type: "retailer", state: "PA", saleChannelId: channel }]);

@@ -75,6 +75,11 @@ a customer. Acquired, retired and found never carry one. Lost may name a custome
 balance. Kegs moving between bins or locations go through the transfer and movement commands, and a keg deposit
 refund is its own credit memo.
 
+A full-beer return posts Returned only up to the customer's recorded holding for that pool and size.
+If a shell previously marked Lost is physically back in the receiving bin but missing from its recorded
+shell count after the beer return, record Found for that missing quantity without a customer. Found
+restores bin stock but does not reduce the customer's Lost history or clear a deposit mismatch after a refund.
+
 `get_keg_fleet` keeps empty bin balances visible and omits customers with zero kegs out. `shortages` lists each
 pool, size and location whose bins net below zero as `{ pool, keg_size, location, short }`. Shipping posts
 Shipped shells automatically and is never refused for a shortage, so record Acquired kegs to reconcile. A count

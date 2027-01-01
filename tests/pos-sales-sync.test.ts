@@ -3,6 +3,7 @@ import { rawDatabase } from "./raw-database";
 import { describe, expect, it, vi } from "vitest";
 import { runCommand } from "@/lib/commands/registry";
 import { SquareClient, syncSquareCatalog, syncSquareSales } from "@/lib/pos";
+import { beginSquareSalesSync, type SquareSalesSyncStart } from "@/lib/supabase/integration-tokens";
 import "@/lib/commands/all";
 import { admin, channelId, ins, makeBrewery, makeStaffCtx, seedCatalog, seedLocation, seedPour, sql } from "./helpers";
 
@@ -462,16 +463,19 @@ describe("Square durable sales sync", () => {
     expectQuantity(3);
   });
 
-  it("resumes the exact failed page/window and records coverage only after all locations and pages complete", async () => {
+  it("resumes from the last saved update time and records coverage only after all locations and pages complete", async () => {
     const f = await fixture();
     const locations = Array.from({ length: 11 }, (_, index) => ({ id: `L${index + 1}`, name: `Location ${index + 1}`,
       status: "ACTIVE", merchant_id: f.merchantId }));
     expect((await admin.from("pos_locations").update({ location_id: null }).eq("connection_id", f.connectionId)
       .eq("external_location_id", "L2")).error).toBeNull();
     const updated = new Date(Date.now() - 60_000).toISOString();
-    const pageOne = saleOrder({ id: "PAGE1", updatedAt: updated, lines: [line("one", "V1", "1")] });
+    const pageOne = saleOrder({ id: "PAGE1", updatedAt: updated.replace("Z", "456Z"), lines: [line("one", "V1", "1")] });
+    const sameTime = saleOrder({ id: "SAME-TIME", updatedAt: updated, lines: [line("same", "V1", "1")] });
+    const older = saleOrder({ id: "OLDER-GROUP", location: locations.map((location) => location.id).sort()[10],
+      updatedAt: new Date(Date.parse(updated) - 86_400_000).toISOString(), lines: [line("older", "V1", "1")] });
     const requestId = crypto.randomUUID();
-    let firstWindow: unknown;
+    let firstWindow: { start_at?: string; end_at?: string } | undefined;
     const failing = squareFetch(f.merchantId, (body) => {
       firstWindow ??= squareSearchSchema.parse(body).query.filter.date_time_filter.updated_at;
       return body.cursor ? response({ errors: [{ category: "API_ERROR" }] }, 503) : response({ orders: [pageOne], cursor: "resume-here" });
@@ -481,18 +485,45 @@ describe("Square durable sales sync", () => {
     expect(sql(`select count(*) from public.pos_sales_coverage where brewery_id='${f.brewery.id}'`)).toEqual(["0"]);
     expect(sql(`select cursor from private.square_sales_syncs where brewery_id='${f.brewery.id}' and request_id='${requestId}'`)).toEqual(["resume-here"]);
 
+    const otherBrewery = await makeBrewery();
+    expect((await admin.from("brewery_users").insert({
+      brewery_id: otherBrewery.id, user_id: f.ctx.userId, roles: ["admin"],
+    })).error).toBeNull();
+    const changedRequest = squareFetch(f.merchantId, () => { throw new Error("changed retry contacted Square"); });
+    await expect(syncSquareSales({ ...f.ctx, breweryId: otherBrewery.id }, requestId, new SquareClient(config, changedRequest)))
+      .rejects.toMatchObject({ status: 409 });
+    expect(changedRequest).not.toHaveBeenCalled();
+
     const resumedBodies: Record<string, unknown>[] = [];
     const resumed = squareFetch(f.merchantId, (body) => {
       resumedBodies.push(body);
-      return response({ orders: [] });
+      if (resumedBodies.length === 1) return response({ orders: [pageOne, sameTime], cursor: "resumed-next" });
+      return response({ orders: resumedBodies.length === 3 ? [older] : [] });
     }, locations);
     const result = await syncSquareSales(f.ctx, requestId, new SquareClient(config, resumed));
-    expect(result).toMatchObject({ complete: true, pages: 3, locations: 11 });
-    expect(resumedBodies).toHaveLength(2);
-    expect(resumedBodies[0]).toMatchObject({ cursor: "resume-here" });
+    expect(result).toMatchObject({ complete: true, acceptedFacts: 3, pages: 4, locations: 11 });
+    expect(resumedBodies).toHaveLength(3);
+    expect(resumedBodies[0]).not.toHaveProperty("cursor");
+    expect(resumedBodies[1]).toMatchObject({ cursor: "resumed-next" });
     expect((resumedBodies[0].location_ids as string[])).toHaveLength(10);
-    expect((resumedBodies[1].location_ids as string[])).toHaveLength(1);
-    expect(squareSearchSchema.parse(resumedBodies[0]).query.filter.date_time_filter.updated_at).toEqual(firstWindow);
+    expect((resumedBodies[2].location_ids as string[])).toHaveLength(1);
+    const resumedWindow = squareSearchSchema.parse(resumedBodies[0]).query.filter.date_time_filter.updated_at;
+    expect(Date.parse(resumedWindow.start_at)).toBe(Date.parse(updated));
+    expect(resumedWindow.end_at).toBe(firstWindow!.end_at);
+    expect(squareSearchSchema.parse(resumedBodies[1]).query.filter.date_time_filter.updated_at).toEqual(resumedWindow);
+    expect(squareSearchSchema.parse(resumedBodies[2]).query.filter.date_time_filter.updated_at).toEqual(firstWindow);
+    expect(sql(`select external_order_id||':'||count(*) from public.pos_sales
+      where brewery_id='${f.brewery.id}' group by external_order_id order by external_order_id`))
+      .toEqual(["OLDER-GROUP:1", "PAGE1:1", "SAME-TIME:1"]);
+    expect(Date.parse(result.startsAt)).toBe(Date.parse(firstWindow!.start_at!));
+    expect(Date.parse(result.endsAt)).toBe(Date.parse(firstWindow!.end_at!));
+    expect(sql(`select count(*) from public.pos_sales_coverage where brewery_id='${f.brewery.id}'
+      and starts_at='${firstWindow!.start_at}'::timestamptz and ends_at='${firstWindow!.end_at}'::timestamptz`)).toEqual(["11"]);
+    expect(sql(`select (sales_synced_through='${firstWindow!.end_at}'::timestamptz)::text
+      from public.pos_connections where id='${f.connectionId}'`)).toEqual(["true"]);
+    const replay = squareFetch(f.merchantId, () => { throw new Error("completed retry contacted Square"); }, locations);
+    await expect(syncSquareSales(f.ctx, requestId, new SquareClient(config, replay))).resolves.toEqual(result);
+    expect(replay).not.toHaveBeenCalled();
     expect(sql(`select external_location_id||':'||complete::text from public.pos_sales_coverage
       where brewery_id='${f.brewery.id}' and external_location_id in ('L1','L2') order by external_location_id`))
       .toEqual(["L1:true", "L2:true"]);
@@ -503,6 +534,206 @@ describe("Square durable sales sync", () => {
     expect(sql(`select location_id::text from public.pos_sales_coverage where brewery_id='${f.brewery.id}' and external_location_id='L2'`))
       .toEqual([f.locations[1].id]);
     expect(sql(`select count(*) from public.inventory_movements where brewery_id='${f.brewery.id}'`)).toEqual(["0"]);
+  });
+
+  it("lets the previous deployment restart every location group safely on the migrated database", async () => {
+    const f = await fixture();
+    const requestId = crypto.randomUUID();
+    const locations = Array.from({ length: 11 }, (_, index) => ({ id: `L${String(index + 1).padStart(2, "0")}`,
+      name: `Location ${index + 1}`, status: "ACTIVE", merchant_id: f.merchantId }));
+    const updated = new Date(Date.now() - 60_000).toISOString();
+    const saved = saleOrder({ id: "SAVED-BEFORE-ROLLOUT", location: "L01", updatedAt: updated,
+      lines: [line("saved", "V1", "1")] });
+    let originalWindow: { start_at: string; end_at: string } | undefined;
+    const failing = squareFetch(f.merchantId, (body) => {
+      originalWindow ??= squareSearchSchema.parse(body).query.filter.date_time_filter.updated_at;
+      return body.cursor ? response({}, 503) : response({ orders: [saved], cursor: "before-rollout" });
+    }, locations);
+    await expect(syncSquareSales(f.ctx, requestId, new SquareClient(config, failing))).rejects.toThrow("Square is unavailable");
+
+    const begun = await f.ctx.db.rpc("begin_square_sales_sync", { p_brewery: f.brewery.id, p_request_id: requestId });
+    expect(begun.error).toBeNull();
+    let legacy = begun.data as unknown as SquareSalesSyncStart;
+    // The previous deployment ignores resumeFrom and every page result's window fields.
+    const legacyWindow = { startsAt: legacy.startsAt, endsAt: legacy.endsAt };
+    expect(Date.parse(legacyWindow.startsAt)).toBe(Date.parse(originalWindow!.start_at));
+    const olderUpdated = new Date(Date.parse(updated) - 7 * 86_400_000).toISOString();
+    const older = saleOrder({ id: "OLDER-ROLLOUT-GROUP", location: "L11", updatedAt: olderUpdated,
+      lines: [line("older", "V1", "1")] });
+    const bodies: Record<string, unknown>[] = [];
+    const provider = squareFetch(f.merchantId, (body) => {
+      bodies.push(body);
+      const window = squareSearchSchema.parse(body).query.filter.date_time_filter.updated_at;
+      const visible = (body.location_ids as string[]).includes("L11")
+        && Date.parse(window.start_at) <= Date.parse(olderUpdated);
+      return response({ orders: visible ? [older] : [] });
+    }, locations);
+    const client = new SquareClient(config, provider);
+    for (let group = 0; group < 2; group++) {
+      const locationIds = legacy.locationIds.slice(legacy.locationOffset, legacy.locationOffset + 10);
+      const page = await client.searchOrdersPage("access", locationIds, legacyWindow, legacy.cursor);
+      expect(page.orders).toEqual(group === 0 ? [] : [older]);
+      const snapshot = { externalOrderId: "OLDER-ROLLOUT-GROUP", externalLocationId: "L11",
+        sourceVersion: 1, soldAt: olderUpdated, orderUpdatedAt: olderUpdated };
+      const recorded = await admin.rpc("record_square_sales_page", {
+        p_brewery: f.brewery.id, p_connection: legacy.connectionId, p_actor: legacy.actorId,
+        p_request_id: requestId, p_expected_version: legacy.credentialVersion, p_location_ids: locationIds,
+        p_cursor: legacy.cursor, p_next_cursor: page.nextCursor,
+        p_orders: group === 0 ? [] : [snapshot],
+        p_facts: group === 0 ? [] : [{ ...snapshot, externalLineId: "older", externalVariationId: "V1",
+          factKind: "sale", factStatus: "accepted", qty: "1", sourceQuantity: "1", sourceHash: "legacy-older" }],
+      });
+      expect(recorded.error).toBeNull();
+      if (group === 0) {
+        const next = recorded.data as { locationIds: string[]; locationOffset: number; cursor: string | null; pages: number };
+        legacy = { ...legacy, locationIds: next.locationIds, locationOffset: next.locationOffset,
+          cursor: next.cursor, pages: next.pages };
+        expect(sql(`select count(*) from public.pos_sales_coverage where brewery_id='${f.brewery.id}'`)).toEqual(["0"]);
+      } else {
+        expect(recorded.data).toMatchObject({ complete: true, acceptedFacts: 2, pages: 3, locations: 11 });
+      }
+    }
+    for (const body of bodies) {
+      expect(squareSearchSchema.parse(body).query.filter.date_time_filter.updated_at).toEqual(originalWindow);
+      expect(body).not.toHaveProperty("cursor");
+    }
+    expect(sql(`select external_order_id from public.pos_sales where brewery_id='${f.brewery.id}' order by external_order_id`))
+      .toEqual(["OLDER-ROLLOUT-GROUP", "SAVED-BEFORE-ROLLOUT"]);
+    expect(sql(`select count(*) from public.pos_sales_coverage where brewery_id='${f.brewery.id}'
+      and starts_at='${originalWindow!.start_at}'::timestamptz and ends_at='${originalWindow!.end_at}'::timestamptz`)).toEqual(["11"]);
+    expect(sql(`select (sales_synced_through='${originalWindow!.end_at}'::timestamptz)::text
+      from public.pos_connections where id='${f.connectionId}'`)).toEqual(["true"]);
+  });
+
+  it("resumes only the unfinished location group from its newest order after an empty continuation", async () => {
+    const f = await fixture();
+    const requestId = crypto.randomUUID();
+    const syncedThrough = new Date(Date.now() - 86_400_000).toISOString();
+    sql(`update public.pos_connections set sales_synced_through='${syncedThrough}' where id='${f.connectionId}'`);
+    const locations = Array.from({ length: 11 }, (_, index) => ({ id: `L${String(index + 1).padStart(2, "0")}`,
+      name: `Location ${index + 1}`, status: "ACTIVE", merchant_id: f.merchantId }));
+    const updated = new Date(Date.now() - 120_000).toISOString();
+    const newest = saleOrder({ id: "GROUP-NEWEST", location: "L11", updatedAt: updated, lines: [line("newest", "V1", "1")] });
+    const older = saleOrder({ id: "GROUP-OLDER", location: "L11",
+      updatedAt: new Date(Date.parse(updated) - 60_000).toISOString(), lines: [line("older", "V1", "1")] });
+    let calls = 0;
+    let originalWindow: { start_at: string; end_at: string } | undefined;
+    const failing = squareFetch(f.merchantId, (body) => {
+      originalWindow ??= squareSearchSchema.parse(body).query.filter.date_time_filter.updated_at;
+      calls++;
+      if (calls === 1) return response({ orders: [] });
+      if (calls === 2) return response({ orders: [newest, older], cursor: "group-page-2" });
+      if (calls === 3) return response({ orders: [], cursor: "group-page-3" });
+      return response({ errors: [{ category: "API_ERROR" }] }, 503);
+    }, locations);
+    await expect(syncSquareSales(f.ctx, requestId, new SquareClient(config, failing))).rejects.toThrow("Square is unavailable");
+    expect(sql(`select count(*) from public.pos_sales_coverage where brewery_id='${f.brewery.id}'`)).toEqual(["0"]);
+
+    const later = saleOrder({ id: "GROUP-LATER", location: "L11",
+      updatedAt: new Date(Date.parse(updated) + 60_000).toISOString(), lines: [line("later", "V1", "1")] });
+    const bodies: Record<string, unknown>[] = [];
+    const resumed = squareFetch(f.merchantId, (body) => {
+      bodies.push(body);
+      return body.cursor ? response({ orders: [] }) : response({ orders: [newest, later], cursor: "group-page-2" });
+    }, locations);
+    const result = await syncSquareSales(f.ctx, requestId, new SquareClient(config, resumed));
+    expect(result).toMatchObject({ complete: true, acceptedFacts: 3, pages: 5, locations: 11 });
+    expect(bodies).toHaveLength(2);
+    expect(bodies[0]).not.toHaveProperty("cursor");
+    expect(bodies[1]).toMatchObject({ cursor: "group-page-2" });
+    for (const body of bodies) {
+      expect(body.location_ids).toEqual(["L11"]);
+      const window = squareSearchSchema.parse(body).query.filter.date_time_filter.updated_at;
+      expect(Date.parse(window.start_at)).toBe(Date.parse(updated));
+      expect(window.end_at).toBe(originalWindow!.end_at);
+    }
+    expect(resumed).toHaveBeenCalledTimes(2);
+    expect(sql(`select external_order_id||':'||count(*) from public.pos_sales
+      where brewery_id='${f.brewery.id}' group by external_order_id order by external_order_id`))
+      .toEqual(["GROUP-LATER:1", "GROUP-NEWEST:1", "GROUP-OLDER:1"]);
+    expect(Date.parse(result.startsAt)).toBe(Date.parse(syncedThrough) - 72 * 3_600_000);
+    expect(sql(`select count(*) from public.pos_sales_coverage where brewery_id='${f.brewery.id}'
+      and starts_at='${syncedThrough}'::timestamptz and ends_at='${originalWindow!.end_at}'::timestamptz`)).toEqual(["11"]);
+    expect(sql(`select (sales_synced_through='${originalWindow!.end_at}'::timestamptz)::text
+      from public.pos_connections where id='${f.connectionId}'`)).toEqual(["true"]);
+  });
+
+  it("retries an empty first page from the original start without reusing its cursor history", async () => {
+    const f = await fixture();
+    const requestId = crypto.randomUUID();
+    let originalWindow: unknown;
+    const failing = squareFetch(f.merchantId, (body) => {
+      originalWindow ??= squareSearchSchema.parse(body).query.filter.date_time_filter.updated_at;
+      return body.cursor ? response({}, 503) : response({ orders: [], cursor: "empty-page" });
+    });
+    await expect(syncSquareSales(f.ctx, requestId, new SquareClient(config, failing))).rejects.toThrow("Square is unavailable");
+    const bodies: Record<string, unknown>[] = [];
+    const resumed = squareFetch(f.merchantId, (body) => {
+      bodies.push(body);
+      return body.cursor ? response({ orders: [] }) : response({ orders: [], cursor: "empty-page" });
+    });
+    await expect(syncSquareSales(f.ctx, requestId, new SquareClient(config, resumed)))
+      .resolves.toMatchObject({ complete: true, acceptedFacts: 0, pages: 3 });
+    expect(bodies).toHaveLength(2);
+    expect(bodies[0]).not.toHaveProperty("cursor");
+    for (const body of bodies) {
+      expect(squareSearchSchema.parse(body).query.filter.date_time_filter.updated_at).toEqual(originalWindow);
+    }
+  });
+
+  it("picks up an order changed beyond the interrupted window in the next sync", async () => {
+    const f = await fixture();
+    const requestId = crypto.randomUUID();
+    const updated = new Date(Date.now() - 120_000).toISOString();
+    const saved = saleOrder({ id: "CHANGED-LATER", updatedAt: updated, lines: [line("beer", "V1", "1")] });
+    const failing = squareFetch(f.merchantId, (body) =>
+      body.cursor ? response({}, 503) : response({ orders: [saved], cursor: "before-change" }));
+    await expect(syncSquareSales(f.ctx, requestId, new SquareClient(config, failing))).rejects.toThrow("Square is unavailable");
+    const changedAt = new Date().toISOString();
+    const changed = saleOrder({ id: "CHANGED-LATER", version: 2, createdAt: updated,
+      updatedAt: changedAt, lines: [line("beer", "V1", "2")] });
+    const resumed = await syncSquareSales(f.ctx, requestId, new SquareClient(config,
+      squareFetch(f.merchantId, () => response({ orders: [] }))));
+    expect(resumed).toMatchObject({ complete: true, acceptedFacts: 1, pages: 2 });
+    expect(Date.parse(changedAt)).toBeGreaterThan(Date.parse(resumed.endsAt));
+    expect(currentExpected(f.brewery.id)).toBeCloseTo(16 / 3968, 10);
+
+    const next = await syncSquareSales(f.ctx, crypto.randomUUID(), new SquareClient(config,
+      squareFetch(f.merchantId, (body) => {
+        const window = squareSearchSchema.parse(body).query.filter.date_time_filter.updated_at;
+        expect(Date.parse(window.start_at)).toBeLessThanOrEqual(Date.parse(changedAt));
+        expect(Date.parse(window.end_at)).toBeGreaterThan(Date.parse(changedAt));
+        return response({ orders: [changed] });
+      })));
+    expect(next).toMatchObject({ complete: true, acceptedFacts: 1 });
+    expect(currentExpected(f.brewery.id)).toBeCloseTo(32 / 3968, 10);
+    expect(sql(`select source_version::text||':'||qty::integer from public.pos_sales
+      where brewery_id='${f.brewery.id}' order by source_version`)).toEqual(["1:1", "2:2"]);
+  });
+
+  it("refuses an in-flight old page when an exact retry clears its cursor", async () => {
+    const f = await fixture();
+    const requestId = crypto.randomUUID();
+    const updated = new Date(Date.now() - 120_000).toISOString();
+    const saved = saleOrder({ id: "SAVED", updatedAt: updated, lines: [line("saved", "V1", "1")] });
+    const stale = saleOrder({ id: "STALE-PAGE", updatedAt: updated, lines: [line("stale", "V1", "1")] });
+    const original = squareFetch(f.merchantId, async (body) => {
+      if (!body.cursor) return response({ orders: [saved], cursor: "old-page" });
+      const retry = await beginSquareSalesSync(f.ctx, requestId);
+      expect(retry).toMatchObject({ requestId, actorId: f.ctx.userId, cursor: null, pages: 1 });
+      return response({ orders: [stale] });
+    });
+    await expect(syncSquareSales(f.ctx, requestId, new SquareClient(config, original))).rejects.toMatchObject({ status: 409 });
+    expect(sql(`select external_order_id from public.pos_sales where brewery_id='${f.brewery.id}'`)).toEqual(["SAVED"]);
+    expect(sql(`select count(*) from public.pos_sales_coverage where brewery_id='${f.brewery.id}'`)).toEqual(["0"]);
+    const resumed = squareFetch(f.merchantId, (body) => {
+      expect(body).not.toHaveProperty("cursor");
+      expect(Date.parse(squareSearchSchema.parse(body).query.filter.date_time_filter.updated_at.start_at)).toBe(Date.parse(updated));
+      return response({ orders: [saved] });
+    });
+    await expect(syncSquareSales(f.ctx, requestId, new SquareClient(config, resumed)))
+      .resolves.toMatchObject({ complete: true, acceptedFacts: 1, pages: 2 });
+    expect(sql(`select external_order_id from public.pos_sales where brewery_id='${f.brewery.id}'`)).toEqual(["SAVED"]);
   });
 
   it("refuses an order outside the fixed provider window without facts, checkpoint, or coverage", async () => {

@@ -4,7 +4,7 @@
 // (docs/plans/portal-release-windows.md, "Remaining quantity"), so a dropped
 // release lets the next buyer order beer that is already spoken for.
 import { beforeAll, describe, expect, it } from "vitest";
-import { admin, asUser, makeBrewery, makeCustomerUser, makeStaffCtx, priceSku, seedCatalog, seedCustomer, seedLocation } from "./helpers";
+import { admin, asUser, makeBrewery, makeCustomerUser, makeStaffCtx, orderLineBaseline, priceSku, seedCatalog, seedCustomer, seedLocation } from "./helpers";
 import { runCommand } from "../lib/commands/registry";
 import "../lib/commands/all";
 
@@ -66,7 +66,7 @@ describe("a buyer's pre-order draft", () => {
     const d = await draftOnWholeRelease("Resized Rauchbier");
     await runCommand("update_draft_order", { orderId: d.orderId, lines: [{ skuId: d.skuId, qty: 3 }] }, salesCtx);
     expect(await savedLines(d.orderId)).toEqual([{ skuId: d.skuId, qty: 3, releaseId: d.releaseId }]);
-    await runCommand("portal_update_draft_order", { orderId: d.orderId, shipToId, lines: [{ skuId: d.skuId, qty: 3 }] }, buyer);
+    await runCommand("portal_update_draft_order", { orderId: d.orderId, expectedLines: orderLineBaseline(d.orderId), shipToId, lines: [{ skuId: d.skuId, qty: 3 }] }, buyer);
     expect(await savedLines(d.orderId)).toEqual([{ skuId: d.skuId, qty: 3, releaseId: null }]);
   });
 

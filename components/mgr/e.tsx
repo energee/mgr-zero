@@ -216,8 +216,8 @@ export const E = {
   },
   /** A group heading, larger than `ttl`: the beer over its formats on Confirm order, the ship date on Pick sheet, the one Gravity unit section on Units. Both render h2, so the `ttl`s after it sit beside it in the outline. */
   group: (t: React.ReactNode, help?: React.ReactNode) => withHelp(<h2 className={cn("text-base font-semibold", !help && "mt-3")}>{t}</h2>, help, "mt-3"),
-  /** `id` makes the title an anchor; scroll-m keeps it clear of the sticky header. `help` (E.help) sits beside it. */
-  ttl: (t: React.ReactNode, id?: string, help?: React.ReactNode) => withHelp(<h2 id={id} className={cn("text-sm font-medium text-muted-foreground", !help && "mt-2", id && "scroll-m-20")}>{t}</h2>, help, "mt-2"),
+  /** `id` makes the title an anchor: scroll-m keeps it clear of the sticky header, and the tabIndex lets focus follow a link to it. `help` (E.help) sits beside it. */
+  ttl: (t: React.ReactNode, id?: string, help?: React.ReactNode) => withHelp(<h2 id={id} tabIndex={id ? -1 : undefined} className={cn("text-sm font-medium text-muted-foreground", !help && "mt-2", id && "scroll-m-20")}>{t}</h2>, help, "mt-2"),
   /** `icon` says which kind of thing a row is — only in lists that mix kinds
    * (Today, search); a homogeneous list gets none (docs/plans/hugeicons.md §3). */
   /** No box (#909 §2E): the row's text sits flush with the column's headings

@@ -43,7 +43,7 @@ it("draws one page heading and separates taproom records, standing allocations, 
   expect(out.indexOf('id="standing-allocations"')).toBeLessThan(out.indexOf("Shortfalls across all locations"));
   expect(out).toContain('id="shortfalls"');
   expect(out.match(/<table\b/g)).toHaveLength(3);
-  expect(out.match(/<summary\b[^>]*>Reservations<\/summary>/g)).toHaveLength(2);
+  expect(out.match(/<summary\b[^>]*>Reservations<span class="sr-only"> Beer 10 · keg<\/span><\/summary>/g)).toHaveLength(2);
   for (const list of ["suggestions", "standing allocations", "shortfalls"]) {
     expect(out).toContain(`Sort ${list}:`);
   }
@@ -53,6 +53,18 @@ it("draws one page heading and separates taproom records, standing allocations, 
   expect(out).toContain("5 allocated");
   for (const href of ["/orders/order-id", "/replenishment?location=taproom#standing-allocations"]) {
     expect(out.split(`href="${href}"`)).toHaveLength(3);
+  }
+});
+
+it("identifies the short SKU even when both beers are reserved by the same order", () => {
+  const { props, render } = view();
+  const [short] = props.model.shortfalls;
+  const shortfalls = ["Pils", "Stout"].map(title => ({ ...short, skuId: title, detail: { ...short.detail, title } }));
+  const html = render({ model: { ...props.model, shortfalls } });
+  for (const sku of ["Pils", "Stout"]) {
+    expect(html).toContain(`Reservations<span class="sr-only"> ${sku}</span></summary>`);
+    expect(html).toContain(`href="/orders/order-id">Review<span class="sr-only"> Order 231 · Orchard Lantern · ${sku}</span>`);
+    expect(html).toContain(`href="/replenishment?location=taproom#standing-allocations">Review<span class="sr-only"> Lantern taproom standing · ${sku}</span>`);
   }
 });
 

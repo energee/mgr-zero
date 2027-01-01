@@ -71,7 +71,9 @@ for (const width of [390, 1280]) for (const preorder of [false, true]) {
     waitReview();
   };
   const edit = () => {
-    app.wait("!document.querySelector('[role=dialog][data-state=closed]')");
+    // A fresh quote can reopen Review while the delivery sheet is still sliding away.
+    app.wait(`!document.querySelector('[role=dialog][data-state=closed]')
+      && !document.querySelector('[role=dialog][data-state=open]')?.getAnimations().some(animation => animation.playState === 'running')`);
     const activeDialog = '[role="dialog"][data-state="open"]';
     const surface = ab("get", "count", activeDialog).count ? activeDialog : 'aside[aria-label="Your order"]';
     const snapshot = ab("snapshot", "-i", "-s", surface).snapshot as string;
@@ -111,9 +113,10 @@ for (const width of [390, 1280]) for (const preorder of [false, true]) {
     click("Sign in");
     app.wait("location.pathname === '/portal'");
     if (preorder) app.open("/portal/pre-order");
-    ab("wait", 'input[aria-label="Review IPA Half keg"]');
-    ab("find", "label", "Review IPA Half keg", "fill", "1", "--exact");
-    ab("find", "label", "Review Stout Sixtel", "fill", "1", "--exact");
+    const shipDate = preorder ? `, ships ${formatDate(releaseDate)}` : "";
+    ab("wait", `input[aria-label="Review IPA Half keg${shipDate}"]`);
+    ab("find", "label", `Review IPA Half keg${shipDate}`, "fill", "1", "--exact");
+    ab("find", "label", `Review Stout Sixtel${shipDate}`, "fill", "1", "--exact");
     ab("press", "Tab");
     review();
     let total = text('section[aria-label="Order total"]');
