@@ -265,7 +265,7 @@ describe("Monthly compliance view", () => {
     expect(fixture).not.toMatch(/href="\/compliance/);
     expect(fixture).toMatch(/0\.05741935 bbl/);
     expect(fixture).toMatch(/Destination PA · reattributed earlier/);
-    expect(fixture).toMatch(/Recorded 0\.05741935 bbl · 0\.03741935 bbl left to reattribute/);
+    expect(fixture).toMatch(/recorded 0\.05741935 bbl · 0\.03741935 bbl left to reattribute/);
     expect(fixture).not.toMatch(/generic|prior allocation|Frozen|non-additive/);
     expect(htmlOf(createElement(MonthlyComplianceView, { model, lossAction: () => null, fileAction: null }))).not.toMatch(/Reattribute loss|Save filed snapshot/);
   });
@@ -276,12 +276,52 @@ describe("Monthly compliance view", () => {
     expect(model.losses.map((loss) => loss.title)).toEqual(["B-1042 · completion loss", "B-1042 · transfer loss"]);
   });
 
+  it("tells two losses of one batch apart by tank and day (#2741)", () => {
+    const loss = { ...monthlyComplianceAugust.losses[0], kind: "transfer" as const, original_bbl: "0.50000000", remaining_bbl: "0.50000000", allocations: [] };
+    const model = toMonthlyComplianceViewProps({ ...monthlyComplianceAugust, losses: [{ ...loss, vessel: "FV2", lost_on: "2026-08-25" }, { ...loss, vessel: "BBT1", lost_on: "2026-08-27" }] });
+    expect(model.losses.map(({ title, detail }) => `${title} | ${detail}`)).toEqual([
+      "B-1042 · transfer loss | From FV2 · Aug 25, 2026 · recorded 0.5 bbl · 0.5 bbl left to reattribute",
+      "B-1042 · transfer loss | From BBT1 · Aug 27, 2026 · recorded 0.5 bbl · 0.5 bbl left to reattribute",
+    ]);
+  });
+
+  it("shows who recorded a filing, its note, and who corrected its basis (#2740)", () => {
+    const filing = { ...monthlyComplianceAmended.filing!, filed_by: "user-dana", note: " Filed on Pay.gov, tracking 0042 " };
+    const corrector = filing.basis_amendments![0].correction.corrected_by;
+    const draw = (snapshot: Partial<typeof monthlyComplianceAmended>) => {
+      const model = toMonthlyComplianceViewProps({ ...monthlyComplianceAmended, filing, ...snapshot });
+      return { model, html: htmlOf(createElement(MonthlyComplianceView, { model })) };
+    };
+    const known = draw({ names: new Map([["user-dana", "Dana <dana@example.com>"], [corrector, "Sam <sam@example.com>"]]) });
+    expect(known.model.filing).toMatchObject({ by: "Dana <dana@example.com>", note: "Filed on Pay.gov, tracking 0042" });
+    expect(known.html).toMatch(/Recorded by.*Dana &lt;dana@example\.com&gt;.*Note.*Filed on Pay\.gov, tracking 0042/);
+    expect(known.html).toContain("Actor Sam &lt;sam@example.com&gt;");
+    expect(known.html).not.toContain(corrector);
+    // Someone who has left the team has no name here, and a filing saved without a note shows no empty field.
+    const left = draw({ filing: { ...filing, note: "" }, names: new Map() });
+    expect(left.html).toContain("Snapshot saved Sep 2, 2026");
+    expect(left.html).not.toContain("Recorded by");
+    expect(left.html).not.toContain(">Note<");
+    expect(left.html).toContain("Actor Former team member");
+  });
+
+  it.each([["an ended", "2026-09-15"], ["a current", "2026-08-15"]])("does not tell the reader to file %s period that another filing covers (#2739)", (_, today) => {
+    const quarter = { ...monthlyComplianceAmended.filing!, period_start: "2026-07-01", period_end: "2026-09-30" };
+    const model = toMonthlyComplianceViewProps({ ...monthlyComplianceAugust, today, filings: [quarter] });
+    const html = htmlOf(createElement(MonthlyComplianceView, { model }));
+    expect(html).toContain("MGR does not file with TTB or the state.");
+    expect(html).not.toMatch(/File your report there yourself|You can record the filing after/);
+    expect(html).toContain("Save is off: A filed snapshot already covers Q3 2026.");
+  });
+
   it("the live route mounts the shared view and slots both mutation controls", () => {
     const page = readFileSync("app/(app)/compliance/[period]/page.tsx", "utf8");
     expect(page).toMatch(/from "@\/components\/mgr\/views\/monthly-compliance"/);
     expect(page).toMatch(/<MonthlyComplianceView\b/);
     expect(page).toMatch(/<LossReviewForm\b/);
     expect(page).toMatch(/<FileButton\b/);
+    // Save names the figures on the page, so changed ones are refused (#2738).
+    expect(page).toMatch(/expectedVersion=\{report\.version\}/);
     // The transactions download is an Admin's (#2527); Sales opens the same page without it.
     expect(page).toMatch(/isAdmin && <TransactionsButton\b/);
     expect(page).not.toMatch(/\bE\./);

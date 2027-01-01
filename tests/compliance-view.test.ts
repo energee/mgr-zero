@@ -45,8 +45,7 @@ describe("Compliance months", () => {
 
 
   it("states each period's filing in sentence case, the same words as the inventory rows (#1144)", () => {
-    const filing = { id: "f", jurisdiction: "TTB", period_start: "2026-07-01", period_end: "2026-07-31", filed_at: "2026-08-04T15:00:00Z", filed_by: null, note: null, created_at: "2026-08-04T15:00:00Z",
-      figures: { jurisdiction: "TTB", periodStart: "2026-07-01", periodEnd: "2026-07-31", lines: [], removals: { taxable: 38.75 }, cellarRemovals: {}, byState: {}, packaged: 0, inProcess: 0, balances: true } };
+    const filing = { id: "f", jurisdiction: "TTB", period_start: "2026-07-01", period_end: "2026-07-31", filed_at: "2026-08-04T15:00:00Z", filed_by: null, note: null, created_at: "2026-08-04T15:00:00Z", taxable_bbl: 38.75 };
     const today = "2026-09-15";
     expect(periodRow("2026-09", undefined, today, DEMO_TIME_ZONE, true)).toEqual(complianceMonthsDemo.months[0]);
     expect(periodRow("2026-08", { ...filing, period_start: "2026-08-01", period_end: "2026-08-31", filed_at: "2026-09-02T15:00:00Z", needs_amendment: true }, today, DEMO_TIME_ZONE, true)).toEqual(complianceMonthsDemo.months[1]);
@@ -54,6 +53,8 @@ describe("Compliance months", () => {
     expect(periodRow("2026-07", undefined, today, DEMO_TIME_ZONE, true).detail).toBe("Not filed · Ready to review");
     expect(periodRow("2026-Q3", undefined, today, DEMO_TIME_ZONE, true).detail).toBe("In progress · File after the quarter ends");
     expect(periodRow("2026-07", { ...filing, filed_at: null }, today, DEMO_TIME_ZONE, true).detail).toBe("Filed · 38.75 bbl taxpaid");
+    // Nothing taxpaid in the period: the snapshot has no such figure, and the list says zero.
+    expect(periodRow("2026-07", { ...filing, taxable_bbl: null }, today, DEMO_TIME_ZONE, true).detail).toBe("Filed Aug 4, 2026 · 0.00 bbl taxpaid");
     const page = src("app/(app)/compliance/page.tsx");
     expect(page).toMatch(/periodRow\(/);
     expect(page).not.toMatch(/ready to review|no activity|file once/i);
@@ -70,6 +71,32 @@ describe("Compliance months", () => {
     expect(periodRow("2026-09", undefined, today, DEMO_TIME_ZONE, false)).toEqual(complianceMonthsDemo.months[0]);
   });
 
+
+  it("names the filing that already covers a period instead of asking for one that can never be saved (#2739)", () => {
+    const filed = (period_start: string, period_end: string, needs_amendment = false) =>
+      ({ id: period_start, jurisdiction: "TTB", period_start, period_end, filed_at: "2027-01-10T15:00:00Z", filed_by: null, note: null, created_at: "2027-01-10T15:00:00Z", taxable_bbl: 1, needs_amendment });
+    const row = (key: string, overlapping: ReturnType<typeof filed>[], today = "2027-01-15") => periodRow(key, undefined, today, DEMO_TIME_ZONE, true, overlapping);
+    const quarter = filed("2026-10-01", "2026-12-31");
+    expect(row("2026-12", [quarter])).toEqual({ key: "2026-12", title: "December 2026", detail: "Covered by the Q4 2026 filing", tone: "ok" });
+    expect(row("2026-12", [{ ...quarter, needs_amendment: true }])).toMatchObject({ detail: "Covered by the Q4 2026 filing · Needs amendment", tone: "w" });
+    // A year holding filed months, ended or still in progress, asks for nothing either.
+    const months = [filed("2026-01-01", "2026-01-31"), filed("2026-02-01", "2026-02-28")];
+    expect(row("2026", months)).toEqual({ key: "2026", title: "2026", detail: "Filed in parts · 2 filings · 10 months not filed", tone: "w" });
+    expect(row("2026", months.slice(0, 1), "2026-06-15").detail).toBe("Filed in parts · 1 filing · 2 months not filed");
+    // A missed month outside the default Monthly list still needs a warning.
+    const [july, august, september] = [filed("2026-07-01", "2026-07-31"), filed("2026-08-01", "2026-08-31"), filed("2026-09-01", "2026-09-30")];
+    expect(row("2026-Q3", [july, september])).toMatchObject({ detail: "Filed in parts · 2 filings · 1 month not filed", tone: "w" });
+    expect(row("2026-Q3", [july, august, september])).toEqual({ key: "2026-Q3", title: "Q3 2026", detail: "Filed in parts · 3 filings" });
+    // Months of a quarter still in progress are not late for a quarterly filer; the Monthly tab lists them.
+    const quarters = [filed("2026-01-01", "2026-03-31"), filed("2026-04-01", "2026-06-30"), filed("2026-07-01", "2026-09-30")];
+    expect(row("2026", quarters, "2026-12-29").detail).toBe("Filed in parts · 3 filings");
+    expect(row("2026", quarters).detail).toBe("Filed in parts · 3 filings · 3 months not filed");
+    // A range that is no calendar period, from before MGR refused them, is named by its dates.
+    expect(row("2026-08", [filed("2026-07-01", "2026-12-31")]).detail).toBe("Covered by the Jul 1, 2026 through Dec 31, 2026 filing");
+    expect(row("2026-12", []).detail).toBe("Not filed · Ready to review");
+    // The period's own filing always wins.
+    expect(periodRow("2026-12", filed("2026-12-01", "2026-12-31"), "2027-01-15", DEMO_TIME_ZONE, true, [quarter]).detail).toBe("Filed Jan 10, 2027 · 1.00 bbl taxpaid");
+  });
 
   it("puts a lot-code search under Lot trace and says when it matches no lot (#1510)", () => {
     const search = createElement("form", { role: "search" });
