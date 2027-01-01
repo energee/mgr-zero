@@ -51,9 +51,10 @@ brewed, completed or cancelled batch. A planned batch cannot take a recipe that 
 gets the latest version of the recipe, even when `recipeVersionId` names an older one; the result's
 `recipe_version_id` is the version it got. When its recipe changes, its saved Prep pulls are deleted.
 
-`reschedule_batch` changes `planned_bbl` when you send `plannedBbl`. It refuses other barrels while the
-batch has a release that is not withdrawn, and it refuses to lower them below the barrels already
-confirmed on the batch, which stay after a release is withdrawn. New barrels clear the batch's
+`reschedule_batch` changes `planned_bbl` when you send `plannedBbl`; leave it out to keep the barrels. A
+changed `plannedBbl` is refused while the batch has a release that is not withdrawn, because that
+release's pool was set from the barrels. It is also refused below the barrels already confirmed on the
+batch, since their orders stay after a release is withdrawn. New barrels clear the batch's
 `wholesale_bbl`, so the next `release_sku` must send `wholesaleBbl` or a quantity for each line.
 
 ### Brew days
@@ -88,7 +89,8 @@ refused with `400 invalid_input`.
 - with `occupancyId`, it is before the day the tank took the beer.
 
 `record_batch_addition` takes the material from the fullest bin first, then from the next. It writes one
-addition for each bin and returns the first. It refuses a quantity above what all bins hold.
+addition for each bin it takes from, and returns the first, from the fullest bin. It refuses a quantity
+above what all bins hold.
 
 `record_batch_addition` refuses an `addedOn` day with `400 bad_request` when:
 
@@ -103,6 +105,13 @@ An earlier day times the addition at the end of that day.
 out and a positive balance can use `record_cellar_loss`. Send that tank's exact `bbl` as
 `confirmInTankBbl`. If it changed, read the tanks again and confirm the new amount. This records a
 transfer loss, not packaging or batch completion, and cannot be undone.
+
+`list_batch_transfers` lists the tank moves of one batch, newest first, for Admin and Brewer. Send the
+batch's `batchId`. A move between two of the batch's own tanks is listed once. Each row has `id`,
+`moved_on` (the brewery's day), `bbl` (the barrels that arrived), and `from` and `to`, each with
+`vessel_name`, `batch_id`, `batch_no` and `brand_name`. A batch that never moved has an empty list, and
+so does a batch outside the caller's brewery. Losses are not in the list; read them from `lossHistory`
+on `get_brew_day`. The call only reads, so a retry is safe.
 
 ### Complete a batch
 

@@ -32,6 +32,11 @@ order-line IDs to `qty_ordered` described below, so a draft someone else saved a
 is refused with `409 conflict`. Every draft save gives the lines new IDs. Without the field the
 save is not checked.
 
+`update_draft_order` and `set_order_date_and_po` keep every omitted header field at its saved
+value: `shipToId`, `requestedShipDate`, `poNumber` and `note`. `update_draft_order` also keeps
+an omitted `pickup` on a draft. To clear `poNumber` or `note`, send an empty string. To clear
+the ship date, send `requestedShipDate: null`.
+
 `cancel_order` (Admin or Sales, or Warehouse on a taproom transfer) needs a `reason`
 containing non-whitespace text and releases the allocations. Warehouse gets
 `403 permission_denied` on a customer's order. A blank reason is rejected with
@@ -68,8 +73,12 @@ changing the per-keg deposit price. The missing quantity is cancelled, not owed.
 A credit memo reverses part of an invoice as negative lines at the original prices plus
 return-in movements. Invoices are never edited, with one exception:
 [`correct_refused_delivery`](/docs/api/delivery#correct_refused_delivery) adds beer to
-an on-delivery invoice nobody has sent, paid or credited. It replaces every line of that
-invoice, so the line IDs change.
+an on-delivery invoice only if it has not been sent to QuickBooks, paid, credited or
+written off and its date falls after the end of every filed period. The correction
+replaces every line of that invoice, so the line IDs change.
+
+`get_invoice` lists the documents linked to it in `relatedDocuments`: each credit memo of an
+invoice, or the invoice a credit memo credits. Each entry has `id`, `kind` and `invoice_no`.
 
 `get_invoice` reports two quantities per line. `qty_creditable` is what remains creditable
 after earlier credits. `qty_returnable` is what an ordinary credit may take: one from
@@ -81,6 +90,7 @@ no refusal, so both quantities match.
 Keg beer must return in whole kegs, whether or not it has a returnable pool.
 This rule applies to each shipped source, not just the total on the invoice line.
 A source with a legacy fractional remaining quantity still accepts fractions.
+Otherwise a fractional keg return fails with `400 bad_request`: `return kegs in whole kegs`.
 For an older invoice without a shipment, the SKU's package type and the line's
 remaining uncredited quantity decide the same rule.
 Cases, cans and bottles accept up to two decimal places. Deposit refunds always use whole kegs.
@@ -180,6 +190,10 @@ record its payment in QuickBooks.
 invoices not marked paid that have a positive local balance or an unknown QuickBooks-owned
 balance. It excludes written-off, voided and deleted invoices. A zero balance or credit is left
 out even when the invoice was never marked paid.
+
+`list_invoices` with `status: "overdue"` keeps the invoices that `unpaid` keeps, then drops any
+whose QuickBooks balance is unknown and any whose due date is not before today. Today is the
+brewery's date in its timezone. An invoice with no due date is never overdue.
 
 ### Reading an order
 
