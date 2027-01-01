@@ -382,6 +382,10 @@ describe("a change that replaces every line of a record", () => {
     // Leaving a cost out drops it, as leaving the date out does.
     expect(rows.find(r => r.field === "lines[1].unitCostCents")).toMatchObject({ value: null, before: 900, unit: "cents" });
     expect(rows.find(r => r.field === "expectedOn")).toMatchObject({ value: null, before: "2027-02-01" });
+    const review = toProposalViewProps({
+      command: "update_purchase_order", agentName: "Agent", description: "Update purchase order", undo: "", status: "pending", failure: null, timeZone: "UTC", rows,
+    });
+    expect(review.rows.slice(-3).map(row => row.field)).toEqual(["lines[1]", "removed[0]", "expectedOn"]);
   });
 
   it("says a contract sets the cost a contracted line leaves out", async () => {
@@ -476,7 +480,9 @@ describe("a change that replaces every line of a record", () => {
     const correct = (outputs: object[]) => labelProposal(adminCtx, "correct_packaging_run_outputs", {
       runId: run.id, previousCorrectionId: null, reason: "Recount", bblDrawn: 10, outputs, locationId, binId,
     });
-    expect(removed(await correct([]))).toEqual([{ removed: "Hazy IPA · keg 0.5 bbl", before: 22, value: null }]);
+    const emptied = await correct([]);
+    expect(removed(emptied)).toEqual([{ removed: "Hazy IPA · keg 0.5 bbl", before: 22, value: null }]);
+    expect(emptied.map(row => row.field).slice(-3)).toEqual(["removed[0]", "locationId", "binId"]);
     // The save keeps an output it is not given, at 0, so one already there loses nothing.
     await admin.from("packaging_run_outputs").update({ qty_actual: 0 }).eq("run_id", run.id).throwOnError();
     expect(removed(await correct([]))).toEqual([]);

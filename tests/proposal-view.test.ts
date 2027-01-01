@@ -162,6 +162,30 @@ describe("toProposalViewProps", () => {
     expect(model.undo).toContain("before it has any recorded stock");
   });
 
+  it.each([
+    ["push_invoice_to_qbo", "Push invoice to QuickBooks"],
+    ["replace_format_bom", "Replace packaging materials"],
+    ["publish_pos_menu", "Publish Square menu"],
+  ])("uses staff terminology for %s", (command, title) => {
+    expect(toProposalViewProps({ ...proposal, command }).title).toBe(title);
+  });
+
+  it("keeps SKU capitalized in the heading and the undo instructions", () => {
+    const model = toProposalViewProps({ ...proposal, command: "create_sku", undo: "Reverse with update_sku." });
+    expect(model.title).toBe("Create SKU");
+    expect(model.undo).toBe("Reverse with update SKU.");
+  });
+
+  it("labels a pH input once and keeps the temperature unit when editing a reading", () => {
+    const model = toProposalViewProps({ ...proposal, command: "record_fermentation_reading", rows: [
+      { field: "ph", value: 4.2, unit: "pH" }, { field: "tempF", value: 67, unit: "F" },
+    ] });
+    const html = renderToStaticMarkup(createElement(ProposalCard, { model, editing: { values: {}, change: () => {} } }));
+    expect(html).toContain("pH");
+    expect(html).not.toContain("pH (pH)");
+    expect(html).toContain("Temperature (°F)");
+  });
+
   it("shows a quantity with its unit, and plain words for true, false and nothing", () => {
     const { rows } = toProposalViewProps({ ...proposal, rows: [
       { field: "qty", value: 12, unit: "bbl" }, { field: "rush", value: true }, { field: "hold", value: false }, { field: "note", value: null },

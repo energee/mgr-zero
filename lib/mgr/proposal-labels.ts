@@ -357,9 +357,11 @@ function prepareProposal(commandName: string, input: unknown, record: Row | null
   const replaced = LINES_REPLACED[commandName];
   const recordKey = recordField(commandName);
   const lines = replaced && record ? compareLines(replaced, input as Row, record) : null;
-  // An emptied list is an entry of its own, with nothing to say beside a row for each line it removes.
-  if (lines) found.delete(replaced.list);
   const entries = [...found.values()];
+  // Keep removals at the list's position, before later fields and any omitted values appended below.
+  const lastLine = lines ? entries.findLastIndex(({ field }) => field.path[0] === replaced.list) : -1;
+  const emptyList = lastLine >= 0 && entries[lastLine].at === replaced.list;
+  if (emptyList) entries.splice(lastLine, 1);
   for (const { at, name, value } of lines?.omitted ?? []) entries.push({ at, value, field: leaves.find(leaf => leaf.name === name)!, id: null });
 
   // The recorded readings by their place in the input ("process.boilMinutes"), when the input replaces them.
@@ -447,7 +449,8 @@ function prepareProposal(commandName: string, input: unknown, record: Row | null
         if (name?.packageUnit) row.packageUnit = name.packageUnit;
         return name ? { ...row, removed: name.name } : { ...row, removed: `Unrecognised record ${id}`, warning: true };
       });
-      return [...inputRows, ...removedRows];
+      if (removedRows.length) inputRows.splice(emptyList ? lastLine : lastLine + 1, 0, ...removedRows);
+      return inputRows;
     },
   };
 }

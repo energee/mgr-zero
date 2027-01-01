@@ -229,6 +229,16 @@ const REVIEW_COPY: Record<string, { icon: TodayIcon; subject?: string; descripti
   create_bin: { icon: "package", undo: "You can delete the bin before it has any recorded stock." },
 };
 
+const COMMAND_WORDS: Record<string, string> = {
+  qbo: "QuickBooks", pos: "Square", sku: "SKU", po: "customer PO", ai: "AI", csv: "CSV", upsert: "save",
+};
+
+/** Use the same staff terms in headings and in instructions for reversing a change. */
+function commandWords(name: string) {
+  if (name === "replace_format_bom") return "replace packaging materials";
+  return name.split("_").map(word => COMMAND_WORDS[word] ?? word).join(" ");
+}
+
 /** Display only. Keep the full account label when comparing requesters. */
 function requesterDisplayName(identity: string) {
   const name = identity.replace(/(?:<[^<>]*>|\([^()@]*@[^()]*\))$/, "").trim();
@@ -255,7 +265,7 @@ export function toProposalViewProps({ command, agentName, description, undo, sta
     agentName,
     ...(subject && { subject: String(subject.value) }),
     icon: copy?.icon ?? "task",
-    title: unrecognised ? "Unknown change" : sentenceCase(command.replace(/^upsert_/, "save_")),
+    title: unrecognised ? "Unknown change" : sentenceCase(commandWords(command)),
     description: copy ? copy.description : description,
     ...(slackRequesterName && { requesterName: requesterDisplayName(slackRequesterName) }),
     ...(proposed && { proposed: breweryDate(timeZone, new Date(proposed.at)) === proposed.today
@@ -263,7 +273,7 @@ export function toProposalViewProps({ command, agentName, description, undo, sta
     ...(slackChannel && slackThreadTs && { slackThreadHref: slackThreadHref(slackChannel, slackThreadTs) }),
     // compensation text is written for agents, so it names commands like delete_bin.
     undo: canApprove || status === "committed" || status === "approved"
-      ? copy?.undo ?? undo.replace(/\b[a-z]+(?:_[a-z]+)+\b/g, name => name.replaceAll("_", " ")) : "",
+      ? copy?.undo ?? undo.replace(/\b[a-z]+(?:_[a-z]+)+\b/g, commandWords) : "",
     rows: viewRows,
     canDecide: pending,
     canApprove,

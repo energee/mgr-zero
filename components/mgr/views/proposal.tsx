@@ -62,7 +62,7 @@ function fieldInput(row: Row, edit: NonNullable<Row["edit"]>, { values, change }
     });
   } else {
     const unit = edit.kind === "money" ? "$" : edit.unit;
-    input = E.edit(unit ? `${row.label} (${unit})` : row.label, value, "text", undefined, {
+    input = E.edit(unit && unit !== row.label ? `${row.label} (${unit})` : row.label, value, "text", undefined, {
       onChange, inputMode: edit.kind === "text" ? undefined : "decimal",
     });
   }
