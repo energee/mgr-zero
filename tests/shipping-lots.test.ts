@@ -221,7 +221,7 @@ it("compares parsed UUID identity for ship lines, return lines and return source
 
     expect((await admin.from("inventory_movements").select("id").eq("source_movement_id", movement)).data).toHaveLength(lines.length === 2 ? 0 : 1);
     expect((await admin.from("invoice_lines").select("id").eq("credited_invoice_line_id", line)).data).toHaveLength(lines.length === 2 ? 0 : 1);
-    const valid = { p_invoice: shipped.invoice_id, p_lines: [{ invoice_line_id: line, qty: 0.25, sources: [{ movement_id: movement, bin_id: bin, qty: 0.25 }] }], p_location: loc.id, p_reason: "unsold", p_request_id: requestId };
+    const valid = { p_invoice: shipped.invoice_id, p_lines: [{ invoice_line_id: line, qty: 1, sources: [{ movement_id: movement, bin_id: bin, qty: 1 }] }], p_location: loc.id, p_reason: "unsold", p_request_id: requestId };
     const ok = await ctx.db.rpc("return_shipment", valid); expect(ok.error).toBeNull();
     expect((await ctx.db.rpc("return_shipment", valid)).data).toEqual(ok.data);
 

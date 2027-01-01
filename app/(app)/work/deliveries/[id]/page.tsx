@@ -20,7 +20,7 @@ import { docNo } from "@/lib/mgr/doc-no";
 import { orNotFound } from "@/lib/mgr/not-found";
 import { deliveryOutcomeLabel, type DeliveryOutcome } from "@/lib/mgr/order-status";
 import { deliveryBlock } from "@/lib/mgr/fulfillment-workflow";
-import type { REFUSAL_REASONS } from "@/lib/mgr/enums";
+import type { RecordedRefusalReason } from "@/lib/mgr/enums";
 import { refusalCorrectionNote } from "@/lib/mgr/confirm-delivery-view";
 import { andList } from "@/lib/mgr/submit-reason";
 import type { ShipToSnapshot } from "@/lib/mgr/ship-to-view";
@@ -37,7 +37,7 @@ export async function generateMetadata({ params }: { params: Promise<{ id: strin
 type Stop = {
   delivery: {
     id: string; stop_no: number; delivered_at: string | null; signed_by: string | null; outcome: DeliveryOutcome | null; needs_credit: boolean;
-    refusal_reason: (typeof REFUSAL_REASONS)[number] | null; refusal_note: string | null;
+    refusal_reason: RecordedRefusalReason | null; refusal_note: string | null;
     routes: { id: string; name: string | null; delivery_date: string; driver_user_id: string | null; departed_at: string | null } | null;
     shipments: { invoice_timing: "now" | "on_delivery"; orders: { order_no: number | null; note: string | null; customers: { id: string; name: string } | null; ship_tos: ShipToSnapshot | null } } | null;
     stock_transfers: { id: string; transfer_no: number | null; status: string; to_location: { name: string } | null } | null;

@@ -32,6 +32,22 @@ latest priced receipt's Bill.
 On a lot-tracked line counted above zero, `receive_purchase_order` also accepts an optional `cropYear`,
 a whole year from 1900 to 2100, recorded on the lot. Omit it to leave the lot's crop year as it is.
 
+For a new receipt, send each counted line's optional, nonnegative `qtyDue` as the quantity still due
+shown by `get_purchase_order` (`qty_open`), in purchase units. If any submitted line's due quantity
+has changed, the whole receipt is refused with `409 conflict`. A receipt or a correction can change
+the amount due, including one made by the same person in another tab. For a definitive first-send
+refusal, reload the order, re-enter the actual counts against current quantities and use a new request
+ID. A rejection on retry does not establish the original outcome: check the order and its receipts
+before retiring that saved request or sending replacement quantities. In the staff app, use
+**Retry saved request** in **Unresolved requests**; if it still conflicts, check the record before
+**Discard saved request** and **Confirm discard**. Discard does not reverse a committed receipt.
+The refreshed staff form resets entries to current defaults, even on unchanged lines; re-enter every
+count and check lots, dates, costs and destination before receiving again.
+A correct `qtyDue` still permits counting above the amount due, and omitted lines are not compared.
+Omitting `qtyDue` keeps the existing receiving behavior; an exact retry with the same request ID
+returns its saved result even if the quantity due has since changed.
+Do not send `qtyDue` on `correct_purchase_receipt`.
+
 An order that will not arrive in full is closed with a reason. `cancel_purchase_order` takes a draft or
 sent order with no receipts. `close_purchase_order_short` takes one with at least one receipt, keeps the
 received stock and releases the rest. Each is refused for the other case.
@@ -41,9 +57,12 @@ received stock and releases the rest. Each is refused for the other case.
 `get_material_requirements` returns one row per material. `required` includes firm demand and projected
 packaging; `projected` is the projected part. Both are in base units.
 
+`needed_by` is the first demand date whose running requirement exceeds on hand plus on order.
+If supply covers all demand, it keeps the first demand date. Undated ingredients pending use supply first.
+
 - Order projection nets finished goods, open run outputs and projected batch packages against open order
-  allocations. Standing allocations and our own kegs on tap hold stock but never project alone. `needed_by`
-  is the earliest open requested ship date, falling back to today.
+  allocations. Standing allocations and our own kegs on tap hold stock but never project alone. The order
+  projection's demand date is the earliest open requested ship date, falling back to today.
 - Batch projection uses each active SKU's default volume share and the brewery's days-to-package estimate.
   A non-cancelled run linked directly or through its source occupancy replaces the entire batch projection,
   even after the run closes. An unlinked tankless run cannot replace a particular batch.

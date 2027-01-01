@@ -1,5 +1,6 @@
 // lib/mgr/material-lot-trace-view.ts — pure material recall display model.
 import { formatDate } from "@/lib/date-format";
+import { bblFixed } from "@/lib/volume";
 import { batNo, runNo } from "./doc-no";
 import { toPendingBrewTurnRows, toRecipientViews, type LotTraceRecipientView, type LotTraceRowView, type LotTraceSnapshot, type PendingBrewTurn } from "./lot-trace-view";
 import { sentenceCase } from "./labels";
@@ -12,7 +13,8 @@ export type MaterialLotTraceSnapshot = {
   on_hand: number;
   pending_turns: PendingBrewTurn[];
   used: { id: string; qty: number; at: string; stage: string; batch_id: string | null; run_id: string | null }[];
-  batches: { id: string; batch_no: number; brewed_on: string | null; closed_at: string | null; in_vessel?: string | null }[];
+  batches: { id: string; batch_no: number; brewed_on: string | null; closed_at: string | null }[];
+  tanks: { occupancy_id: string; batch_id: string; batch_no: number; vessel: string; bbl: number; packaging_pending_on: string | null }[];
   runs: { id: string; run_no: number; closed_at: string | null }[];
   lots: { id: string; code: string; packaged_on: string; brand: string }[];
   movements: RecipientMovement[];
@@ -23,6 +25,7 @@ export type MaterialLotTraceSnapshot = {
 export type MaterialLotTraceViewModel = {
   title: string; detail: string; balance: string; backHref?: string;
   pendingTurns: LotTraceRowView[];
+  tanks: LotTraceRowView[];
   uses: { id: string; title: string; detail: string; href?: string }[];
   lots: { id: string; title: string; detail: string; href?: string }[];
   recipients: LotTraceRecipientView[]; note: string;
@@ -35,6 +38,12 @@ export function toMaterialLotTraceViewProps(snapshot: MaterialLotTraceSnapshot, 
   return {
     title: snapshot.lot.code, backHref,
     pendingTurns: toPendingBrewTurnRows(snapshot.pending_turns),
+    tanks: snapshot.tanks.map(tank => ({
+      key: tank.occupancy_id,
+      title: `${batNo(tank.batch_no)} · ${tank.vessel}`,
+      detail: tank.packaging_pending_on ? "Emptied, awaiting packaging counts" : undefined,
+      trailing: bblFixed(tank.bbl),
+    })),
     detail: [snapshot.lot.material, snapshot.lot.vendor, snapshot.lot.received_on && `received ${formatDate(snapshot.lot.received_on)}`].filter(Boolean).join(" · "),
     balance: `${Number(snapshot.on_hand)} ${snapshot.lot.unit} recorded on hand`,
     uses: snapshot.used.map(use => {
@@ -44,7 +53,7 @@ export function toMaterialLotTraceViewProps(snapshot: MaterialLotTraceSnapshot, 
         href: backHref && href && canOpen(roles, href) ? href : undefined,
         title: use.batch_id ? batNo(batches.get(use.batch_id)!.batch_no) : use.run_id ? runNo(runs.get(use.run_id)!.run_no) : "Unlinked consumption",
         detail: [ `${Number(use.qty)} ${snapshot.lot.unit}`, sentenceCase(use.stage), formatDate(use.at, timeZone),
-          use.batch_id ? batches.get(use.batch_id)!.in_vessel ?? (batches.get(use.batch_id)!.closed_at ? "Completed" : "No current vessel") : null,
+          use.batch_id && batches.get(use.batch_id)!.closed_at ? "Completed" : null,
         ].filter(Boolean).join(" · "),
       };
     }),

@@ -14,6 +14,30 @@ async function connected(breweryId: string, merchantId = `merchant-${crypto.rand
 }
 
 describe("Square explicit mapping", () => {
+  it("lists the newest 100 of 150 sales from one ingestion in descending sale time", async () => {
+    const brewery = await makeBrewery();
+    const connectionId = await connected(brewery.id);
+    const ctx = await makeStaffCtx(brewery.id, "admin");
+    const idPrefix = crypto.randomUUID().slice(0, 24);
+    const sales = Array.from({ length: 150 }, (_, index) => ({
+      id: `${idPrefix}${String(index).padStart(12, "0")}`,
+      brewery_id: brewery.id, connection_id: connectionId, external_order_id: `RECENT-${index}`,
+      external_line_id: "line", source_version: 1, fact_kind: "sale", fact_status: "accepted",
+      ingested_at: "2030-01-01T00:00:00Z",
+      sold_at: new Date(Date.UTC(2026, 8, 1, index)).toISOString(), qty: 1, source_quantity: "1",
+    }));
+    expect((await admin.from("pos_sales").insert(sales)).error).toBeNull();
+
+    const listing = await runCommand("list_pos_sales", {}, ctx) as {
+      sales: Array<{ externalOrderId: string; soldAt: string }>;
+    };
+    expect(listing.sales.map(sale => ({
+      externalOrderId: sale.externalOrderId, soldAt: new Date(sale.soldAt).toISOString(),
+    }))).toEqual(sales.slice(-100).reverse().map(sale => ({
+      externalOrderId: sale.external_order_id, soldAt: sale.sold_at,
+    })));
+  });
+
   it("marks a recent old fact historical when the durable newer revision is outside the recent page", async () => {
     const brewery = await makeBrewery();
     const connectionId = await connected(brewery.id);

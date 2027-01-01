@@ -89,7 +89,9 @@ never copy it into a second place.
   attempt is recorded.
 - An unknown outcome replays the frozen body, and a menu replay covers only its saved
   manifest. A known version conflict needs a new snapshot of the current object. A
-  missing or malformed owned object rejects its attempt.
+  missing or malformed owned object rejects its attempt. Only a confirmed missing
+  parent releases its current ownership link; sales retain their mappings and
+  publication history. Missing variations are recreated only when offered.
 - A definitive child rejection records every child outcome, so corrected work can
   start. An uncertain child keeps the manifest recoverable.
 - The catalog generation advances with a successful snapshot commit. A newer catalog
@@ -233,8 +235,8 @@ a gap to close, not a convention to trust.
      one table grant, so there is no customer SELECT policy on `breweries`,
      `invoices`, `order_events`, `shipments`, `deliveries` (#754), `orders`,
      `order_lines`, `order_deposit_lines`, `skus` (#788), `customers`, `brands`,
-     `formats` or `channel_prices` (#793). Buyers read the `portal_*` projections,
-     which omit QuickBooks bookkeeping, write-off attribution, event payloads, staff
+     `formats`, `channel_prices` (#793) or `invoice_questions` (#2865). Buyers read the
+     `portal_*` projections, which omit QuickBooks bookkeeping, write-off attribution, event payloads, staff
      ids, `ttb_registry_no` and `settings`. Deliveries have no portal projection.
      `sku_prices` returns no customer rows, because it is `security_invoker` over
      `skus`. Membership discovery uses `portal_customers` too, not a base-table embed.
@@ -395,6 +397,40 @@ no status columns that won't be kept accurate. Full rationale:
 
 *Enforced by:* `tests/schema-rls-indexes.test.ts`, which also explains
 `portal_availability` and expects both index-only scans.
+
+A function that writes stock takes its locks in this order. Two functions that
+disagree deadlock, and one person's save is refused (#2822).
+
+1. The ledgers, through `private.lock_ledger`: `inventory_movements`, then
+   `material_movements`, then `keg_events`. Skip the ones it does not write.
+2. The document number. Inserting a numbered document, such as an invoice or a
+   packaging run, locks that brewery's `brewery_counters` row until commit.
+
+A function that changes an existing order locks that order before any record the
+order names. Placing a portal order (`portal_submit_quote`) then locks, in this
+order: customer, ship-to, brewery, QuickBooks connection, sale channel, source
+location, SKUs, brands, formats, prices, keg pools, batches, releases. Rows of
+one table go by id (#2798).
+
+Lock a record that others only refer to with `for no key update`, not
+`for update`. Both stop an edit, a delete and a second buyer. Only `for update`
+also stops every insert that names the record, and every delete that checks
+whether the record is in use. That wait causes deadlocks.
+An update of several rows locks them in no fixed sequence, so lock them by id
+first.
+
+A function that cannot lock beers and packages in that order first takes the
+brewery `for share`, which waits for a portal order being placed. Matching
+Square sales and raising an order line do this. So does `update_sku`: it locks
+the brand before the SKU so concurrent package edits cannot exceed the brand's
+total share limit (#2927).
+Ask MGR stock approvals also take this lock: they must lock a case before
+reading its component packs, even when checkout locks the packs first (#2929).
+
+*Enforced by:* `tests/return-ship-deadlock.test.ts` for a return against a
+shipment, `tests/portal-submit-locks.test.ts` for placing a portal order, and
+`tests/portal-adjust-deadlock.test.ts` for raising an order line. Add a
+concurrent-session test for each new pair.
 
 ## Working files
 

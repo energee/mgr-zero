@@ -78,7 +78,17 @@ while beer refused at a stop, on an invoice issued at shipment, still awaits its
 ordinary credit above `qty_returnable` is refused with `bad_request`. Keg deposit lines have
 no refusal, so both quantities match.
 
-`get_invoice_return_sources` includes `shell` on movements for returnable kegs
+Keg beer must return in whole kegs, whether or not it has a returnable pool.
+This rule applies to each shipped source, not just the total on the invoice line.
+A source with a legacy fractional remaining quantity still accepts fractions.
+For an older invoice without a shipment, the SKU's package type and the line's
+remaining uncredited quantity decide the same rule.
+Cases, cans and bottles accept up to two decimal places. Deposit refunds always use whole kegs.
+
+`get_invoice_return_sources` lists only sources with beer left to return.
+`qty_returnable` is the quantity shipped less earlier returns, counting damaged
+beer once. Use it for the source limit and the legacy fractional-keg exception.
+`qty` remains the original signed shipment quantity. The result includes `shell` on movements for returnable kegs
 recorded at shipment. Match its `order_line_id`, `pool_id` and `keg_size` to the
 deposit line's `order_line_id`, `keg_pool_id` and `keg_size`. Unlike the Return
 form, `return_shipment` does not fill in a refund. Include the deposit line
@@ -180,6 +190,16 @@ above zero, or revenue is zero, `margin_pct` is `null`. `has_sale_movements` rep
 sale-removal movements exist for the order, and stays `true` after every unit is returned. It is
 `false` for an order that has not shipped or a historical order recorded without movements. Do
 not infer missing movements from zero totals. Taproom transfers are not sales.
+
+`get_order` returns `sourceOnHand` as physical stock at the fulfillment source and
+`sourceTransferCommitted` as beer promised on open outgoing stock transfers. Both
+arrays contain `{ sku_id, qty }` for this order's SKUs. Subtract the committed
+quantity from on-hand when reviewing a source shortage; a missing row counts as
+zero. Submitted transfers commit the requested quantity. Picked and in-transit
+transfers commit the picked quantity capped at requested, with omitted picks
+counting zero. Received and cancelled transfers commit nothing. Incoming
+transfers add stock only on receipt. These commitments do not reduce brewery-wide
+`atp`, and a source shortage does not block confirmation.
 
 `get_order` lines carry `bbl_per_unit`, the barrels in one unit of the line's format, left out
 when the format has no volume yet. `eventSkus` names the SKUs that an earlier order change
@@ -375,7 +395,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `command` · admin, sales
 
-Credit an invoice up to each line's qty_returnable: negative lines at original prices + return_in movements. Use return_shipment with refusedDeliveryId for refused beer. Full returnable kegs coming back with beer also post Returned shells; deposit-only refunds do not
+Credit an invoice up to each line's qty_returnable: negative lines at original prices + return_in movements. Use return_shipment with refusedDeliveryId for refused beer. Full returnable kegs coming back with beer post Returned shells up to the customer's recorded holding for that pool and size, without reducing the beer credit; deposit-only refunds do not
 
 | Field | Type | Required |
 | --- | --- | --- |
@@ -455,7 +475,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `query` · admin, warehouse, sales
 
-Original shipped movements available as explicit return identities, with shell for returnable kegs recorded at shipment
+Shipped sources with beer left to return: qty_returnable is the shipped quantity less earlier returns, qty remains the original signed movement quantity, and fully returned sources are omitted; includes shell for returnable kegs recorded at shipment
 
 | Field | Type | Required |
 | --- | --- | --- |
@@ -473,7 +493,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `query` · admin, sales, warehouse
 
-One order with lines (each SKU with its brand name and alias, and format name, package facts and pallet fit, and its barrels per unit), keg deposits, events, the names of SKUs only the events mention, shipment with its invoice, brewery ATP, and on-hand stock at its fulfillment source
+One order with lines (each SKU with its brand name and alias, and format name, package facts and pallet fit, and its barrels per unit), keg deposits, events, the names of SKUs only the events mention, shipment with its invoice, brewery ATP, physical on-hand stock and open outgoing stock-transfer commitments at its fulfillment source
 
 | Field | Type | Required |
 | --- | --- | --- |

@@ -95,7 +95,7 @@ describe("Confirm order view loop", () => {
       sourceOnHand: [{ sku_id: orderSubmittedRidgeline.lines[0].sku_id, qty: 0 }],
     });
     expect(model.lines[0].qty).toBe(4);
-    expect(model.lines[0].detail).toContain("0 at Warehouse · 5 available, all locations");
+    expect(model.lines[0].detail).toContain("0 on hand at Warehouse · 5 available, all locations");
     expect(model.lines[0].tone).toBe("w");
     expect(model.shortageNote).toMatch(/Add stock at Warehouse.*the full quantity cannot be picked there/i);
     expect(model.shortageNote).not.toMatch(/another location/i);
@@ -109,7 +109,7 @@ describe("Confirm order view loop", () => {
       atp: [{ sku_id: sku.sku_id, qty: 3 }],
       sourceOnHand: [{ sku_id: sku.sku_id, qty: 3 }],
     });
-    expect(model.lines[0].detail).toMatch(/3 at Warehouse/);
+    expect(model.lines[0].detail).toMatch(/3 on hand at Warehouse/);
     expect(model.shortageNote).toMatch(/Short at Warehouse: .*Add stock at Warehouse.*the full quantity cannot be picked there/i);
     expect(model.shortageNote).not.toMatch(/another location/i);
   });

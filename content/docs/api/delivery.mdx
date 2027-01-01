@@ -35,7 +35,7 @@ original order, with everything still refused.
 
 On an on-delivery invoice the call adds the beer to the stop's invoice at the order's
 prices, or creates that invoice after a full refusal. If that invoice was sent to
-QuickBooks, paid, credited, written off or is dated in a filed period, the call returns
+QuickBooks, paid, credited, written off or is dated in or before a filed period, the call returns
 `400 bad_request` with the reason and changes nothing.
 
 `get_delivery_stop` returns the `refused` and `corrected` quantity of each line,
@@ -77,7 +77,7 @@ completed request; a new `closed` request is refused.
 
 `command` · admin, warehouse
 
-Physically check in refused beer that needs no credit: on-delivery shipments or voided, deleted or written-off invoices. Live invoices billed at ship require Return and credit. Full returnable kegs also post Returned shells; damaged quantities post loss
+Physically check in refused beer that needs no credit: on-delivery shipments or voided, deleted or written-off invoices. Live invoices billed at ship require Return and credit. Full returnable kegs post Returned shells up to the customer's recorded holding for that pool and size, without blocking beer check-in; damaged quantities post loss
 
 | Field | Type | Required |
 | --- | --- | --- |
@@ -260,7 +260,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `command` · admin, sales
 
-Return shipped beer at invoice prices and its destination, posting damaged beer to loss and full-keg shells as Returned. Ordinary returns are limited to each line's qty_returnable. Use refusedDeliveryId for outstanding refusals billed at shipment only while the invoice is live and not written off, including the one-way keg fee. For voided, deleted or written-off invoices use check_in_refused_return without a credit. Deposit-only refunds need no location or reason; returnEmptyKegs optionally checks empties into locationId and binId with the refund atomically
+Return shipped beer at invoice prices and its destination, posting damaged beer to loss and full-keg shells as Returned up to the customer's recorded holding for that pool and size, without reducing the beer credit. Ordinary returns are limited to each line's qty_returnable. Use refusedDeliveryId for outstanding refusals billed at shipment only while the invoice is live and not written off, including the one-way keg fee. For voided, deleted or written-off invoices use check_in_refused_return without a credit. Deposit-only refunds need no location or reason; returnEmptyKegs optionally checks empties into locationId and binId with the refund atomically
 
 | Field | Type | Required |
 | --- | --- | --- |
