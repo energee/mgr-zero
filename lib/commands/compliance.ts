@@ -320,7 +320,7 @@ async function todayAndBooksOpened(ctx: Ctx) {
 }
 
 defineQuery({
-  name: "list_compliance_reports", description: "Filed snapshots, newest period first, optionally one jurisdiction and exact period, or all snapshots overlapping a complete period when overlapping is true, plus the brewery's today and books-opened date; which recent periods hold activity is list_compliance_active_periods",
+  name: "list_compliance_reports", description: "Filed snapshots, newest period first, optionally one jurisdiction and exact period, or all snapshots overlapping a complete period when overlapping is true, plus the brewery's today and books-opened date; activity for displayed periods is list_compliance_active_periods",
   roles: [...ROLES], input: period.partial().extend({
     overlapping: z.boolean().optional().describe("Return snapshots sharing any day with periodStart through periodEnd; requires both dates"),
   }).refine(i => !i.overlapping || Boolean(i.periodStart && i.periodEnd), {
@@ -350,17 +350,23 @@ defineQuery({
 // Its own query because the activity scan is the slowest compliance read, and
 // only the Compliance list needs it; Settings and a period page do not (#1491).
 defineQuery({
-  name: "list_compliance_active_periods", description: "The keys of the recent month, quarter and year periods holding any row the period report reads (a finished-goods movement, cellar removal or invoice line); a recent period not listed has no activity",
-  roles: [...ROLES], input: z.object({}),
-  handler: async (ctx) => {
+  name: "list_compliance_active_periods", description: "The keys of the requested month, quarter and year periods holding any row the period report reads (a finished-goods movement, cellar removal or invoice line); an inspected period not listed has no activity. Omit periods to inspect recent periods of every cadence",
+  roles: [...ROLES], input: z.object({
+    periods: z.array(z.string().refine(key => periodRange(key) !== null, "Use a calendar month, quarter or year key")).optional()
+      .describe("The displayed period keys to inspect, including older unfiled periods; an empty list scans nothing"),
+  }),
+  handler: async (ctx, i) => {
     const { today, booksOpenedOn } = await todayAndBooksOpened(ctx);
-    // The periods the Compliance list shows (#1209); a period is active when one of its months holds report activity.
-    const recent = CADENCES.flatMap((cadence) => recentPeriods(today, cadence, booksOpenedOn)).map((key) => ({ key, ...periodRange(key)! }));
+    const keys = i.periods ?? CADENCES.flatMap((cadence) => recentPeriods(today, cadence, booksOpenedOn));
+    const periods = [...new Set(keys)].map((key) => ({ key, ...periodRange(key)! })).filter(p => p.periodStart <= today);
+    if (periods.length === 0) return [];
+    const start = periods.reduce((day, p) => p.periodStart < day ? p.periodStart : day, today);
+    const end = periods.reduce((day, p) => p.periodEnd > day ? p.periodEnd : day, periods[0].periodEnd);
     // The function returns '{}', never null, for a range with no activity.
-    const months = recent.length === 0 ? [] : await unwrap(ctx.db.rpc("list_compliance_active_months", {
-      p_brewery: ctx.breweryId, p_start: recent.map((p) => p.periodStart).sort()[0], p_end: today,
+    const months = await unwrap(ctx.db.rpc("list_compliance_active_months", {
+      p_brewery: ctx.breweryId, p_start: start, p_end: end < today ? end : today,
     })) as string[];
-    return recent.filter((p) => months.some((m) => m >= p.periodStart && m <= p.periodEnd)).map((p) => p.key);
+    return periods.filter((p) => months.some((m) => m >= p.periodStart && m <= p.periodEnd)).map((p) => p.key);
   },
 });
 

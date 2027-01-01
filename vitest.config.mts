@@ -118,6 +118,8 @@ const pureTests = [
   "tests/price-group-suggestion.test.ts",
   "tests/suggestion-key.test.ts",
   "tests/compliance-period.test.ts",
+  "tests/compliance-history.test.ts",
+  "tests/compliance-history-page.test.ts",
   "tests/reporting-basis-view.test.ts",
   "tests/confirm-destructive.test.ts",
   "tests/disabled-action-reasons.test.ts",

@@ -29,7 +29,7 @@ export type ShippingSnapshot = ShipSnapshot & { order: ShipSnapshot["order"] & {
  *  each line shipped short (the server refuses one without). */
 export function buildShipLines(lines: ShippingSnapshot["lines"], qtys: Record<string, string>, allocations: ShipmentAllocations, available: ShipSources, reasons: Record<string, string> = {}) {
   return lines.map(line => ({
-    lineId: line.id, qty: Number(qtys[line.id]), ordered: Number(line.qty_ordered),
+    lineId: line.id, qty: Number(qtys[line.id]), ordered: Number(line.qty_ordered), picked: Number(line.qty_picked),
     shortReason: shipsShort(line, Number(qtys[line.id])) ? reasons[line.id]?.trim() || undefined : undefined,
     sources: Number(qtys[line.id]) === 0 ? [] : (allocations[line.id] ?? []).map(row => {
       const source = available.stock.find(stock => `${stock.bin_id}:${stock.lot_id ?? ""}` === row.key && stock.stock_id === line.sku_id);
