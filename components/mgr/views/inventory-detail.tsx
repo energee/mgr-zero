@@ -12,7 +12,7 @@ import { HistoryNavigation, type HistoryNavigationProps } from "./history-naviga
 
 /** Record movement requires permission. Name the source document unless movementAction already links to it. */
 export function InventoryDetailView({ model, headerAction, movementAction, footer, pagination, roles = [] }: {
-  model: InventoryDetailViewModel; headerAction?: ReactNode; movementAction?: (movement: InventoryMovement) => ReactNode; footer?: ReactNode; pagination?: HistoryNavigationProps; roles?: readonly StaffRole[];
+  model: InventoryDetailViewModel; headerAction?: ReactNode; movementAction?: (movement: InventoryMovement, name: string) => ReactNode; footer?: ReactNode; pagination?: HistoryNavigationProps; roles?: readonly StaffRole[];
 }) {
   return <>
     {E.back("Finished goods", model.sku.name, headerAction !== undefined ? headerAction : E.btn("Record movement"), model.backHref)}
@@ -21,7 +21,11 @@ export function InventoryDetailView({ model, headerAction, movementAction, foote
     {E.ttl("On hand by location")}
     {model.onHand.length ? model.onHand.map(row => <div key={row.location_id} className="[&_[data-slot=item-description]]:line-clamp-none">{E.row(row.locations?.name ?? row.location_id, row.detail, String(row.qty))}</div>) : E.blank("No inventory recorded yet")}
     {E.ttl("Movement history")}
-    {model.movements.length ? model.movements.map(m => {
+    {model.movements.length ? model.movements.map((m, index) => {
+      const title = `${Number(m.qty) > 0 ? "+" : ""}${m.qty} · ${movementTypeLabel(m)}`;
+      const time = formatDateTime(m.created_at, model.timeZone);
+      // Even identical movements recorded together have distinct positions in the history.
+      const position = ((pagination?.currentPage ?? 1) - 1) * (pagination?.limit ?? 0) + index + 1;
       let lotCode: ReactNode = "Untracked";
       if (m.lot_id) {
         const href = `/compliance/lots/${m.lot_id}`;
@@ -30,10 +34,10 @@ export function InventoryDetailView({ model, headerAction, movementAction, foote
           : <span className="whitespace-nowrap">{m.lots?.code ?? "—"}</span>;
       }
       return <div key={m.id} id={`movement-${m.id}`}>
-      {E.row(`${Number(m.qty) > 0 ? "+" : ""}${m.qty} · ${movementTypeLabel(m)}`, "", movementAction?.(m), "", undefined, <>
+      {E.row(title, "", movementAction?.(m, `${title} · ${m.locations?.name ?? m.location_id} · ${time} · row ${position}`), "", undefined, <>
         {/* A lot code never breaks at its hyphens on a phone. */}
         <p className="text-sm">{m.locations?.name ?? "—"} · {m.bins?.name ?? "—"} · {lotCode} · {bblFixed(m.bbl)}{m.tax_treatment ? ` · ${sentenceCase(m.tax_treatment)}` : ""}{m.dest_state ? ` · ${m.dest_state}` : ""}</p>
-        <p className="text-xs text-muted-foreground">{formatDateTime(m.created_at, model.timeZone)}{countsOn(m, model.timeZone)}{m.note ? ` · ${m.note}` : ""}{m.ref_label && !(movementAction && opensSource(m)) ? ` · ${m.ref_label}` : ""}</p>
+        <p className="text-xs text-muted-foreground">{time}{countsOn(m, model.timeZone)}{m.note ? ` · ${m.note}` : ""}{m.ref_label && !(movementAction && opensSource(m)) ? ` · ${m.ref_label}` : ""}</p>
       </>)}
     </div>;
     }) : E.blank("No movements recorded yet")}
