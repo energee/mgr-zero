@@ -31,7 +31,7 @@ export const WORK_LABELS: Record<string, string> = Object.fromEntries(
   Object.entries(WORK_HREFS).map(([chip, href]) => [chip, chipLabel(chip, href)]),
 );
 
-export const WORK_FILTER_LABELS = { ...WORK_LABELS, all: "All tasks" };
+export const WORK_FILTER_LABELS: Record<string, string> = { ...WORK_LABELS, all: "All tasks" };
 
 /** An empty filter describes only the queue, not the full document lists. */
 export function workEmpty(chip: string): EmptyState {
@@ -85,7 +85,7 @@ function workOverdue(row: WorkRow, { timeZone, now }: WorkClock): boolean {
   return Boolean(row.orderId || row.kind === "batches" || row.kind === "runs" || row.kind === "routes") && pastDueDay(row.dueAt, timeZone, today);
 }
 
-export function workFromQuery(rows: WorkRow[], defaults: WorkKind[], clock: WorkClock): WorkViewModel {
+export function workFromQuery(rows: WorkRow[], defaults: WorkKind[], clock: WorkClock, chips: readonly string[] = WORK_CHIPS): WorkViewModel {
   const icons: Record<WorkKind, NonNullable<WorkRowView["icon"]>> = { orders: "package", transfers: "package", batches: "thermo", runs: "package", POs: "truck", routes: "route" };
   const tasks = rows.map((row): WorkRowView => {
     const overdue = workOverdue(row, clock);
@@ -101,7 +101,9 @@ export function workFromQuery(rows: WorkRow[], defaults: WorkKind[], clock: Work
       icon: row.batchId ? "beer" : icons[row.kind],
     };
   });
-  return { ...toWorkViewProps({ rows: tasks }), defaults };
+  const workChips = WORK_FILTER_CHIPS.filter(name => chips.includes(name) && (name === "all" || defaults.includes(name)));
+  const workHrefs = Object.fromEntries(Object.entries(WORK_HREFS).filter(([name]) => chips.includes(name)));
+  return { ...toWorkViewProps({ rows: tasks }), workChips, workHrefs, defaults };
 }
 
 export function filterWorkRows(model: WorkViewModel, chip: string) {

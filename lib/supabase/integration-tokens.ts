@@ -44,6 +44,7 @@ export type SquareSalesSyncStart = {
   credentialVersion: number;
   startsAt: string;
   endsAt: string;
+  resumeFrom: string | null;
   locationsCaptured: boolean;
   locationIds: string[];
   locationOffset: number;
@@ -366,6 +367,7 @@ function squareSalesStart(data: unknown): SquareSalesSyncStart {
   if (!row || typeof row.actorId !== "string" || typeof row.requestId !== "string"
     || typeof row.connectionId !== "string" || typeof row.merchantId !== "string"
     || typeof row.credentialVersion !== "number" || typeof row.startsAt !== "string" || typeof row.endsAt !== "string"
+    || (row.resumeFrom !== null && typeof row.resumeFrom !== "string")
     || typeof row.locationsCaptured !== "boolean" || !Array.isArray(row.locationIds)
     || row.locationIds.some((id) => typeof id !== "string") || typeof row.locationOffset !== "number"
     || (row.cursor !== null && typeof row.cursor !== "string") || typeof row.pages !== "number") {
@@ -425,10 +427,12 @@ export async function recordSquareSalesPage(
   const row = data as Record<string, unknown> | null;
   if (row?.complete === true) return row as SquareSalesSyncResult;
   if (!row || row.complete !== false || !Array.isArray(row.locationIds) || typeof row.locationOffset !== "number"
+    || typeof row.startsAt !== "string" || (row.resumeFrom !== null && typeof row.resumeFrom !== "string")
     || (row.cursor !== null && typeof row.cursor !== "string") || typeof row.pages !== "number") {
     throw new Error("Square sales continuation was invalid");
   }
-  return { ...start, locationIds: row.locationIds as string[], locationOffset: row.locationOffset,
+  return { ...start, startsAt: row.startsAt, resumeFrom: row.resumeFrom as string | null,
+    locationIds: row.locationIds as string[], locationOffset: row.locationOffset,
     cursor: row.cursor as string | null, pages: row.pages };
 }
 
@@ -718,6 +722,15 @@ export async function freezeQboPushTax(ctx: Ctx, pushId: string, decision: QboTa
   if (typeof decision === "string") throw new CommandError(decision, 400);
   if (!data) throw new Error("QuickBooks tax confirmation failed");
   return data as { requestBody: string; providerRequestId: string };
+}
+
+/** Records that MGR is about to send a push it had not sent before. Throws when the push was started over or finished meanwhile. */
+export async function beginQboPushSend(ctx: Ctx, pushId: string) {
+  const { error } = await createAdminClient().rpc("begin_qbo_push_send", {
+    p_brewery: ctx.breweryId, p_push: pushId, p_actor: ctx.userId,
+  });
+  if (error?.code === "MG409") throw new CommandError(error.message, 409, "conflict");
+  if (error) throw new Error("QuickBooks push could not be marked as sent");
 }
 
 export async function finishQboPush(ctx: Ctx, input: {

@@ -11,6 +11,7 @@ import type { QboOAuthClient } from "@/lib/qbo";
 import type { Database } from "@/lib/supabase/database";
 
 const expectedIdentity = z.object({ actorId: z.string().uuid(), customerId: z.string().uuid() }).optional();
+const expectedLines = z.record(z.string().uuid(), z.number().positive()).optional().describe("The complete order-line ID to ordered quantity map from portal_order. Required when saving or placing an existing draft; omit only for a new cart or to replay a completed legacy request.");
 function assertExpectedIdentity(ctx: Ctx, expected: z.infer<typeof expectedIdentity>) {
   if (expected && (expected.actorId !== ctx.userId || expected.customerId !== ctx.customerId)) {
     throw new CommandError("The signed-in account changed. Sign back in to the original account to retry this order.", 403, "permission_denied");
@@ -94,12 +95,12 @@ defineCommand({
   name: "portal_submit_quote", description: "Portal: atomically submit an unchanged reviewed quote as a new or existing draft order",
   compensation: "A buyer cannot take it back; brewery staff reverse it with cancel_order.",
   roles: "customer",
-  input: z.object({ quoteId: z.string().uuid(), orderId: z.string().uuid().optional(), expectedIdentity }),
+  input: z.object({ quoteId: z.string().uuid(), orderId: z.string().uuid().optional(), expectedLines, expectedIdentity }),
   handler: (ctx, i, execution) => {
     assertExpectedIdentity(ctx, i.expectedIdentity);
     return unwrap(ctx.db.rpc("portal_submit_quote", {
       p_brewery: ctx.breweryId, p_customer: requireCustomer(ctx), p_quote: i.quoteId,
-      p_order: i.orderId ?? null, p_request_id: execution.requestId,
+      p_order: i.orderId ?? null, p_request_id: execution.requestId, p_expected_lines: i.expectedLines,
     }));
   },
 });
@@ -129,14 +130,14 @@ defineCommand({
   name: "portal_update_draft_order", description: "Portal: replace a draft order's lines and header fields before submitting it",
   compensation: "Reverse with portal_update_draft_order and the previous values.",
   roles: "customer",
-  input: z.object({ orderId: z.string().uuid(), shipToId: z.string().uuid().optional(), poNumber: z.string().optional(), note: z.string().optional(), requestedShipDate: isoDate.nullable().optional(), expectedIdentity, lines }),
+  input: z.object({ orderId: z.string().uuid(), shipToId: z.string().uuid().optional(), poNumber: z.string().optional(), note: z.string().optional(), requestedShipDate: isoDate.nullable().optional(), expectedLines, expectedIdentity, lines }),
   handler: (ctx, i, execution) => {
     assertExpectedIdentity(ctx, i.expectedIdentity);
     return unwrap(ctx.db.rpc("update_draft_order", {
       p_expected_brewery: ctx.breweryId, p_expected_customer: requireCustomer(ctx),
       p_order: i.orderId, p_ship_to: i.shipToId ?? null, p_requested: i.requestedShipDate ?? null, p_clear_requested: i.requestedShipDate === null,
       p_po: i.poNumber ?? null, p_note: i.note ?? null,
-      p_lines: rpcLines(i.lines), p_request_id: execution.requestId,
+      p_lines: rpcLines(i.lines), p_request_id: execution.requestId, p_expected_lines: i.expectedLines,
     }));
   },
 });
@@ -163,7 +164,7 @@ defineCommand({
 });
 
 defineQuery({
-  name: "portal_catalog", description: "Portal: orderable SKUs with the caller's prices and their offers: badge is the packaged-stock availability (null when the SKU is not orderable from stock) and releases are the open releases, each with its ships-from and order-by dates, its own badge, fromBatch (true for a release from a planned batch, which the Pre-order page lists; false for one from packaged stock), bblPerUnit (the package's barrels), and the buyer's ceiling when one applies: limitLeftBbl (barrels of that batch still open to them, null when none or lifted) and limitLiftsOn, and lbPerBbl (pounds a barrel of that batch weighs by its latest gravity reading, null before one); bblPerUnit (the package's barrels) and packagingLb (pounds the package adds to the beer) give a unit's weight, and heightIn is how tall one keg stands or one case sits in a layer (null when not set); packageType, kegSize, unitsPerCase and palletFit (advisory: how many fill one pallet unit) describe its package; product is the brand, brandAlias its alias (null when none) and formatName the format, which name the line. A SKU with no open offer is left out",
+  name: "portal_catalog", description: "Portal: orderable SKUs with the caller's prices and their offers: badge is the packaged-stock availability (null when the SKU is not orderable from stock) and releases are the open releases, each with its ships-from and order-by dates, its own badge, fromBatch (true for a release from a planned batch, which the Pre-order page lists; false for one from packaged stock), batchId (that batch, whose releases share the ceiling; null for stock), bblPerUnit (the package's barrels), and the buyer's ceiling when one applies: limitLeftBbl (barrels of that batch still open to them, null when none or lifted) and limitLiftsOn, and lbPerBbl (pounds a barrel of that batch weighs by its latest gravity reading, null before one); bblPerUnit (the package's barrels) and packagingLb (pounds the package adds to the beer) give a unit's weight, and heightIn is how tall one keg stands or one case sits in a layer (null when not set); packageType, kegSize, unitsPerCase and palletFit (advisory: how many fill one pallet unit) describe its package; product is the brand, brandAlias its alias (null when none) and formatName the format, which name the line. A SKU with no open offer is left out",
   roles: "customer",
   input: z.object({}),
   handler: async (ctx) => {
@@ -194,7 +195,7 @@ defineQuery({
       unitPriceCents: p.unit_price_cents, badge: badges.get(p.sku_id) ?? null,
       packageType: p.package_type, kegSize: p.keg_size, unitsPerCase: p.units_per_case, palletFit: p.pallet_fit, palletFitMixed: p.pallet_fit_mixed,
       bblPerUnit: p.bbl_per_unit == null ? null : Number(p.bbl_per_unit), packagingLb: Number(p.packaging_lb), heightIn: p.height_in == null ? null : Number(p.height_in),
-      releases: (offers.get(p.sku_id) ?? []).map(r => ({ releaseId: r.release_id, shipsFrom: r.ships_from, ordersCloseOn: r.orders_close_on, badge: r.badge, fromBatch: r.from_batch,
+      releases: (offers.get(p.sku_id) ?? []).map(r => ({ releaseId: r.release_id, shipsFrom: r.ships_from, ordersCloseOn: r.orders_close_on, badge: r.badge, fromBatch: r.from_batch, batchId: r.batch_id,
         bblPerUnit: r.bbl_per_unit == null ? null : Number(r.bbl_per_unit), limitLeftBbl: r.limit_left_bbl == null ? null : Number(r.limit_left_bbl), limitLiftsOn: r.limit_lifts_on,
         lbPerBbl: r.lb_per_bbl == null ? null : Number(r.lb_per_bbl) })),
     }));
@@ -214,12 +215,11 @@ defineQuery({
 });
 
 defineQuery({
-  name: "portal_suggested_order", description: "Portal: the buyer's usual quantity of each open batch release, following their recent buying: an average of their last six order lines from the past 180 days in which the latest counts most, of the same style and package when they have ordered it and otherwise of the package alone, less what they already ordered on the release and never more than is left; lastOn is the date of the latest order it drew on, and releases with nothing to suggest are left out",
+  name: "portal_suggested_order", description: "Portal: usual quantities from the buyer's last six order lines within 180 days, newest weighted most, matching style and package or otherwise package alone, less purchases on the release. Ship dates are alternatives: packages on each date jointly fit the shared batch availability after subtracting cart selections. Selected SKUs and zero suggestions are omitted. lastOn is the latest historical order date; canRoundUp permits layer rounding within that date's remaining availability. Exact pool availability is never returned. Combined carts and submissions still require validation",
   roles: "customer",
-  input: z.object({}),
-  handler: async (ctx) => {
-    // canRoundUp: the release has a whole layer to spare, so the portal may round the suggestion up to a full layer.
-    const rows = await unwrap(ctx.db.rpc("portal_suggested_order", { p_customer: requireCustomer(ctx) })) as { release_id: string; sku_id: string; qty: number; last_on: string; can_round_up: boolean }[];
+  input: z.object({ cart: z.array(lines.element).default([]).describe("Current positive cart selections across all ship dates, including stock lines; omit for an empty cart. Refresh suggestions whenever quantities or selected releases change") }),
+  handler: async (ctx, input) => {
+    const rows = await unwrap(ctx.db.rpc("portal_suggested_order", { p_customer: requireCustomer(ctx), p_cart: rpcLines(input.cart) })) as { release_id: string; sku_id: string; qty: number; last_on: string; can_round_up: boolean }[];
     return rows.map(r => ({ releaseId: r.release_id, skuId: r.sku_id, qty: Number(r.qty), lastOn: r.last_on, canRoundUp: r.can_round_up }));
   },
 });
@@ -255,10 +255,19 @@ defineQuery({
 });
 
 defineQuery({
-  name: "portal_orders", description: "Portal: the caller's orders, newest first, one page at a time; use portal_order for one order's events and shipment",
+  name: "portal_orders", description: "Portal: the caller's orders, newest first, one page at a time. Each row includes invoice_timing from its shipment (null before shipping). Subtract qty_refused from qty_shipped only for on_delivery. Use portal_order for one order's events and shipment.",
   roles: "customer",
   input: numberedHistorySchema({}),
-  handler: (ctx, i) => readHistory(ctx.db.from("portal_orders").select(`${ORDER_ROW}, order_lines`, { count: i.page === undefined ? undefined : "exact" }).eq("brewery_id", ctx.breweryId).eq("customer_id", requireCustomer(ctx)).limit(i.limit + 1), i),
+  handler: async (ctx, i) => {
+    const page = await readHistory(ctx.db.from("portal_orders").select(`${ORDER_ROW}, order_lines`, { count: i.page === undefined ? undefined : "exact" })
+      .eq("brewery_id", ctx.breweryId).eq("customer_id", requireCustomer(ctx)).limit(i.limit + 1), i);
+    if (!page.rows.length) return page;
+    // shipments.order_id is unique: each order on this page contributes at most one row.
+    const shipments = await unwrap(ctx.db.from("portal_shipments").select("order_id, invoice_timing")
+      .in("order_id", page.rows.map(row => row.id)).limit(page.rows.length));
+    const timing = new Map(shipments!.map(s => [s.order_id, s.invoice_timing]));
+    return { ...page, rows: page.rows.map(row => ({ ...row, invoice_timing: timing.get(row.id) ?? null })) };
+  },
 });
 
 defineQuery({
@@ -293,7 +302,7 @@ defineQuery({
 });
 
 defineQuery({
-  name: "get_portal_account", description: "Portal: the caller's customer, ship-tos, this login's membership, keg deposits held, palletRules (how the brewery stacks a pallet: maxLb, maxHeightIn, palletHeightIn and kegLayers, each a count per keg size), and today (the brewery's date, YYYY-MM-DD); peer portal users are never listed",
+  name: "get_portal_account", description: "Portal: the caller's customer, ship-tos with full addresses including address2, this login's membership, keg deposits held, palletRules (how the brewery stacks a pallet: maxLb, maxHeightIn, palletHeightIn and kegLayers, each a count per keg size), and today (the brewery's date, YYYY-MM-DD); peer portal users are never listed",
   roles: "customer",
   input: z.object({}),
   handler: async (ctx) => {
@@ -301,7 +310,7 @@ defineQuery({
     const [palletRules, customer, shipTos, deposits, brewery] = await Promise.all([
       unwrap(ctx.db.rpc("portal_pallet_rules", { p_customer: customerId })),
       unwrap(ctx.db.from("portal_customers").select("id, name").eq("id", customerId).single()),
-      unwrap(ctx.db.from("ship_tos").select("id, label, country, address1, city, state, zip, is_default").eq("customer_id", customerId).order("label")),
+      unwrap(ctx.db.from("ship_tos").select("id, label, country, address1, address2, city, state, zip, is_default").eq("customer_id", customerId).order("label")),
       unwrap(ctx.db.from("portal_keg_deposits").select("keg_size, kegs_on_deposit, deposit_cents").eq("customer_id", customerId)),
       // Only this brewery's explicitly configured location while it retains
       // warehouse use, matching the quote guard. Neither customer nor staff RLS
@@ -330,15 +339,18 @@ defineCommand({
 });
 
 defineQuery({
-  name: "portal_invoice", description: "Portal: one of the caller's invoices or credit memos with its lines (each with its unit price), total, the order it bills (id and order_no; null when it has no shipment), and the brewery's customer-facing phone for paying it; another customer's id is not found",
+  name: "portal_invoice", description: "Portal: one of the caller's invoices or credit memos with its lines (each with its unit price), total, the order it bills (id and order_no; null when it has no shipment), the brewery's customer-facing phone and latestQuestionOn (the brewery date of the account's latest question, or null). Another customer's id is not found.",
   roles: "customer",
   input: z.object({ invoiceId: z.string().uuid() }),
   handler: async (ctx, i) => {
     const customerId = requireCustomer(ctx);
     // RLS already scopes to the caller's customer; the customer_id filter makes a foreign id a plain not_found
-    const [row, brewery] = await Promise.all([
+    const [row, brewery, question] = await Promise.all([
       unwrap(ctx.db.from("portal_invoices").select(`${INVOICE_ROW}, shipment_id, issued_on, due_on, qbo_tax_cents, invoice_lines`).eq("id", i.invoiceId).eq("customer_id", customerId).single()),
-      unwrap(ctx.db.from("portal_brewery").select("name, customer_phone").eq("id", ctx.breweryId).single()),
+      unwrap(ctx.db.from("portal_brewery").select("name, customer_phone, timezone").eq("id", ctx.breweryId).single()),
+      unwrap(ctx.db.rpc("portal_invoice_question_rows", { p_invoice: i.invoiceId }).select("created_at")
+        .eq("customer_id", customerId)
+        .order("created_at", { ascending: false }).limit(1).maybeSingle()),
     ]);
     // .single() makes unwrap throw on zero rows; the view type is just nullable.
     const { invoice_lines: lines, shipment_id: shipmentId, ...invoice } = row!;
@@ -347,6 +359,8 @@ defineQuery({
     const order = shipment?.order_id ? await unwrap(ctx.db.rpc("portal_order_rows", { p_order: shipment.order_id }).select("id, order_no").maybeSingle()) : null;
     const localTotal = (lines as { amount_cents: number }[]).reduce((n, l) => n + l.amount_cents, 0);
     const total_cents = invoiceCurrentTotalCents(invoice as { kind: "invoice" | "credit_memo"; qbo_total_cents: number | null }, localTotal);
-    return { invoice: { ...invoice, total_cents }, lines, brewery, order };
+    const { name, customer_phone, timezone } = brewery!;
+    const latestQuestionOn = question ? breweryDate(timezone!, new Date(question.created_at)) : null;
+    return { invoice: { ...invoice, total_cents }, lines, brewery: { name, customer_phone }, order, latestQuestionOn };
   },
 });

@@ -259,6 +259,44 @@ describe("Square publication final orchestration fences", () => {
       .toEqual(["rejected", "succeeded"]);
   });
 
+  it("publishes a version-conflicted menu with the corrected input sent from a fresh page", async () => {
+    const f = await fixture();
+    let currentObject!: SquareUpsert["object"];
+    commandSquare(vi.fn<typeof globalThis.fetch>().mockImplementation(async (_input, init) => {
+      const response = success(squareUpsertSchema.parse(JSON.parse(String(init?.body))), "FRESH-PAGE-ITEM");
+      currentObject = (await response.clone().json()).catalog_object;
+      return response;
+    }));
+    await runCommand("publish_pos_menu", { posLocationId: "L1", retryConflict: true }, f.ctx, execution());
+
+    currentObject = { ...currentObject, version: 3 };
+    const conflictFetch = vi.fn<typeof globalThis.fetch>().mockImplementation(async (_input, init) => {
+      if (init?.method === "POST") {
+        return new Response(JSON.stringify({ errors: [{ code: "VERSION_MISMATCH" }] }), { status: 409 });
+      }
+      return new Response(JSON.stringify({ object: currentObject }));
+    });
+    commandSquare(conflictFetch);
+    await expect(runCommand("publish_pos_menu", { posLocationId: "L1", retryConflict: true }, f.ctx, execution()))
+      .resolves.toMatchObject({ publication: { status: "rejected", errorCode: "version_mismatch" } });
+
+    currentObject = { ...currentObject, version: 4, item_data: {
+      ...currentObject.item_data, variations: currentObject.item_data.variations.map(variation => ({ ...variation, version: 4 })),
+    } };
+    const correctedFetch = vi.fn<typeof globalThis.fetch>().mockImplementation(async (_input, init) => {
+      if (init?.method !== "POST") return new Response(JSON.stringify({ object: currentObject }));
+      const body = JSON.parse(String(init.body));
+      expect(body.object).toMatchObject({ id: "FRESH-PAGE-ITEM-V0", version: 4 });
+      return new Response(JSON.stringify({ catalog_object: { ...body.object, version: 5 } }));
+    });
+    commandSquare(correctedFetch);
+    await expect(runCommand("publish_pos_menu", { posLocationId: "L1", retryConflict: true }, f.ctx, execution()))
+      .resolves.toMatchObject({ publication: { status: "succeeded", errorCode: null }, result: { published: true } });
+    expect(correctedFetch.mock.calls.map(([, init]) => init?.method ?? "GET")).toEqual(["GET", "POST"]);
+    expect(sql(`select status from private.square_menu_publications where brewery_id='${f.brewery.id}' order by created_at`))
+      .toEqual(["succeeded", "rejected", "succeeded"]);
+  });
+
   it("keeps a transient child outcome recoverable under the frozen top-level manifest", async () => {
     const f = await fixture();
     const requestId = crypto.randomUUID();

@@ -252,7 +252,7 @@ describe("delivery batch", () => {
     }
   });
 
-  it.each(["warehouse", "admin"] as const)("rejects the old %s driver after reassignment without rescanning", async (role) => {
+  it.each(["warehouse", "admin"] as const)("withdraws the old %s driver's reminder after reassignment without rescanning", async (role) => {
     await drain();
     const driver=role === "admin" ? adminCtx : await makeStaffCtx(b.id,"warehouse");
     const replacement=await makeStaffCtx(b.id,"warehouse");
@@ -266,11 +266,12 @@ describe("delivery batch", () => {
     await runChatScan({now:new Date(NOW),db:admin});
     const occurrence=(await admin.from("notification_occurrences").select("id").eq("subject_id",stop.id).eq("reason","delivery_next").single()).data!;
     const target=(await admin.from("notification_deliveries").select("id").eq("occurrence_id",occurrence.id).eq("destination_id",destination.id).single()).data!;
-    await drain();await admin.from("notification_deliveries").update({state:"queued",provider_message_id:"driver-message",provider_conversation_id:"D-driver"}).eq("id",target.id);
+    await drain();await admin.from("notification_deliveries").update({state:"queued",sent_at:new Date().toISOString(),provider_message_id:"driver-message",provider_conversation_id:"D-driver"}).eq("id",target.id);
     await admin.from("routes").update({driver_user_id:replacement.userId}).eq("id",route.id);
     calls.sends.length=0;calls.updates.length=0;
-    expect(await deliver()).toMatchObject({sent:0,updated:0,suppressed:1});
-    expect(calls.sends).toHaveLength(0);expect(calls.updates).toHaveLength(0);
+    expect(await deliver()).toMatchObject({sent:0,updated:1,suppressed:0});
+    expect(calls.sends).toHaveLength(0);
+    expect(calls.updates).toEqual([{ ref: { conversationId: "D-driver", messageId: "driver-message" }, resolved: true }]);
   });
 
   it("honours Retry-After, backs off transient failures with bounded jitter, and terminates permanent failures with a reauthorization flag", async () => {

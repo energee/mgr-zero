@@ -68,7 +68,7 @@ type PoLineAmounts = {
 };
 
 /** A PO line quantity with its purchase unit, when the material is known. */
-const poLineQty = (qty: number, material: PoLineAmounts["material"]) => (material ? `${qty} ${material.purchase_uom}` : String(qty));
+export const poLineQty = (qty: number, material: PoLineAmounts["material"]) => (material ? `${qty} ${material.purchase_uom}` : String(qty));
 
 /** What a PO line's material costs: a label per 1,000, as the label vendor quotes it, any other per purchase unit. */
 function poUnitCost({ unit_cost_cents: cents, material }: PoLineAmounts): string | undefined {

@@ -5,7 +5,7 @@
 // get_first_run_state, the four facts the First-run checklist reads.
 import { z } from "zod";
 import { ORDER_PARTY } from "./orders";
-import { canRun, defineQuery, inChunks, runCommand, unwrap, type StaffRole, STAFF_ROLES } from "./registry";
+import { canRun, completeRows, defineQuery, inChunks, PAGE_SIZE, runCommand, unwrap, type StaffRole, STAFF_ROLES } from "./registry";
 import { hasAnyRole } from "@/lib/mgr/roles";
 import type { LatePackagingSource } from "@/lib/mgr/late-packaging";
 import { batNo, orderParty } from "@/lib/mgr/doc-no";
@@ -46,22 +46,29 @@ defineQuery({
   input: z.object({
     now: z.string().datetime({ offset: true }).optional(),
     occupancyId: z.string().uuid().optional().describe("Only the overdue fermentation reading for this occupancy"),
+    readingsOnly: z.boolean().optional().describe("Only overdue fermentation readings, across all tanks unless occupancyId names one"),
   }),
   roles: STAFF_ROLES,
   handler: async (ctx, i): Promise<TodayItem[]> => {
     const clock = { p_brewery: ctx.breweryId, p_now: i.now ?? new Date().toISOString() };
-    const query = ctx.db.rpc("get_today_items", clock);
-    // Filter the RPC result before PostgREST caps the queue, not after fetching its first page.
-    if (i.occupancyId) query.match({ reason: "fermentation_reading_overdue", subject_id: i.occupancyId });
-    // Pending packaging is Today-only. Keep it out of the shared Slack scan.
-    // An occupancy-specific read is the Reading page, not the whole queue.
+    const readingsOnly = Boolean(i.readingsOnly || i.occupancyId);
+    // Filter before the response cap, and page only the matching readings.
+    const sharedRead = readingsOnly
+      ? completeRows("Overdue readings", start => {
+        const query = ctx.db.rpc("get_today_items", clock, { count: "exact" }).match({
+          reason: "fermentation_reading_overdue", ...(i.occupancyId ? { subject_id: i.occupancyId } : {}),
+        });
+        return query.order("subject_id").range(start, start + PAGE_SIZE - 1);
+      })
+      : unwrap(ctx.db.rpc("get_today_items", clock));
+    // A cellar-only read must not depend on unrelated Today work.
     const [shared, work, pending, excesses] = await Promise.all([
-      unwrap(query) as Promise<Row[]>,
-      i.occupancyId ? Promise.resolve([]) : unwrap(ctx.db.rpc("get_due_work_items", clock)) as Promise<Row[]>,
-      !i.occupancyId && hasAnyRole(ctx.roles, ["admin", "brewer"])
+      sharedRead as Promise<Row[]>,
+      readingsOnly ? Promise.resolve([]) : unwrap(ctx.db.rpc("get_due_work_items", clock)) as Promise<Row[]>,
+      !readingsOnly && hasAnyRole(ctx.roles, ["admin", "brewer"])
         ? runCommand("list_late_packaging_sources", {}, ctx) as Promise<LatePackagingSource[]>
         : Promise.resolve([]),
-      !i.occupancyId && hasAnyRole(ctx.roles, ["admin", "warehouse"])
+      !readingsOnly && hasAnyRole(ctx.roles, ["admin", "warehouse"])
         ? unwrap(ctx.db.rpc("get_taproom_excesses", { p_brewery: ctx.breweryId }))
         : [],
     ]);

@@ -6,7 +6,7 @@
 // batch (packsToPerBbl, packsFieldText, packsLabel, totalEntry, totalLabel).
 import type { PackName } from "./enums";
 import { sentenceCase } from "./labels";
-import { batchQty, packNoun, perBblForPacks, type Pack } from "./pack-qty";
+import { batchQty, fromPacks, packNoun, perBblForPacks, type Pack, type QuantityBasis } from "./pack-qty";
 import { plural } from "./plural";
 import { fromTicks, isNumber, isPositive, numberNotationError, toTicks } from "./quantity-input";
 import { READING_BOUNDS } from "@/lib/composer/offline-policy";
@@ -24,7 +24,7 @@ export type IngredientStage = (typeof INGREDIENT_STAGES)[number];
 export const BREW_DAY_STAGES = ["mash", "boil", "whirlpool"] as const satisfies readonly IngredientStage[];
 export const isBrewDayStage = (stage: string): stage is (typeof BREW_DAY_STAGES)[number] => (BREW_DAY_STAGES as readonly string[]).includes(stage);
 /** One ingredient line as the editor holds it: strings until the sheet is saved. */
-export type IngredientLine = { materialId: string; perBblQty: string; stage: IngredientStage; timingMinutes: string };
+export type IngredientLine = { materialId: string; perBblQty: string; basis?: QuantityBasis; stage: IngredientStage; timingMinutes: string };
 /** A typed amount in plain notation above zero. */
 export const isAmount = (s: string) => isNumber(s) && isPositive(s);
 export const lineReady = (l: IngredientLine) => l.materialId !== "" && isAmount(l.perBblQty) && (l.timingMinutes === "" || Number.isInteger(Number(l.timingMinutes)));
@@ -47,6 +47,10 @@ export const scheduleDays = (stages: readonly { days: number }[]) => stages.redu
 
 /** The sheet's fields: timing as typed, in days for timedInDays stages and minutes otherwise. */
 export type IngredientFields = Omit<IngredientLine, "timingMinutes"> & { timing: string };
+/** A different timing unit is a new question, not a conversion of the number the brewer typed. */
+export const withIngredientStage = (fields: IngredientFields, stage: IngredientStage): IngredientFields => ({
+  ...fields, stage, timing: timedInDays(fields.stage) === timedInDays(stage) ? fields.timing : "",
+});
 export const toIngredientFields = ({ timingMinutes, ...line }: IngredientLine): IngredientFields => ({
   ...line, timing: timingMinutes !== "" && timedInDays(line.stage) ? String(Number(timingMinutes) / MINUTES_PER_DAY) : timingMinutes,
 });
@@ -82,9 +86,15 @@ export const packsToPerBbl = (packs: string, e: PackEntry): string => (isNumber(
 /** The count field's text. What was typed stands while the per-bbl amount is still the one it gave, so "2." is not
  *  rewritten to "2" mid-typing. Otherwise the count is worked out from the per-bbl amount (its batch amount over the
  *  pack size, to 4 decimals), which keeps the two fields in step; "" without a per-bbl amount above zero. */
-export function packsFieldText(perBblQty: string, typed: string, e: PackEntry): string {
+export function packsFieldText(perBblQty: string, typed: string, e: PackEntry, basis?: QuantityBasis): string {
   if (packsToPerBbl(typed, e) === perBblQty) return typed;
-  return Number(perBblQty) > 0 ? String(fromTicks(toTicks(batchQty(Number(perBblQty), e.batchBbl) / e.factor))) : "";
+  return Number(perBblQty) > 0 ? String(fromTicks(toTicks(batchQty(Number(perBblQty), e.batchBbl, basis) / e.factor))) : "";
+}
+
+export function packEntryFields(value: string, entry: PackEntry) {
+  const perBblQty = packsToPerBbl(value, entry);
+  const basis = perBblQty ? { qty: fromPacks(Number(value), 0, entry.factor), bbl: entry.batchBbl } : undefined;
+  return { perBblQty, basis };
 }
 /** A line typed as its total for the batch is a pack of one base unit: "100 lb for 22 bbl" is 100 packs of 1 lb,
  *  so packsToPerBbl and packsFieldText keep the total and the per-bbl amount in step. */
@@ -183,7 +193,11 @@ export type ProcessColumns = {
 // server component can call them: a "use client" module
 // cannot export a function the server invokes.
 export type MashStepFields = { name: string; kind: string; tempF: string; minutes: string };
-export const toMashStepFields = (s?: MashStep): MashStepFields => ({ name: s?.name ?? "", kind: s?.kind ?? "infusion", tempF: s ? String(s.tempF) : "", minutes: s ? String(s.minutes) : "" });
+export const toMashStepFields = (s?: MashStep): MashStepFields => ({ name: s?.name ?? "Infusion", kind: s?.kind ?? "infusion", tempF: s ? String(s.tempF) : "", minutes: s ? String(s.minutes) : "" });
+/** Follow a picked type's name only while the brewer has not supplied a different name. */
+export const scheduleKindPatch = (fields: { name: string; kind: string }, kind: string) => ({
+  kind, name: !fields.name.trim() || fields.name === sentenceCase(fields.kind) ? sentenceCase(kind) : fields.name,
+});
 /** A schedule temperature in plain notation within the reading range (25 to 212 °F), as the schema requires (#1478). */
 const scheduleTempOk = (s: string) => !numberNotationError(s) && isNumber(s) && Number(s) >= READING_BOUNDS.tempF.min && Number(s) <= READING_BOUNDS.tempF.max;
 const TEMP_NEED = `a temperature from ${READING_BOUNDS.tempF.min} to ${READING_BOUNDS.tempF.max} °F`;
@@ -193,7 +207,7 @@ export const mashStepReason = (f: MashStepFields) => submitReason([
   ...(isAmount(f.minutes) && Number.isInteger(Number(f.minutes)) ? [] : ["a whole number of minutes above zero"]),
 ]);
 export type FermentationStageFields = { name: string; kind: string; tempF: string; days: string };
-export const toStageFields = (s?: FermentationStage): FermentationStageFields => ({ name: s?.name ?? "", kind: s?.kind ?? "primary", tempF: s ? String(s.tempF) : "", days: s ? String(s.days) : "" });
+export const toStageFields = (s?: FermentationStage): FermentationStageFields => ({ name: s?.name ?? "Primary", kind: s?.kind ?? "primary", tempF: s ? String(s.tempF) : "", days: s ? String(s.days) : "" });
 export const stageReason = (f: FermentationStageFields) => submitReason([
   ...(f.name.trim() ? [] : ["a stage name"]),
   ...(scheduleTempOk(f.tempF) ? [] : [TEMP_NEED]),
@@ -209,7 +223,7 @@ export const additionReason = (f: WaterAdditionFields) => submitReason([
 /** A profile option the Water screen can compute from. */
 export type WaterProfileIons = { id: string; name: string; ions: Ions };
 /** A material as the Water screen sees it: `salt` undefined means the schema carries none yet, null means not a salt. */
-export type SaltMaterial = { id: string; name: string; salt?: Salt | null };
+export type SaltMaterial = { id: string; name: string; category?: string; salt?: Salt | null };
 
 /** A list_water_profiles row (and the catalog fixture): a name and six ions in ppm columns. */
 export type WaterProfileRow = { id: string; name: string } & Record<`${keyof Ions}_ppm`, number>;

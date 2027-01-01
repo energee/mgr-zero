@@ -2,7 +2,7 @@ import type { StaffRole } from "@/lib/commands/registry";
 import { money } from "./money";
 import { hasAnyRole } from "./roles";
 
-export type QboInvoiceAction = "push" | "retry" | "fix_mapping" | "corrected_push" | "repush" | "write_off";
+export type QboInvoiceAction = "push" | "retry" | "fix_mapping" | "corrected_push" | "repush" | "start_over" | "write_off";
 export type QboRemoteCreateAction = Extract<QboInvoiceAction, "push" | "retry" | "corrected_push" | "repush">;
 
 /** The durable push outcome, shared by create, recovery and replay. */
@@ -60,6 +60,8 @@ export function qboInvoicePresentation(input: {
   creditedSalePaid?: boolean;
   creditedSaleClosed?: boolean;
   hasPendingPush?: boolean;
+  /** MGR knows the pending push sent QuickBooks nothing. */
+  pushNeverSent?: boolean;
   syncError?: string | null;
   remoteState?: "live" | "voided" | "deleted";
   balanceCents?: number | null;
@@ -77,7 +79,19 @@ export function qboInvoicePresentation(input: {
   if (input.syncStatus === "not_synced") return { detail: "not in QuickBooks (before the books opened)", actions: [] };
   // Only unvoided payments count, so voiding them all brings the push back.
   if (input.localPaidCents > 0) return { detail: "Payments recorded in MGR · not sent to QuickBooks", actions: [] };
-  if (!hasAnyRole(input.roles, ["admin", "sales"])) {
+  const canPush = hasAnyRole(input.roles, ["admin", "sales"]);
+  // Every invoice reader sees this. MGR knows that nothing was sent, not why: QuickBooks may not have
+  // answered, or its copy may not match. Only an Admin may call start_over_invoice_push.
+  if (input.pushNeverSent) {
+    const nothing = "nothing was sent to QuickBooks";
+    if (!canPush) return { detail: `${nothing} · Admin or Sales can retry`, actions: [] };
+    if (!input.connected) return { detail: `${nothing} · reconnect QuickBooks to continue`, actions: [] };
+    const advice = `${nothing} · retry first · if that reports a conflict,`;
+    return hasAnyRole(input.roles, ["admin"])
+      ? { detail: `${advice} start over`, actions: ["retry", "start_over"] }
+      : { detail: `${advice} an Admin can start over`, actions: ["retry"] };
+  }
+  if (!canPush) {
     return { detail: input.syncStatus === "pushed" ? "QuickBooks status available to Sales" : "not pushed", actions: [] };
   }
   // Settle an attempt with an unknown result first: any other action would build a second request.
@@ -150,7 +164,8 @@ export type QboPushedIdentity = { connection_id: string; realm_id: string; qbo_e
 /** Intuit's Projects Java sample supplies the invoice/company URL contract; see the pinned verification note. */
 export function qboStaffInvoiceLink(invoice: QboInvoiceIdentity, roles: readonly (StaffRole | "customer")[], connection: QboStaffConnection, push?: QboPushedIdentity): QboStaffInvoiceLink | null {
   if (!hasAnyRole(roles, ["admin", "sales"])) return null;
-  if (invoice.kind === "credit_memo") return { href: null, reason: "A supported staff destination for credit memos is unavailable. Find this credit memo in QuickBooks." };
+  if (invoice.kind === "credit_memo") return invoice.qbo_sync_status === "pushed"
+    ? { href: null, reason: "MGR cannot link to credit memos. Search for this one in QuickBooks." } : null;
   if (!connection.connected) return { href: null, reason: "Connect QuickBooks before opening this invoice in its company." };
   if (invoice.qbo_remote_state === "deleted") return { href: null, reason: "This invoice was deleted in QuickBooks." };
   if (invoice.qbo_sync_status !== "pushed") return { href: null, reason: "This invoice has not been successfully pushed to QuickBooks." };

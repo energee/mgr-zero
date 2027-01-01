@@ -4,8 +4,10 @@ import Link from "next/link";
 import { E } from "@/components/mgr/e";
 import { formatDate, formatDateTime } from "@/lib/date-format";
 import { Button } from "@/components/ui/button";
+import { IrreversibleSubmit } from "@/components/mgr/irreversible-submit";
 import { cn } from "@/lib/utils";
 import { CommandForm, CommandFormFooter, CommandFormMessage } from "@/components/mgr/command-form";
+import { stopEnterSubmit } from "@/components/mgr/irreversible-submit";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import type { ScopeOption } from "@/components/mgr/scope-pick";
@@ -127,6 +129,23 @@ export function WeeklyCountDraftView({ state: controlledState, roles, lotLabels,
   const reason = countSubmitReason(state);
   const next = groups.flatMap(group => group.rows).find(({ line }) => countQuantityError(line));
   const counted = lines.reduce((total, line) => total + Number(!countQuantityError(line)), 0);
+  let summary = "All match recorded stock.";
+  if (!reason) {
+    let sold = 0;
+    let destroyed = 0;
+    let excess = 0;
+    for (const line of lines) {
+      if (isShortage(line)) {
+        const short = line.qtyBefore - Number(line.quantity);
+        if (line.disposition === "destroyed") destroyed += short;
+        else sold += short;
+      } else {
+        excess += Math.max(0, Number(line.quantity) - line.qtyBefore);
+      }
+    }
+    if (sold + destroyed > 0) summary = `${sold + destroyed} short: ${sold} sold, ${destroyed} destroyed.`;
+    if (excess > 0) summary = `${sold + destroyed > 0 ? `${summary} ` : ""}${excess} more than recorded. Warehouse will check.`;
+  }
   const expectation = <div className="contents print:hidden">
     {E.ttl("Expected consumption")}
     {prior && <p className="text-xs text-muted-foreground">Last count {priorHref ? <Link href={priorHref}>{formatDate(prior.counted_on)}</Link> : formatDate(prior.counted_on)}</p>}
@@ -142,7 +161,7 @@ export function WeeklyCountDraftView({ state: controlledState, roles, lotLabels,
     </div>;
   return <>
     {!expectationBelow && expectation}
-    <form noValidate onSubmit={event => { event.preventDefault(); if (!countSubmitReason(state)) onSubmit?.(event); }} className="flex flex-col gap-3" aria-label="Count every stock bucket">
+    <form noValidate onKeyDown={stopEnterSubmit} onSubmit={event => { event.preventDefault(); if (!countSubmitReason(state)) onSubmit?.(event); }} className="flex flex-col gap-3" aria-label="Count every stock bucket">
       <div className="contents print:hidden">
       <div className="flex items-end justify-between gap-3">
         {E.ttl("Count every stock bucket")}
@@ -211,8 +230,9 @@ export function WeeklyCountDraftView({ state: controlledState, roles, lotLabels,
           {state.attempt.kind === "idle" && state.cleared && <CommandFormMessage tone="warning">The day, the recorded stock or the last saved count changed, so some counts were cleared. Count the blank buckets again.</CommandFormMessage>}
         </div>
         {state.attempt.kind === "stale" && <Button type="button" variant="outline" onClick={onRefreshSnapshot}>Start fresh recount</Button>}
-        {E.submit(state.attempt.kind === "unknown" ? "Retry unchanged count" : "Record count", { id: `${formId}-submit`, submitting: state.attempt.kind === "submitting", busy: "Recording…",
-          reason: reason && next ? <button type="button" className="text-left underline underline-offset-2" onClick={() => { const field = document.getElementById(`${formId}-${next.row - 1}`); field?.scrollIntoView({ block: "center" }); field?.focus({ preventScroll: true }); }}>{reason}</button> : reason })}
+        {!reason && <p role="status" className="min-w-0 basis-full text-sm tabular-nums text-muted-foreground md:flex-1 md:basis-0">{summary}{!hasAnyRole(roles, ["admin"]) && " Only Admin can correct a saved count."}</p>}
+        <IrreversibleSubmit label={state.attempt.kind === "unknown" ? "Retry unchanged count" : "Record count"} id={`${formId}-submit`} submitting={state.attempt.kind === "submitting"} busy="Recording…"
+          reason={reason && next ? <button type="button" className="text-left underline underline-offset-2" onClick={() => { const field = document.getElementById(`${formId}-${next.row - 1}`); field?.scrollIntoView({ block: "center" }); field?.focus({ preventScroll: true }); }}>{reason}</button> : reason} />
       </div>
       </div>
     </form>
@@ -241,7 +261,7 @@ export function WeeklyCountCorrectionView({ state: controlledState, open: contro
       </Button>
     </CommandFormFooter>}
   >
-    <form id={formId} onSubmit={event => { event.preventDefault(); onSubmit?.(event); }} className="flex flex-col gap-4">
+    <form id={formId} onKeyDown={stopEnterSubmit} onSubmit={event => { event.preventDefault(); onSubmit?.(event); }} className="flex flex-col gap-4">
       <p className="text-sm text-muted-foreground">Correct quantities counted too low or too high, from zero through the recorded stock before the count. The original count stays unchanged in the audit trail.</p>
       {state.lines.map((line, index) => <div key={line.id} className="grid gap-2 rounded-xl border p-3 md:grid-cols-[1fr_8rem] md:items-end">
         <div>

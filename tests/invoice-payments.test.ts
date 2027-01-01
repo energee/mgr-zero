@@ -130,6 +130,21 @@ describe("credit memos reduce an MGR invoice balance (#1627)", () => {
     expect(await runCommand("get_invoice", { invoiceId: f.invoiceId }, f.sales)).toMatchObject({ localCreditCents: 3000, localPaidCents: 10000 });
   });
 
+  it("follows each partial credit back to its own sale across staff roles", async () => {
+    const f = await localInvoice();
+    const first = await credit(f, 1);
+    const second = await credit(f, 1);
+    const warehouse = await makeStaffCtx(f.breweryId, "warehouse");
+    const sale = await runCommand("get_invoice", { invoiceId: f.invoiceId }, warehouse);
+    expect(sale).toMatchObject({ relatedDocuments: [first, second].map(memo =>
+      ({ id: memo.invoice_id, kind: "credit_memo", invoice_no: expect.any(Number) })) });
+    for (const memo of [first, second]) {
+      expect(await runCommand("get_invoice", { invoiceId: memo.invoice_id }, f.sales)).toMatchObject({
+        relatedDocuments: [{ id: f.invoiceId, kind: "invoice", invoice_no: expect.any(Number) }],
+      });
+    }
+  });
+
   it("keeps the credit visible to Warehouse but not another brewery", async () => {
     const f = await localInvoice();
     await credit(f, 1);
@@ -885,6 +900,14 @@ describe("list_invoices and get_invoice carry the ledger", () => {
     const purgedWarehouse = await makeStaffCtx(purged.breweryId, "warehouse");
     expect(await listRow(purged, purgedWarehouse)).toMatchObject({ has_pending_qbo_push: false, was_pushed_to_qbo: true });
     expect(await detail(purged, purgedWarehouse)).toMatchObject({ hasPendingPush: false, wasPushedToQbo: true });
+  });
+
+  it("counts a push from before MGR recorded what was sent as possibly sent", async () => {
+    const f = await localInvoice();
+    await pushOf(f, "pending");
+    expect(await detail(f)).toMatchObject({ hasPendingPush: true, pushNeverSent: false });
+    await expect(runCommand("start_over_invoice_push", { invoiceId: f.invoiceId }, await makeStaffCtx(f.breweryId, "admin")))
+      .rejects.toMatchObject({ status: 409, message: expect.stringContaining("may already have sent this push") });
   });
 
   it("refuses push facts to a brewer and to another brewery's staff", async () => {

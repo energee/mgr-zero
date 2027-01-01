@@ -22,7 +22,7 @@ import type { QboHealth } from "@/lib/mgr/accounting-view";
 import type { Ctx } from "@/lib/commands/registry";
 import { navTitle } from "@/lib/mgr/nav";
 import { plural } from "@/lib/mgr/plural";
-import { proposalsNotice } from "@/lib/mgr/proposal-view";
+import { proposalsNotice, type ProposalNoticeRow } from "@/lib/mgr/proposal-view";
 import { ORDER_SHEET_PARAM, sheetId } from "@/lib/mgr/order-sheet";
 import { OrderSheetFromAddress } from "./orders/order-sheet";
 
@@ -50,10 +50,13 @@ export default async function TodayPage({ searchParams }: { searchParams: Promis
     ? await Promise.all([runCommand("get_first_run_state", {}, ctx) as Promise<FirstRun>, runCommand("get_today", {}, ctx) as Promise<TodayItem[]>])
     : [null, null];
   if (state && firstRunNeedsSetup(state)) return <FirstRunChecklist brewery={brewery.name} state={state} />;
-  const proposalNotice = (proposals: { status: string }[]) => ({
-    notice: proposals.length > 0 && E.nav(proposalsNotice(proposals), "Proposed by your agents", "", undefined, "/proposals"),
-    noticeWaiting: proposals.some(({ status }) => status !== "expired"),
-  });
+  const proposalNotice = (proposals: ProposalNoticeRow[]) => {
+    const summary = proposalsNotice(proposals);
+    return {
+      notice: summary && E.nav(summary.title, summary.source, "", undefined, "/proposals"),
+      noticeWaiting: summary?.waiting,
+    };
+  };
   if (onlyRoles(brewery.roles, ["taproom"])) {
     const locations = (await runCommand("list_locations", { use: "taproom" }, ctx)) as { id: string; name: string }[];
     if (locations.length === 0) {
@@ -73,7 +76,7 @@ export default async function TodayPage({ searchParams }: { searchParams: Promis
         ]);
         return taproomTodayRows(location, open, counts, report, brewery.timeZone);
       })),
-      runCommand("list_agent_proposals", {}, ctx) as Promise<{ status: string }[]>,
+      runCommand("list_agent_proposals", {}, ctx) as Promise<ProposalNoticeRow[]>,
     ]);
     return (
       <>
@@ -84,7 +87,7 @@ export default async function TodayPage({ searchParams }: { searchParams: Promis
   }
   const [items, proposals, quickBooks] = await Promise.all([
     adminItems ?? runCommand("get_today", {}, ctx) as Promise<TodayItem[]>,
-    runCommand("list_agent_proposals", {}, ctx) as Promise<{ status: string }[]>,
+    runCommand("list_agent_proposals", {}, ctx) as Promise<ProposalNoticeRow[]>,
     quickBooksNotice(ctx),
   ]);
   const sheet = sheetId((await searchParams)[ORDER_SHEET_PARAM]);

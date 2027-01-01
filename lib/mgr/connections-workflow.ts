@@ -149,7 +149,11 @@ type EmailStatus = { state: "pending" | "sending" | "accepted" | "blocked" | "su
 export function emailDeliveryWorkflow(statuses: readonly EmailStatus[]): WorkflowDecision & { recovery: string } {
   if (!statuses.length) return { state: "not_recorded", recovery: "No confirmation email recorded" };
   const labels = { pending: "Queued", sending: "Sending", accepted: "Accepted by provider (not proof of inbox delivery)", blocked: "Blocked", suppressed: "Suppressed" };
-  const reasons: Record<string, string> = { provider_uncertain: "provider outcome uncertain", provider_rejected: "provider rejected the email", retry_window_expired: "retry window expired; investigate before resending", no_recipient: "no linked portal buyer", recipient_changed: "buyer removed or email changed" };
+  const reasons: Record<string, string> = {
+    provider_uncertain: "provider outcome uncertain", provider_rejected: "provider rejected the email",
+    retry_window_expired: "retry window expired; investigate before resending", no_recipient: "no linked portal buyer",
+    recipient_changed: "buyer removed or email changed", order_cancelled: "order was cancelled first",
+  };
   const counts = new Map<string, number>();
   const states = new Set<string>();
   const attention = new Set<string>();

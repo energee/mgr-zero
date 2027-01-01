@@ -7,6 +7,10 @@ description: "A member's work list, notifications, search and chat."
 of a fixed moment. Pass `occupancyId` to check just that tank occupancy. The
 result is empty if no reading is overdue or the caller cannot see it.
 
+Pass `readingsOnly: true` for all overdue fermentation readings without loading
+other kinds of Today work. Both reading-only scopes include every matching tank,
+even beyond the usual response limit.
+
 These reasons appear on Today and Work and are never sent as chat notifications:
 
 | Reason | Who sees it | When |
@@ -27,7 +31,7 @@ Some rows carry extra fields:
 - `taproom_excess` rows come from `get_today` only, and only for Warehouse and
   Admin. Each taproom's latest saved count supplies them. `list_work` leaves
   them out, and chat notifications never send them. Every Admin or Warehouse
-  reader of `get_today` gets them, including the chat agent and MCP `run_query`;
+  reader of the full `get_today` queue gets them, including the chat agent and MCP `run_query`;
   other roles do not. Its `subjectId` identifies the count line. Pass its
   `countId` to `get_taproom_count` to read the saved receipt.
 
@@ -61,6 +65,13 @@ personal timezone. An admin sets brewery quiet hours in brewery time.
 array is rejected before any search reads, repeats count toward that limit, and a
 repeated kind is searched once. Omit `kinds` or pass an empty array to search
 every kind your roles can open.
+
+To find an order by its customer PO, pass the start of that PO number as `q`. A
+numeric PO is matched as text, and an exact MGR order number still comes first.
+To find a batch, pass its intended brand or alias; a batch with no intended brand
+matches its recipe name. Batches come newest first, after the other matches in
+their group. Only Admin and Brewer receive batch results, because those roles
+can open a batch page.
 
 {/* ops:today */}
 
@@ -187,9 +198,11 @@ curl -X POST "$MGR_URL/api/command" \
 
 `query` · admin, sales, warehouse, brewer, taproom, pricing_manager
 
-Counts behind the Beer landing: finished-goods shortages, taproom SKUs below par, kegs on tap, occupied tanks and kegs out at customers. Someone with only the taproom role gets taproomStock instead: on-hand stock and par (null when none is set) for each SKU at each taproom
+Counts behind the Beer landing: finished-goods shortages, active taproom SKUs below par, kegs on tap, occupied tanks and kegs out at customers. Someone with only the taproom role gets taproomStock instead: on-hand stock, par (null when none is set or the SKU is inactive) and beer on order (submitted, confirmed and picked taproom orders plus submitted, picked and in-transit stock transfers) for each SKU at each taproom. Admin, Warehouse and Taproom may pass taproomLocationId to read only the labeled stock across every bin and lot of one owned taproom location, for the Tap board.
 
-Takes no input.
+| Field | Type | Required |
+| --- | --- | --- |
+| `taproomLocationId` | uuid | no |
 
 ```bash
 curl -X POST "$MGR_URL/api/command" \
@@ -322,6 +335,7 @@ Role-filtered work that is assigned, due, or overdue right now (submitted orders
 | --- | --- | --- |
 | `now` | string | no |
 | `occupancyId` | uuid | no |
+| `readingsOnly` | boolean | no |
 
 ```bash
 curl -X POST "$MGR_URL/api/command" \
@@ -415,7 +429,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `query` · admin, sales, warehouse, brewer, pricing_manager
 
-Search SKUs, orders, invoices, lots, material lots, customers, purchase orders, batches, packaging runs, transfers, routes, recipes, vessels, vendors, ship-tos, materials, keg pools, bins, state licenses and water profiles. Match name prefixes, then the beginning of another word in names and permitted aliases; customer aliases, SKU brand aliases, and recipe brand names and aliases are included. Document numbers (ORD-, INV-, PO-, B-, RUN-, TRF-) match exactly; lot codes and license numbers match prefixes; a bare number matches every numbered kind. Return at most 25 unique records: exact document numbers first, existing prefix matches next, then word-start matches marked wordMatch; alphabetical within each group. Kinds without a detail page link to their list page; RLS decides the rows, kinds only narrow, and kinds whose page the caller's role cannot open are skipped
+Search SKUs, orders, invoices, lots, material lots, customers, purchase orders, batches, packaging runs, transfers, routes, recipes, vessels, vendors, ship-tos, materials, keg pools, bins, state licenses and water profiles. Match name prefixes, then the beginning of another word in names and permitted aliases; customer aliases, SKU brand aliases, recipe and batch brand names and aliases, and recipe names on batches without a brand are included. Document numbers (ORD-, INV-, PO-, B-, RUN-, TRF-) match exactly; customer PO numbers on orders, finished-lot codes and license numbers match prefixes. Supplier-lot codes and material names also match text anywhere after the prefix pass. A bare number matches every numbered kind. Return at most 25 unique records: exact document numbers and supplier-lot codes first, prefix matches next, then word-start and supplier-lot contains matches marked wordMatch; alphabetical within each group except batches, newest first. Kinds without a detail page link to their list page; RLS decides the rows, kinds only narrow, and kinds whose page the caller's role cannot open are skipped
 
 | Field | Type | Required |
 | --- | --- | --- |

@@ -21,11 +21,10 @@
 // open.
 import { formatDuration, MINUTES_PER_DAY } from "@/lib/time-window";
 import { sentenceCase } from "./labels";
-import { batchQty } from "./pack-qty";
 import { plural } from "./plural";
 import { isNumber } from "./quantity-input";
 import { fermentationStageDetail, mashStepDetail, perBblDisplay, scheduleDays, stepKind, type FermentationStage, type MashStep } from "./recipe-process-view";
-import { batchTotalText, wholePercent, type RecipeIngredientView, type RecipeNumberKey, type RecipeWaterView } from "./recipe-view";
+import { batchTotal, wholePercent, type RecipeIngredientView, type RecipeNumberKey, type RecipeWaterView } from "./recipe-view";
 import { andList } from "./submit-reason";
 
 /** A temperature line in steps, as StepLine draws it. Every x (`from`, `to`, `at`, a mark) is a percent of the line's
@@ -232,9 +231,9 @@ export const batchAmount = (qty: number) => (qty < 100 ? perBblDisplay(qty) : qt
 function lineRow(line: RecipeIngredientView, bbl: number): GoesInRow {
   const share = line.share === undefined ? undefined : wholePercent(line.share);
   if (!(bbl > 0) || !line.pack) return { key: line.key, title: line.title, amount: `${line.amount} / bbl`, share, line };
-  const qty = batchQty(line.pack.perBbl, bbl), amount = batchTotalText(line.pack, bbl);
+  const { qty, amount } = batchTotal(line.pack, bbl);
   const inUnit = `${batchAmount(qty)} ${line.pack.unit}`;
-  // batchTotalText leaves an amount that is not whole packs in its unit. Then the unit reading is the row's amount.
+  // packText leaves an amount that is not whole packs in its unit. Then the unit reading is the row's amount.
   const inPacks = amount !== `${qty} ${line.pack.unit}`;
   if (!inPacks) return { key: line.key, title: line.title, amount: inUnit, share, line };
   // A count of packs also reads the amount in its unit: "2 boxes" with "88 lb". A pack of one each has nothing to
