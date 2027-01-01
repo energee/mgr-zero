@@ -1,5 +1,5 @@
 "use client";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { E } from "@/components/mgr/e";
 import { CommandFormMessage } from "@/components/mgr/command-form";
 import { plannedBarrelsError } from "@/lib/mgr/schedule-batch-view";
@@ -26,8 +26,8 @@ export function CancelStartedRun({ busy = false, error, onCancel }: { busy?: boo
 
 /** Date changes and cancellation share the same controls for batch and packaging plans. A batch passes `plannedBbl`,
  *  which adds a Planned barrels field; onReschedule then gets the new barrels, or undefined when they did not change. */
-export function PlanActions({ plannedOn, plannedBbl, busy = false, error, onReschedule, onCancel }: {
-  plannedOn: string; plannedBbl?: number; busy?: boolean; error?: string | null;
+export function PlanActions({ plannedOn, plannedBbl, busy = false, error, onReschedule, onCancel, edit }: {
+  plannedOn: string; plannedBbl?: number; busy?: boolean; error?: string | null; edit?: ReactNode;
   onReschedule?: (date: string, plannedBbl?: number) => void; onCancel?: () => Promise<boolean>;
 }) {
   const [date, setDate] = useState(plannedOn), [bbl, setBbl] = useState(String(plannedBbl ?? ""));
@@ -42,6 +42,7 @@ export function PlanActions({ plannedOn, plannedBbl, busy = false, error, onResc
   ];
   return <section className="flex flex-col gap-3" aria-label="Change plan">
     {E.ttl("Change plan")}
+    {edit}
     {E.edit("Planned date", date, "date", undefined, { onChange: setDate, disabled: busy, required: true })}
     {isBatch && E.edit("Planned barrels", bbl, "number", undefined, { onChange: setBbl, disabled: busy, required: true, min: "0", step: "any", error: bblError })}
     <CommandFormMessage error={error} />

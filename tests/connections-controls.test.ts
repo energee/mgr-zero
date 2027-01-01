@@ -48,6 +48,41 @@ describe("Square reconciliation", () => {
     expect(action.run.mock.calls.map(call => call[0])).toEqual(["sync_square_catalog", "sync_square_sales"]);
   });
 
+  it.each(["admin", "warehouse"])("starts a corrected menu publication from a fresh %s page", async role => {
+    const model = { locations: [], selectedLocationId: "square-location", locationName: "Taproom", items: [], excluded: [], externalItems: [] };
+    const view = capture(() => PosMenuControl({ roles: [role], model, bins: [], channels: [], targets: [] }));
+    await view.props.onPublish();
+    expect(action.run).toHaveBeenCalledWith("publish_pos_menu",
+      { posLocationId: "square-location", retryConflict: true }, expect.any(Function),
+      expect.objectContaining({ target: "menu:square-location" }));
+  });
+
+  it.each([[["admin"]], [["warehouse", "pricing_manager"]]])("saves and starts a corrected item publication from a fresh %j page", async roles => {
+    const item = { brand: "Hazy", format: "Pint", sources: "Keg", serving: "16 oz", price: "$7.00", priceCents: 700, override: "", websitePublished: false, available: true };
+    const view = capture(() => PosItemControl({ roles, posLocationId: "square-location", brandId: "brand", formatId: "pint", item, backHref: "/menu" })).props.children;
+    await view.props.onSave("8.50");
+    expect(action.run.mock.calls.map(call => call[0])).toEqual(["set_pos_price_override", "publish_pos_item"]);
+    expect(action.run).toHaveBeenLastCalledWith("publish_pos_item",
+      { posLocationId: "square-location", brandId: "brand", retryConflict: true }, expect.any(Function),
+      expect.objectContaining({ target: "square-location:brand" }));
+  });
+
+  it.each(["publish_pos_menu", "publish_pos_item"])("replays a pre-change %s request without adding conflict confirmation", async name => {
+    const input = { posLocationId: "square-location", ...(name === "publish_pos_item" ? { brandId: "brand" } : {}) };
+    const target = name === "publish_pos_item" ? "square-location:brand" : "menu:square-location";
+    action.pending = {
+      name, input, requestId: "saved-original-request", target,
+      path: "/menu", expectedContext: { actorId: "actor", breweryId: "brewery" },
+    };
+    action.blocked = true;
+    let exact!: ExactCommand;
+    function Capture() { exact = useExactCommand(target); return null; }
+    renderToStaticMarkup(createElement(Capture));
+    await exact.run(name, { ...input, retryConflict: true }, false, target);
+    expect(action.run).toHaveBeenCalledWith(name, input, expect.any(Function),
+      expect.objectContaining({ requestId: "saved-original-request", target }));
+  });
+
   it("restores the frozen corrected publication input after a reload", async () => {
     const input = { posLocationId: "square-location", brandId: "brand", retryConflict: true };
     action.pending = {

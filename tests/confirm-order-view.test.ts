@@ -79,10 +79,61 @@ describe("Confirmation details and consequences", () => {
     expect(markup).toContain("Taproom transfer to Taproom");
   });
 
+  it.each([10, 12])("explains the transfer priority decision when %s physical units cover the order", onHand => {
+    const model = toConfirmOrderViewProps({
+      ...snapshot, lines: [snapshot.lines[0]],
+      sourceOnHand: [{ sku_id: "s1", qty: onHand }],
+      sourceTransferCommitted: [{ sku_id: "s1", qty: 10 }],
+      atp: [{ sku_id: "s1", qty: 10 }],
+    });
+    expect(model.lines[0].detail).toContain(`${onHand} on hand at Warehouse · 10 on outgoing transfers · ${onHand - 10} uncommitted at Warehouse`);
+    expect(model.lines[0].detail).toContain("10 available, all locations");
+    expect(model.lines[0].warning).toBe("Short at Warehouse");
+    expect(model.shortageNote).toBe("Beer promised to outgoing transfers at Warehouse: Stout · case. Decide which goes first, or change or cancel the transfer; you can still confirm this order.");
+    expect(model.shortageNote).not.toContain("cannot be picked");
+    expect(model.inventoryHref).toBe("/inventory");
+  });
+
+  it("uses a true minus when commitments exceed stock and keeps the physical shortage advice", () => {
+    const model = toConfirmOrderViewProps({
+      ...snapshot, lines: [snapshot.lines[0]],
+      sourceOnHand: [{ sku_id: "s1", qty: 4 }],
+      sourceTransferCommitted: [{ sku_id: "s1", qty: 10 }],
+      atp: [{ sku_id: "s1", qty: 4 }],
+    });
+    expect(model.lines[0].detail).toContain("−6 uncommitted at Warehouse · 4 available, all locations · leaves −6");
+    expect(model.shortageNote).toBe("Short at Warehouse: Stout · case. Add stock at Warehouse before picking, or confirm knowing the full quantity cannot be picked there.");
+    expect(model.shortageNote).not.toContain("Decide which goes first");
+  });
+
+  it("names physical and committed shortages separately without counting either line twice", () => {
+    const model = toConfirmOrderViewProps({
+      ...snapshot,
+      sourceOnHand: [{ sku_id: "s1", qty: 10 }, { sku_id: "s2", qty: 1 }],
+      sourceTransferCommitted: [{ sku_id: "s1", qty: 10 }],
+      atp: [{ sku_id: "s1", qty: 1 }, { sku_id: "s2", qty: 1 }],
+    });
+    expect(model.shortageNote).toBe(
+      "Short at Warehouse: Pils · case. Add stock at Warehouse before picking, or confirm knowing the full quantity cannot be picked there. " +
+      "Beer promised to outgoing transfers at Warehouse: Stout · case. Decide which goes first, or change or cancel the transfer; you can still confirm this order.",
+    );
+  });
+
+  it("subtracts fractional commitments without rounding a covered source into a shortage", () => {
+    const model = toConfirmOrderViewProps({
+      ...snapshot, lines: [{ ...snapshot.lines[0], qty_ordered: 0.1 }],
+      sourceOnHand: [{ sku_id: "s1", qty: 0.3 }],
+      sourceTransferCommitted: [{ sku_id: "s1", qty: 0.2 }],
+    });
+    expect(model.lines[0].detail).toContain("0.1 uncommitted at Warehouse");
+    expect(model.lines[0].warning).toBeUndefined();
+    expect(model.shortageNote).toBeNull();
+  });
+
   it("labels brewery-wide stock and links Finished goods only for source shortages", () => {
     const stocked = { ...snapshot, sourceOnHand: [{ sku_id: "s1", qty: 8 }, { sku_id: "s2", qty: 2 }], atp: [{ sku_id: "s1", qty: 12 }] };
     const model = toConfirmOrderViewProps(stocked);
-    expect(model.lines.find(l => l.key === "line-release")?.detail).toContain("8 at Warehouse · 12 available, all locations");
+    expect(model.lines.find(l => l.key === "line-release")?.detail).toContain("8 on hand at Warehouse · 12 available, all locations");
     const markup = renderToStaticMarkup(createElement(ConfirmOrderView, { model }));
     expect(markup).toContain("Add stock at Warehouse before picking");
     expect(markup).toMatch(/href="\/inventory"[^>]*>Finished goods</);
@@ -110,6 +161,12 @@ describe("Confirm order release flags", () => {
 
   it("flags pre-orders over a release lowered below confirmed plus pre-ordered", () => {
     expect(flagsOf({ ...snapshot, releases: [{ ...release, qty: 25 }] })["line-release"]).toEqual(["Over release: 30 ordered of 25"]);
+  });
+
+  it("flags a pool ordered past its barrels, but not one that sixtels fill exactly (#2701)", () => {
+    const pooled = (pool_left_bbl: number) => flagsOf({ ...snapshot, releases: [{ ...release, qty: null, pool_bbl: 10, pool_left_bbl }] })["line-release"];
+    expect(pooled(10 - 60 * 0.16666667)).toEqual([]);
+    expect(pooled(10 - 61 * 0.16666667)).toEqual(["Over pool: batch is 0.17 bbl over its 10 bbl"]);
   });
 });
 

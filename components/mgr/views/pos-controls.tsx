@@ -142,7 +142,8 @@ export function PosMenuControl({ roles, model, bins, channels, targets }: {
   const [savingKey, setSavingKey] = useState<string>();
   const outcome = readPublicationOutcome(publication.result);
   const terminal = isTerminalPublication(outcome?.status);
-  const publish = (newAttempt = false, retryConflict = false) => publication.run("publish_pos_menu", { posLocationId: model.selectedLocationId, ...(retryConflict ? { retryConflict: true } : {}) }, newAttempt, publicationTarget);
+  // Every new attempt reads the current Square item first, so a past version conflict needs no separate confirmation.
+  const publish = (newAttempt = false) => publication.run("publish_pos_menu", { posLocationId: model.selectedLocationId, retryConflict: true }, newAttempt, publicationTarget);
   return <PosMenuView roles={roles} model={model} bins={bins} channels={channels} targets={targets} busy={command.busy || publication.busy} savingKey={savingKey} error={command.error ?? publication.error} backHref="/more"
     onMap={(row, target) => {
       const [kind, id] = target.split(":", 2);
@@ -153,9 +154,9 @@ export function PosMenuControl({ roles, model, bins, channels, targets }: {
         ...(kind === "sku" ? { skuId: id } : kind === "format" ? { formatId: id } : {}),
       }, undefined, { target: `${row.externalItemId}:${row.externalVariationId}` });
     }}
-    notice={<PublicationResult action={publication} onRetry={() => void publish()} onCorrected={() => void publish(true, outcome?.errorCode === "version_mismatch")} />}
+    notice={<PublicationResult action={publication} onRetry={() => void publish()} onCorrected={() => void publish(true)} />}
     onConfigure={(binId, saleChannelId) => void command.run("configure_pos_menu", { posLocationId: model.selectedLocationId, binId, saleChannelId })}
-    onPublish={() => void publish(terminal || publication.failure?.kind === "definitive", outcome?.status === "rejected" && outcome.errorCode === "version_mismatch")} />;
+    onPublish={() => void publish(terminal || publication.failure?.kind === "definitive")} />;
 }
 
 export function PosItemControl({ roles, posLocationId, brandId, formatId, item, backHref }: {
@@ -166,7 +167,8 @@ export function PosItemControl({ roles, posLocationId, brandId, formatId, item, 
   const command = useCommandAction(), publication = useExactCommand(`${posLocationId}:${brandId}`);
   const outcome = readPublicationOutcome(publication.result);
   const terminal = isTerminalPublication(outcome?.status);
-  const publish = (newAttempt = false, retryConflict = false) => publication.run("publish_pos_item", { posLocationId, brandId, ...(retryConflict ? { retryConflict: true } : {}) }, newAttempt, `${posLocationId}:${brandId}`);
+  // Every new attempt reads the current Square item first, so a past version conflict needs no separate confirmation.
+  const publish = (newAttempt = false) => publication.run("publish_pos_item", { posLocationId, brandId, retryConflict: true }, newAttempt, `${posLocationId}:${brandId}`);
   const menuItem = `${posLocationId}:${brandId}:${formatId}`; // Recovery target: one menu item.
   let blockedReason: string | undefined;
   const canPublish = hasAnyRole(roles, ["admin", "warehouse"]);
@@ -178,11 +180,11 @@ export function PosItemControl({ roles, posLocationId, brandId, formatId, item, 
     <PosItemView roles={roles} item={item} busy={busy} error={command.error ?? (canPublish ? publication.error : null)}
       blockedReason={blockedReason}
       notice={canPublish
-        ? <PublicationResult action={publication} onRetry={() => void publish()} onCorrected={() => void publish(true, outcome?.errorCode === "version_mismatch")} />
+        ? <PublicationResult action={publication} onRetry={() => void publish()} onCorrected={() => void publish(true)} />
         : <SettingsSaveStatus busy={command.busy} saved={command.succeeded === "set_pos_price_override"} error={command.error} />}
       onSave={async value => {
         if (await command.run("set_pos_price_override", { posLocationId, formatId, brandId, unitPriceCents: toCents(value) ?? null }, undefined, { target: menuItem }) && canPublish)
-          await publish(terminal || publication.failure?.kind === "definitive", outcome?.status === "rejected" && outcome.errorCode === "version_mismatch");
+          await publish(terminal || publication.failure?.kind === "definitive");
       }}
       onWebsite={published => command.run("set_pos_website_publication", { posLocationId, formatId, brandId, published }, undefined, { target: menuItem })} />
   </PosRouteSheet>;

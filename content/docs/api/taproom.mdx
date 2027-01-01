@@ -75,7 +75,19 @@ a customer. Acquired, retired and found never carry one. Lost may name a custome
 balance. Kegs moving between bins or locations go through the transfer and movement commands, and a keg deposit
 refund is its own credit memo.
 
-To clear a pool's per-keg deposit, send `depositCents: 0` to `update_keg_pool`. Leaving `depositCents` out keeps the deposit the pool has.
+To stop charging a deposit, send `depositCents: 0` to `update_keg_pool`. Omit
+`depositCents` to keep the pool's current deposit.
+
+For full kegs of beer, `return_shipment` and `check_in_refused_return` record
+`returned` shells only up to the customer's holding for that pool and size.
+With no holding left, the beer return still succeeds without a shell event.
+The cap does not reduce the quantity of beer returned or credited.
+
+If a shell marked `lost` is back in the receiving bin but missing from its count
+after the return, call `record_keg_event` with `reason: "found"`, the missing `qty`,
+`poolId`, `kegSize`, `locationId` and `binId`. Omit `customerId`. This restores bin
+stock but does not change the customer's lost-shell history or clear a deposit
+mismatch after a refund.
 
 `get_keg_fleet` keeps empty bin balances visible and omits customers with zero kegs out. `shortages` lists each
 pool, size and location whose bins net below zero as `{ pool, keg_size, location, short }`. Shipping posts

@@ -18,7 +18,7 @@ export function DriverRouteView({
       {E.fld("Departed", model.departed)}
       {model.stops.map(row => {
         if (!("next" in row)) return <CompletedStop key={row.key} stop={row} />;
-        const deliver = row.deliverHref ? E.act("Deliver", "info", row.deliverHref) : null;
+        const deliver = row.deliverHref ? E.act(E.verb("Deliver", row.title), "info", row.deliverHref) : null;
         return <div key={row.key} className="wrap-anywhere [&_[data-slot=item-description]]:line-clamp-none">
           {E.row(row.title, <><span>{row.next ? "Next" : "Later"}</span>{row.detail && ` · ${row.detail}`}</>, deliver, row.next ? "w" : "")}
         </div>;

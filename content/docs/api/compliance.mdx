@@ -12,12 +12,19 @@ Check `pending_turns` before relying on a recall trace. `trace_lot` lists turns
 with unconfirmed ingredient use in the finished lot's member batches, including
 blends. `trace_material_lot` lists all such turns at the brewery. A pending turn
 does not establish that a particular supplier lot was used. Reconcile those
-turns and repeat the trace before excluding recipients.
+turns and repeat the trace before excluding tanks, finished lots or recipients.
 
 Reports are generated from that history and then filed; generating one never
 changes the underlying records. Filing refuses not only an exact repeat of a
 period already on file but any period whose dates overlap one, in the same
 jurisdiction — the guard is a date range, not an equality check.
+
+To check older periods for activity, send `periods` to `list_compliance_active_periods`
+as an array of month (`YYYY-MM`), quarter (`YYYY-Q1` through `YYYY-Q4`) or year
+(`YYYY`) keys. The result lists only active periods. A period starting after today
+in the brewery's time zone is skipped. One malformed key fails the whole request
+with `400 invalid_input`. Send `[]` to scan nothing or omit `periods` to check
+recent periods of all three kinds.
 
 Completion-loss review lists each generic loss in the same period as the removal
 report. A completion dated with `completedOn` appears in that effective period,
@@ -61,7 +68,8 @@ one moment.
   `stateTransactions`.
 - `filedFigures` is `null` unless that exact period is filed. It may differ from
   `figures` when records changed after filing.
-- `rows` holds one object for each transaction the report counts, in date order.
+- `rows` lists finished-goods movements and cellar removals in date order.
+  It does not itemize invoices, beginning balances, beer in process or beer produced.
   Each object has `countsOn`, `line`, `class`, `side`, `type`, `beer`, `package`,
   `qty`, `bbl`, `state`, `document` and `customer`.
 - `class` is `keg`, `can` or `bottle`, or `cellar` for a removal straight from a
@@ -246,9 +254,11 @@ curl -X POST "$MGR_URL/api/command" \
 
 `query` · admin, sales
 
-The keys of the recent month, quarter and year periods holding any row the period report reads (a finished-goods movement, cellar removal or invoice line); a recent period not listed has no activity
+The keys of the requested month, quarter and year periods holding any row the period report reads (a finished-goods movement, cellar removal or invoice line); an inspected period not listed has no activity. Omit periods to inspect recent periods of every cadence
 
-Takes no input.
+| Field | Type | Required |
+| --- | --- | --- |
+| `periods` | array of string | no |
 
 ```bash
 curl -X POST "$MGR_URL/api/command" \
@@ -261,7 +271,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `query` · admin, sales
 
-Filed snapshots, newest period first, optionally one jurisdiction and exact period, or all snapshots overlapping a complete period when overlapping is true, plus the brewery's today and books-opened date; which recent periods hold activity is list_compliance_active_periods
+Filed snapshots, newest period first, optionally one jurisdiction and exact period, or all snapshots overlapping a complete period when overlapping is true, plus the brewery's today and books-opened date; activity for displayed periods is list_compliance_active_periods
 
 | Field | Type | Required |
 | --- | --- | --- |
@@ -386,7 +396,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `query` · admin, sales
 
-One ingredient or packaging-material lot: effective consumption in batches and runs, finished lots with beer names through recorded blend lineage, actual shipment recipients with dated SKU shipments and linked returns, and remaining recorded material; corrections reverse prior usage. Brewery-wide pending brew turns flag unknown use without assigning this material lot or inferring recipients
+One ingredient or packaging-material lot: effective consumption in batches and runs, every affected tank through splits and time-specific transfers (including emptied tanks awaiting packaging counts), finished lots with beer names through recorded blend lineage, actual shipment recipients with dated SKU shipments and linked returns, and remaining recorded material; corrections reverse prior usage. Brewery-wide pending brew turns flag unknown use without assigning this material lot or inferring recipients
 
 | Field | Type | Required |
 | --- | --- | --- |

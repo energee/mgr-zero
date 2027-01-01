@@ -130,7 +130,7 @@ describe("all staff-dependent RLS policies preserve multi-role union (#797)", { 
     expect(actual).toEqual(policies.map(test => `${test.table}:${test.policy}`).sort());
     expect(sql(`select tablename||':'||policyname from pg_policies where schemaname='public'
       and not (coalesce(qual,'')||coalesce(with_check,'') ~ '(staff_roles?\\(|has_staff_role|is_staff_of|my_staff_brewery_ids|taproom_can)') order by 1`))
-      .toEqual(["agent_proposals:actor_read", "customer_users:self_read", "invoice_questions:customer_read", "locations:customer_read_portal_source", "ship_tos:customer_own"]);
+      .toEqual(["agent_proposals:actor_read", "customer_users:self_read", "locations:customer_read_portal_source", "ship_tos:customer_own"]);
     expect(policies.every(test => test.table in matrix)).toBe(true);
   });
 
@@ -152,8 +152,8 @@ describe("all staff-dependent RLS policies preserve multi-role union (#797)", { 
         expect(keys(test.table, await read(test, own.taproom.id, roles)), roles.join("+")).toEqual(union);
       }
       // A buyer has own-user chat rows but no brewery staff membership. Existing
-      // customer-only policies on these three base tables remain independent.
-      const portalRows = test.table === "ship_tos" || test.table === "invoice_questions"
+      // customer-only policies on these two base tables remain independent.
+      const portalRows = test.table === "ship_tos"
         ? rows.filter(row => row.customer_id === own.customer.customerId)
         : test.table === "locations" ? rows.filter(row => row.id === own.wh.id) : [];
       expect(keys(test.table, await read(test, buyerId, null, false)), "portal is not staff").toEqual(keys(test.table, portalRows));
@@ -274,7 +274,7 @@ describe("all staff-dependent RLS policies preserve multi-role union (#797)", { 
       } finally { await connection.query("reset role"); }
       for (const test of policies) {
         const rows = positive.get(`${test.table}:${test.policy}`)!;
-        const portalRows = test.table === "ship_tos" || test.table === "invoice_questions"
+        const portalRows = test.table === "ship_tos"
           ? rows.filter(row => row.customer_id === own.customer.customerId)
           : test.table === "locations" ? rows.filter(row => row.id === own.wh.id) : [];
         expect(keys(test.table, await read(test, own.owner.id, null)), `${test.table}:${test.policy} customer-scoped dual member`)
