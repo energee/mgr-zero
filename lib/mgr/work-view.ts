@@ -49,7 +49,7 @@ export type WorkRowView = {
   href?: string;
   /** The order this row is about, live only: its title opens the order sheet (lib/mgr/order-sheet.ts). */
   orderId?: string;
-  /** The customer an order row is for, drawn in its own column as on Today. */
+  /** The customer or destination taproom an order row is for, drawn in its own column as on Today. */
   customer?: string;
   supplier?: string;
   /** Past its due day or time (workOverdue): the Overdue badge. */

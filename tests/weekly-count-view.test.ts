@@ -142,11 +142,29 @@ it.each([
 
 it("asks for empty kegs to be kicked before the count, naming what is on tap", () => {
   const render = (model: object) => renderToStaticMarkup(createElement(WeeklyCountView, { model: { ...weeklyCount, receipt: undefined, boardHref: "/taproom/board", ...model } }));
-  const html = render({ onTap: ["2 Porter", "1 Pils"] });
+  const html = render({ onTap: { counted: ["2 Porter", "1 Pils"], missing: [] } });
   expect(html).toContain("On tap now: 2 Porter, 1 Pils.");
   expect(html).toMatch(/Kick any empty keg on the <a[^>]*href="\/taproom\/board"/);
-  expect(render({ onTap: [] })).not.toContain("On tap now");
-  expect(render({})).not.toContain("On tap now");
+  expect(html).not.toContain("no row to count");
+  for (const none of [render({ onTap: { counted: [], missing: [] } }), render({})]) {
+    expect(none).not.toContain("On tap now");
+    expect(none).not.toContain("no row to count");
+  }
+});
+
+it("names a keg on tap the worksheet has no row for, and who corrects its stock (#2790)", () => {
+  const render = (onTap: object, roles: StaffRole[] = ["taproom"]) => renderToStaticMarkup(createElement(WeeklyCountView, { model: { ...weeklyCount, receipt: undefined, boardHref: "/taproom/board", roles, onTap } as typeof weeklyCount }));
+  const both = render({ counted: ["2 Porter"], missing: ["1 Pils"] });
+  expect(both).toMatch(/On tap now: 2 Porter\. .*then count each keg still on tap as one\./);
+  expect(both).toContain("On tap with no row to count: 1 Pils. Ask Admin or Warehouse to correct the stock here before you record the count.");
+  expect(both.match(/Kick any empty keg/g)).toHaveLength(1);
+  // With no keg to count, nothing asks for one to be counted; an empty one still comes off first.
+  const none = render({ counted: [], missing: ["1 Pils"] });
+  expect(none).not.toContain("count each keg still on tap as one");
+  expect(none).toMatch(/On tap with no row to count: 1 Pils\. Kick any empty keg on the <a[^>]*href="\/taproom\/board"[^>]*>Tap board<\/a> first\./);
+  for (const role of ["admin", "warehouse"] as const) {
+    expect(render({ counted: [], missing: ["1 Pils"] }, [role])).toContain("Correct the stock here before you record the count.");
+  }
 });
 
 it("keeps correction permission and explicit slot suppression in the shared page", () => {

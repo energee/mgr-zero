@@ -294,7 +294,7 @@ filter.
 | `get_cola_image` | Compliance | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |  |
 | `get_compliance_registry` | Compliance | ✓ | ✓ |  |  |  |  |  |
 | `get_customer` | Customers | ✓ | ✓ | ✓ |  |  | ✓ |  |
-| `get_customer_keg_balance` | Taproom & kegs | ✓ |  | ✓ |  |  |  |  |
+| `get_customer_keg_balance` | Taproom & kegs | ✓ | ✓ | ✓ |  |  |  |  |
 | `get_delivery_stop` | Delivery & routes | ✓ | ✓ | ✓ |  |  |  |  |
 | `get_first_run_state` | Team & brewery settings | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |  |
 | `get_format_composition` | Packaging | ✓ | ✓ | ✓ |  |  |  |  |
@@ -834,7 +834,8 @@ consent. A person's own session token is refused.
 | `describe_operation` | Explains one operation: its fields, what they mean, an example input and, for a write, approval, compensation and offline replay. |
 | `run_query` | Runs one read by name. |
 | `propose_command` | Stores a change for the assigned reviewer. For a Slack request, pass `slackMessageId` to link the thread. |
-| `search_guide` | Searches the MGR guides. |
+| `read_guide` | Reads how to do something in MGR. Without `section`, lists the headings of the staff guide and **How MGR works**. With one, such as `staff-guide#taproom-counts`, returns that whole section. |
+| `search_guide` | Searches every guide page. Use it for what `read_guide` does not cover: the portal guide, integrations and the HTTP API. Each hit is one paragraph. |
 | `leave_note` | Records what got in the way, or context for the next session, in up to 500 characters. |
 | `list_slack_messages` | Returns up to 50 unhandled human messages and thread replies from the connected channel, newest first. |
 | `reply_in_slack_thread` | Posts as MGR in the thread identified by `messageId`. Supply `purpose` and `text`, plus `proposalId` when `purpose` is `proposal`. |

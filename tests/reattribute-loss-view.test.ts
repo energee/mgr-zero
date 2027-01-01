@@ -2,6 +2,7 @@ import { Children, createElement, isValidElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import { ReattributeLossView } from "@/components/mgr/views/reattribute-loss";
+import { toMonthlyComplianceViewProps } from "@/lib/mgr/monthly-compliance-view";
 import { monthlyComplianceAugust } from "./fixtures/monthly-compliance";
 
 const loss = monthlyComplianceAugust.losses[0];
@@ -24,6 +25,18 @@ describe("Reattribute loss shared form", () => {
     expect(html).toContain("Still needed: a target.");
     expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Save reattribution/);
     expect(html).not.toContain("Destination state");
+  });
+
+  it("names the same loss as its row, and says before Save that the move cannot be undone (#2741)", () => {
+    const [row] = toMonthlyComplianceViewProps(monthlyComplianceAugust).losses;
+    const unready = htmlOf();
+    expect(unready).toContain(row.title);
+    expect(unready).toContain(row.detail);
+    expect(unready).not.toContain("cannot be undone");
+    const ready = htmlOf({ target: "destruction", amount: "0.01" });
+    expect(ready).toMatch(/data-slot="alert"[^>]*>.*Moves 0\.01 bbl from loss to Destruction\. This cannot be undone\./);
+    expect(ready).toMatch(/<button[^>]*data-variant="irreversible"[^>]*>Save reattribution/);
+    expect(htmlOf({ phase: "saved", target: "destruction" })).not.toContain("cannot be undone");
   });
 
   it("requires a sample destination and rejects amounts above the exact remainder", () => {

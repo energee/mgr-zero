@@ -91,6 +91,30 @@ describe("search_entities", () => {
     const other = await makeBrewery();
     expect(await search("Juniper", await makeStaffCtx(other.id, "admin"), ["customer"])).toEqual([]);
   });
+  it("finds a record by several of its words in any order, with other words between them (#2753)", async () => {
+    const channel = await channelId(b.id, "Wholesale");
+    const customer = (name: string) => ins("customers", { brewery_id: b.id, name, type: "retailer", state: "PA", sale_channel_id: channel });
+    const tap = await customer("Quarry Street Tap House");
+    expect((await search("quarry house", salesCtx, ["customer"])).map(h => h.id)).toEqual([tap.id]);
+    expect((await search("House  quar", salesCtx, ["customer"])).map(h => h.id)).toEqual([tap.id]);
+    // Every word must be there, each at the start of a word.
+    expect(await search("quarry tavern", salesCtx, ["customer"])).toEqual([]);
+    expect(await search("quarry ouse", salesCtx, ["customer"])).toEqual([]);
+    const first = await customer("Tap Quarry");
+    expect((await search("tap quarry", salesCtx, ["customer"])).map(h => [h.id, Boolean(h.wordMatch)])).toEqual([[first.id, false], [tap.id, true]]);
+
+    const brand = await ins("brands", { brewery_id: b.id, name: "Lantern Light Porter", alias: "Field Notes #14" });
+    const sku = async (name: string, keg_size: string) => {
+      const format = await ins("formats", { brewery_id: b.id, name, basis: "packaged", package_type: "keg", keg_size, bbl_per_unit: 0.1 });
+      return ins("skus", { brewery_id: b.id, brand_id: brand.id, format_id: format.id, name: `Lantern Light Porter · ${name}` });
+    };
+    const [sixtel, quarter] = [await sku("Sixtel keg", "sixth_bbl"), await sku("Quarter keg", "quarter_bbl")];
+    for (const q of ["lantern sixtel", "sixtel lantern", "porter · sixtel"]) expect((await search(q, salesCtx, ["sku"])).map(h => h.id)).toEqual([sixtel.id]);
+    // A typed word may start with a symbol.
+    expect((await search("notes #14", salesCtx, ["sku"])).map(h => h.id).sort()).toEqual([sixtel.id, quarter.id].sort());
+    const recipe = await ins("recipes", { brewery_id: b.id, name: "Pilot", brand_id: brand.id });
+    expect((await search("porter lantern", adminCtx, ["recipe"])).map(h => h.id)).toEqual([recipe.id]);
+  });
   it("keeps header name prefixes ahead of supplier-lot contains matches", async () => {
     const material = await ins("materials", { brewery_id: b.id, name: "Demo Hoptide pellets", category: "hop", base_uom: "lb", purchase_uom: "lb" });
     await Promise.all(Array.from({ length: 25 }, (_, index) => ins("material_lots", {
@@ -160,6 +184,14 @@ describe("search_entities", () => {
       expect.objectContaining({ id: recipe.id, wordMatch: true, label: "Demo Amber Finch · Local Copper Kite" }),
     ]);
     expect(await search("inch", brewer, ["recipe"])).toEqual([]);
+  });
+  it("finds a renamed beer's SKUs by the new name and not the old one (#2732)", async () => {
+    const brand = await runCommand("upsert_brand", { name: "Gilded Wern" }, adminCtx) as { id: string };
+    const format = await ins("formats", { brewery_id: b.id, name: "Wren case", basis: "packaged", package_type: "can", bbl_per_unit: 0.07 });
+    const sku = await runCommand("create_sku", { brandId: brand.id, formatId: format.id }, adminCtx) as { id: string };
+    await runCommand("upsert_brand", { id: brand.id, name: "Gilded Finch" }, adminCtx);
+    expect(await search("Gilded Finch", salesCtx, ["sku"])).toEqual([expect.objectContaining({ id: sku.id, label: "Gilded Finch · Wren case" })]);
+    expect(await search("Gilded Wern", salesCtx, ["sku"])).toEqual([]);
   });
   it("a document number past the column's range is no match, not an error", async () => {
     await expect(search("ORD-99999999999999999999")).resolves.toEqual([]);

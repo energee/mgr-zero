@@ -1,4 +1,4 @@
-import type { Filing, FormFigure, LossReview, Report, StateTransaction } from "@/lib/commands/compliance";
+import type { Filing, FilingRecord, FormFigure, LossReview, Report, StateTransaction } from "@/lib/commands/compliance";
 import { destinationStateTotals } from "./destination-state-export";
 import { money } from "./money";
 import { US_STATE_CODES } from "./enums";
@@ -10,7 +10,7 @@ import { periodStatus, type PeriodStatus } from "@/lib/compliance-period";
 import { batNo } from "./doc-no";
 import { submitReason } from "./submit-reason";
 import { booksVerb } from "./compliance-months-view";
-import { complianceWarning, filingState, fullyAllocatedReason, reportFilingReason } from "./reporting-workflow";
+import { complianceWarning, filingState, fullyAllocatedReason, overlappingFiling, reportFilingReason } from "./reporting-workflow";
 
 export type MonthlyComplianceSnapshot = {
   monthLabel: string;
@@ -18,7 +18,9 @@ export type MonthlyComplianceSnapshot = {
   today: string;
   report: Report;
   filing?: Filing;
-  filings?: Filing[];
+  filings?: FilingRecord[];
+  /** Name by user id for the current team; anyone who has left is missing. */
+  names?: ReadonlyMap<string, string>;
   losses: LossReview[];
   backHref?: string;
 };
@@ -29,7 +31,9 @@ export type MonthlyComplianceViewModel = ComplianceFiguresViewModel & {
   periodStatus: PeriodStatus;
   periodStart: string;
   backHref?: string;
-  filing?: { state: "filed" | "needs_amendment"; date?: string };
+  filing?: { state: "filed" | "needs_amendment"; date?: string; by?: string; note?: string };
+  /** Another filing already holds days of this unfiled period, so it can never be filed. */
+  alreadyCovered: boolean;
   amendments?: { id: string; oldBasis: string; newBasis: string; actor: string; at: string; reason: string; invalidPeriod: boolean; figures: ComplianceFiguresViewModel }[];
   /** The report's warnings in staff words, drawn under step 2's figures. */
   warnings: string[];
@@ -105,12 +109,15 @@ export function toMonthlyComplianceViewProps(snapshot: MonthlyComplianceSnapshot
     filing: snapshot.filing ? {
       state: filingState(snapshot.filing),
       date: snapshot.filing.filed_at ? formatDate(snapshot.filing.filed_at, snapshot.timeZone) : undefined,
+      by: snapshot.names?.get(snapshot.filing.filed_by ?? ""),
+      note: snapshot.filing.note?.trim() || undefined,
     } : undefined,
+    alreadyCovered: !snapshot.filing && overlappingFiling(snapshot.report, snapshot.filings) !== undefined,
     amendments: snapshot.filing?.basis_amendments?.map(row => ({
       id: row.correction_id,
       oldBasis: row.correction.old_basis ? formatDate(row.correction.old_basis) : "Not set",
       newBasis: row.correction.new_basis ? formatDate(row.correction.new_basis) : "Not set",
-      actor: row.correction.corrected_by,
+      actor: snapshot.names?.get(row.correction.corrected_by) ?? "Former team member",
       at: row.correction.corrected_at,
       reason: row.correction.reason,
       invalidPeriod: row.correction.new_basis !== null && figures.periodStart < row.correction.new_basis,
@@ -121,12 +128,7 @@ export function toMonthlyComplianceViewProps(snapshot: MonthlyComplianceSnapshot
     losses: snapshot.losses.map((loss) => ({
       source: loss,
       key: loss.adjustment_id,
-      title: `${batNo(loss.batch_no)} · ${loss.kind} loss`,
-      detail: [
-        `Recorded ${bblExact(Number(loss.original_bbl), 8)}`,
-        Number(loss.recovered_bbl) > 0 && `${bblExact(Number(loss.recovered_bbl), 8)} packaged later`,
-        `${bblExact(Number(loss.remaining_bbl), 8)} left to reattribute`,
-      ].filter(Boolean).join(" · "),
+      ...lossText(loss),
       reason: fullyAllocatedReason(loss),
       allocations: loss.allocations.map((allocation) => ({
         key: allocation.id,
@@ -135,6 +137,20 @@ export function toMonthlyComplianceViewProps(snapshot: MonthlyComplianceSnapshot
         bbl: bblExact(Number(allocation.bbl), 8),
       })),
     })),
+  };
+}
+
+/** What tells one loss from another: its batch and kind, then the tank it left, its day and its barrels. */
+export function lossText(loss: LossReview): { title: string; detail: string } {
+  return {
+    title: `${batNo(loss.batch_no)} · ${loss.kind} loss`,
+    detail: [
+      `From ${loss.vessel}`,
+      formatDate(loss.lost_on),
+      `recorded ${bblExact(Number(loss.original_bbl), 8)}`,
+      Number(loss.recovered_bbl) > 0 && `${bblExact(Number(loss.recovered_bbl), 8)} packaged later`,
+      `${bblExact(Number(loss.remaining_bbl), 8)} left to reattribute`,
+    ].filter(Boolean).join(" · "),
   };
 }
 

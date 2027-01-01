@@ -22,6 +22,9 @@ brewery's locations, bin to bin, without an order or an invoice.
 `create_stock_transfer` refuses the same source and destination location; use
 `move_stock_bin` within one location.
 
+A SKU line of full returnable kegs also moves their shells: receiving posts `transferred_out` and
+`transferred_in` keg events. It refuses a part keg, so create and pick such a line in whole kegs.
+
 `receive_stock_transfer` receives a line left out of `lines` at its picked quantity,
 never its requested quantity. After a partial pick, a line never picked counts as
 zero, so a receipt quantity for it is refused. If the transfer has a stop on a route
@@ -390,7 +393,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `command` · admin, warehouse
 
-Receive a picked transfer: paired volume-neutral ledger rows per line (FG, material or kegs) in one transaction; the transfer becomes received
+Receive a picked transfer: paired volume-neutral ledger rows per line (FG, material or kegs) in one transaction, with the shells of full returnable kegs, which move whole; the transfer becomes received
 
 | Field | Type | Required |
 | --- | --- | --- |

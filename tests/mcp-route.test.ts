@@ -10,6 +10,7 @@ import { API, client, connectAgent } from "./agent-oauth";
 import { admin, asUser, makeBrewery, makeStaff, seedCustomer, seedLocation, sql } from "./helpers";
 
 vi.mock(import("next/server"), async original => ({ ...await original(), after: vi.fn() }));
+vi.mock("@/lib/source", () => import("./guide-source"));
 
 const call = (method: string, params: unknown, token?: string, endpoint = POST) => endpoint(new Request(
   endpoint === routine ? "http://localhost/api/slack/mcp" : "http://localhost/api/mcp", {
@@ -74,7 +75,7 @@ describe("/api/mcp", () => {
     const { tools } = await resultOf(await call("tools/list", {}, token));
     expect(tools.map((t: { name: string }) => t.name).sort()).toEqual([
       "describe_operation", "find_operations", "get_started", "leave_note", "list_slack_messages",
-      "mark_slack_message_handled", "propose_command", "react_to_slack_message", "reply_in_slack_thread", "run_query", "search_guide",
+      "mark_slack_message_handled", "propose_command", "react_to_slack_message", "read_guide", "reply_in_slack_thread", "run_query", "search_guide",
     ]);
   });
 
@@ -429,6 +430,17 @@ describe("/api/mcp", () => {
 
   it.each(["list_qbo_customers", "list_chat_channels", "search_colas", "get_chat_history"])("refuses %s, which reaches past the person's database access", async (name) => {
     expect((await tool(token, "run_query", { name, input: {} })).body.code).toBe("agent_not_allowed");
+  });
+
+  it("lists the guide's sections, reads a whole one, and records the call (#2694)", async () => {
+    const { body: { sections } } = await tool(token, "read_guide");
+    expect(sections).toContainEqual({ section: "staff-guide#taproom-counts", title: "Taproom physical counts" });
+    const { body } = await tool(token, "read_guide", { section: "staff-guide#taproom-counts" });
+    expect(body).toMatchObject({ section: "staff-guide#taproom-counts", title: "Taproom physical counts", text: expect.stringContaining("enter remaining whole packaged units") });
+    expect(await tool(token, "read_guide", { section: "staff-guide#nope" })).toMatchObject({
+      isError: true, body: { code: "not_found", message: expect.stringContaining("without one to list them") },
+    });
+    expect(sql(`select outcome from public.agent_session_steps where brewery_id='${breweryId}' and tool='read_guide' order by created_at`)).toEqual(["ok", "ok", "refused"]);
   });
 
   it("searches the public guides and links each hit", async () => {
