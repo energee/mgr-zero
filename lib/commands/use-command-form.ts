@@ -82,9 +82,10 @@ export function useCommandAction(actionTarget?: string, validationFields: readon
   // must keep its client state on screen (the Confirm order review, whose
   // server page redirects once the order is no longer submitted). `target`
   // names the row a per-row caller acts on, so an unresolved request blocks
-  // only that row (see recoveryKey); leave it out everywhere else. A caller
-  // passes `requestId` only to start a deliberate new exact attempt, and reads
-  // the id actually sent (it may be a resumed saved attempt) from `onSent`.
+  // only that row; leave it out for a create, and when RECORD_FIELD in
+  // recovery.ts already names the record. A caller passes `requestId` only to
+  // start a deliberate new exact attempt, and reads the id actually sent (it
+  // may be a resumed saved attempt) from `onSent`.
   // `durable: false` skips the saved request for a read or a one-time secret.
   // `owner` marks a saved request that its own screen recovers (see recovery.ts).
   async function run(name: string, input: unknown, onSuccess?: (data: unknown) => void, { requestId, refresh = true, target = actionTarget, durable = true, owner, provenance, onSent, onFailure }: CommandRunOptions = {}) {
@@ -117,7 +118,7 @@ export function useCommandAction(actionTarget?: string, validationFields: readon
     } catch (err) {
       let detail = classifyCommandFailure(err, saved?.resumed);
       try {
-        if (saved && detail.kind === "definitive") finishRecovery(sessionStorage, saved.attempt);
+        if (saved && detail.kind === "definitive") finishRecovery(sessionStorage, saved.attempt, detail.message);
         else if (saved && typeof window !== "undefined") window.dispatchEvent(new Event(RECOVERY_CHANGED)); // finishRecovery already notifies.
       } catch (cause) {
         detail = { kind: "unknown", message: cause instanceof Error ? cause.message : "The saved request could not be updated." };

@@ -12,7 +12,7 @@ import type { ReceivePoControls } from "@/components/mgr/views/receive-po";
 import { beginRecovery, discardRecovery, finishRecovery, type RecoveryAttempt } from "@/lib/commands/recovery";
 
 const harness = vi.hoisted(() => ({
-  states: [] as unknown[], cursor: 0, push: vi.fn(), run: vi.fn(), busy: false, error: null as string | null, succeeded: null as string | null,
+  states: [] as unknown[], cursor: 0, push: vi.fn(), refresh: vi.fn(), toastError: vi.fn(), run: vi.fn(), busy: false, error: null as string | null, succeeded: null as string | null,
   context: { actorId: "actor", breweryId: "brewery" },
   pending: null as Pick<RecoveryAttempt, "input" | "requestId"> | null | undefined,
   /** The address's query, which Planning's Order link fills in. */
@@ -33,7 +33,8 @@ vi.mock("react", async original => ({
     }];
   },
 }));
-vi.mock("next/navigation", () => ({ useRouter: () => ({ push: harness.push, refresh: vi.fn() }), useSearchParams: () => new URLSearchParams(harness.search) }));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push: harness.push, refresh: harness.refresh }), useSearchParams: () => new URLSearchParams(harness.search) }));
+vi.mock("sonner", () => ({ toast: { error: harness.toastError } }));
 vi.mock("@/lib/brewery-provider", () => ({ useCommandContext: () => harness.context }));
 vi.mock("@/lib/commands/use-command-form", () => ({ useCommandAction: () => ({ busy: harness.busy, succeeded: harness.succeeded, error: harness.error, run: harness.run, pending: harness.pending }) }));
 import { NewPoForm } from "@/app/(app)/purchase-orders/new-po-form";
@@ -65,7 +66,7 @@ beforeEach(() => {
     removeItem: (key: string) => storage.delete(key),
   });
   vi.stubGlobal("location", { pathname: "/purchase-orders/new" });
-  harness.push.mockReset(); harness.run.mockReset();
+  harness.push.mockReset(); harness.refresh.mockReset(); harness.toastError.mockReset(); harness.run.mockReset();
   return () => vi.unstubAllGlobals();
 });
 
@@ -729,7 +730,7 @@ describe("live receiving commands", () => {
     form.props.onSubmit({ preventDefault() {} });
     expect(harness.run.mock.calls[0].slice(0, 2)).toEqual(["receive_purchase_order", {
       poId: "po", locationId: "other", binId: "cold", receivedOn: "2026-12-30",
-      lines: [{ poLineId: "line", qtyCounted: 1.5, unitCostCents: 1941, lotCode: "NL26-M123", bestBy: undefined, cropYear: 2026 }],
+      lines: [{ poLineId: "line", qtyCounted: 1.5, qtyDue: 4, unitCostCents: 1941, lotCode: "NL26-M123", bestBy: undefined, cropYear: 2026 }],
     }]);
     expect(harness.push).toHaveBeenCalledWith("/purchase-orders/po?receipt=receipt");
   });
@@ -739,6 +740,64 @@ describe("live receiving commands", () => {
     receiptForm().controls.closureReason?.("Vendor cancelled");
     receiptForm().closure.props.onSubmit({ preventDefault() {} });
     expect(harness.run.mock.calls[0].slice(0, 2)).toEqual(["cancel_purchase_order", { poId: "po", reason: "Vendor cancelled" }]);
+  });
+  it("warns persistently that refreshing a stale receipt resets even unchanged lines before receiving again", () => {
+    const message = "Malt now has 2 still due, not 4. The amount due changed after this order was loaded.";
+    const input = { ...receiptProps, lines: [...receiptProps.lines, { ...receiptProps.lines[0], id: "unchanged", qty_open: 60 }] };
+    harness.run.mockImplementation((_name, _input, _success, options) => {
+      options?.onFailure?.({ kind: "definitive", code: "conflict", message });
+      return Promise.resolve(false);
+    });
+    receiptForm(input).controls.quantity("unchanged", "15");
+    receiptForm(input).controls.lot("unchanged", "ACTUAL");
+    receiptForm(input).form.props.onSubmit({ preventDefault() {} });
+    expect(harness.refresh).toHaveBeenCalledOnce();
+    expect(harness.toastError).toHaveBeenCalledWith(
+      `${message} Refreshing resets receiving entries to current defaults, including unchanged lines. Re-enter every count and check lots, dates, costs and destination before receiving again.`,
+      { duration: Infinity, closeButton: true },
+    );
+    // The server's status/receipt-count key remounts the form. The warning must survive that reset.
+    harness.states = [];
+    const refreshed = receiptForm({ ...input, lines: [{ ...input.lines[0], qty_open: 2 }, input.lines[1]] });
+    expect(refreshed.view.props.model.lines[1]).toMatchObject({ qty: "60", lot: "NL26-M123" });
+    expect(harness.push).not.toHaveBeenCalled();
+  });
+  it("keeps a retried conflict's unknown result and recovery instructions outside the remounted form", () => {
+    const message = "Malt now has 2 still due, not 4. The amount due changed after this order was loaded.";
+    harness.run.mockImplementation((_name, _input, _success, options) => {
+      options?.onFailure?.({ kind: "unknown", code: "conflict", message });
+      return Promise.resolve(false);
+    });
+    receiptForm().form.props.onSubmit({ preventDefault() {} });
+    expect(harness.refresh).toHaveBeenCalledOnce();
+    expect(harness.toastError).toHaveBeenCalledWith(
+      `${message} The original result is still unknown. Check the order and its receipts. In Unresolved requests, use Retry saved request to recover the original result; if it still conflicts, check the record before choosing Discard saved request and Confirm discard. Discarding does not undo a receipt. Refreshing resets receiving entries to current defaults, including unchanged lines. Re-enter every count and check lots, dates, costs and destination before receiving again.`,
+      { duration: Infinity, closeButton: true },
+    );
+    expect(harness.push).not.toHaveBeenCalled();
+  });
+  it("keeps correction conflicts inline without claiming that receiving entries were reset", () => {
+    harness.run.mockImplementation((_name, _input, _success, options) => {
+      options?.onFailure?.({ kind: "definitive", code: "conflict", message: "Receipt is already superseded." });
+      return Promise.resolve(false);
+    });
+    const input = { ...receiptProps, correctionReceiptId: "original", model: { title: "Correct receipt", state: "correction", locationId: "loc", binId: "bin" } };
+    receiptForm(input).controls.reason?.("Correct count");
+    receiptForm(input).form.props.onSubmit({ preventDefault() {} });
+    expect(harness.run).toHaveBeenCalledOnce();
+    expect(harness.refresh).not.toHaveBeenCalled();
+    expect(harness.toastError).not.toHaveBeenCalled();
+  });
+  it("does not discard receiving counts for a non-conflict failure", () => {
+    harness.run.mockImplementation((_name, _input, _success, options) => {
+      options?.onFailure?.({ kind: "definitive", code: "validation", message: "Choose a bin" });
+      return Promise.resolve(false);
+    });
+    receiptForm().controls.quantity("line", "2");
+    receiptForm().form.props.onSubmit({ preventDefault() {} });
+    expect(harness.refresh).not.toHaveBeenCalled();
+    expect(harness.toastError).not.toHaveBeenCalled();
+    expect(receiptForm().view.props.model.lines[0].qty).toBe("2");
   });
   it("does not navigate on receipt failure and keeps the operator's counts available", () => {
     harness.run.mockResolvedValue(false);

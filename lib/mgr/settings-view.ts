@@ -1,6 +1,8 @@
 // lib/mgr/settings-view.ts — view-model for the Settings list (what each row
 // says is set) and for its Brewery details, Production defaults and Material
 // suggestions forms.
+import type { ReportingBasisCorrection } from "@/lib/commands/compliance";
+import type { TeamMember } from "@/lib/commands/invites";
 import { connectionStateLabel, timezoneLabel } from "@/lib/mgr/labels";
 import { submitReason } from "@/lib/mgr/submit-reason";
 import { phoneError } from "@/lib/mgr/phone";
@@ -20,6 +22,15 @@ export type BrewerySettings = {
   label_price_per_1000_cents: number | null;
   label_break_qty: number | null; label_break_price_per_1000_cents: number | null;
 };
+
+export type BasisHistoryRow = Omit<ReportingBasisCorrection, "corrected_by"> & { actor: string };
+
+export function toBasisHistory(corrections: ReportingBasisCorrection[], team: Pick<TeamMember, "userId" | "name">[]): BasisHistoryRow[] {
+  const names = new Map(team.map(member => [member.userId, member.name]));
+  return corrections.map(({ corrected_by, ...row }) => ({
+    ...row, actor: names.get(corrected_by) ?? "Former team member",
+  }));
+}
 
 /** The Brewery details form's fields as text. */
 export type BreweryDetailsValues = { name: string; timezone: string; ttb: string; phone: string; invoiceAddress: string; booksOpenedOn: string };

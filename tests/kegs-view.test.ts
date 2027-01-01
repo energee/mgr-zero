@@ -112,11 +112,19 @@ describe("Keg fleet", () => {
       expect(trigger, reason).toContain('role="combobox"');
       expect(trigger, reason).toContain('aria-describedby="keg-reason-effect"');
       expect(html, reason).toContain(`>${REASON_LABEL[reason]}</span>`);
-      expect(html.match(/<p[^>]*id="keg-reason-effect"[^>]*>(.*?)<\/p>/)?.[1], reason).toBe(REASON_EFFECT[reason]);
+      expect(html.match(/<p[^>]*id="keg-reason-effect"[^>]*>(.*?)<\/p>/)?.[1]?.replaceAll("&#x27;", "'"), reason).toBe(REASON_EFFECT[reason]);
       expect(html, reason).not.toContain("toggle-group-item");
     }
   });
 
+
+  it("#2749 explains Found recovery without promising to erase a customer loss or deposit mismatch", () => {
+    const html = htmlOf(createElement(KegEventFields, { value: { ...kegEventValue, reason: "found" }, options: kegEventOptions, onChange: () => {} }));
+    expect(html).toContain("previously marked Lost");
+    expect(html).toContain("Use Returned for kegs still on");
+    expect(html).toContain("does not change customer Lost history or resolve a deposit mismatch");
+    expect(html).not.toContain("Returned, not Found");
+  });
 
   it("#1110 the live back link goes to the nav group that holds Kegs", () => {
     const parent = activeTab(STAFF_NAV, "/kegs")!;
@@ -176,11 +184,12 @@ describe("Customer keg balance", () => {
 });
 
 describe("Record keg event", () => {
-  it("#1401 explains empty kegs once, beside Kegs, and never as a warning", () => {
+  it("#1401 explains shell counts once, beside Kegs, and never as a warning", () => {
     const view = createElement(KegEventFields, { value: kegEventValue, options: kegEventOptions });
     const html = htmlOf(view);
     expect(html.match(/aria-label="About Kegs"/g)).toHaveLength(1);
-    expect(helpTexts(view).Kegs).toBe("Empty kegs only. Beer coming back in a keg is Return shipment, and a deposit refund is a credit memo.");
+    expect(helpTexts(view).Kegs).toContain("Shell counts only; no beer stock or credit changes.");
+    expect(helpTexts(view).Kegs).toContain("Use Found afterward for a previously Lost shell missing from the bin count.");
     expect(html).not.toContain("bg-warning");
   });
 
