@@ -54,9 +54,9 @@ export function AppShell({ brand, items, headerRight, banner, composer, sidebarO
   const current = activeTab([...items, ...STAFF_NAV], navPath)?.label;
   const guideHref = guideHrefFor(pathname);
   const brandMark = (
-    <span className="flex items-center gap-2 truncate">
+    <span className="flex min-w-0 items-center gap-2">
       <MgrIcon size={16} className="shrink-0" />
-      {brand}
+      <span className="truncate">{brand}</span>
     </span>
   );
   return (
@@ -113,7 +113,7 @@ export function AppShell({ brand, items, headerRight, banner, composer, sidebarO
           <div className="flex min-w-0 items-center gap-2 text-sm font-medium">
             {composer && <span className="max-w-48 truncate text-xs text-muted-foreground md:hidden">{brandMark}</span>}
             <ShellSidebarTrigger />
-            {composer ?? <span className="md:hidden">{brandMark}</span>}
+            {composer ?? <span className="min-w-0 md:hidden">{brandMark}</span>}
           </div>
           <span className="flex shrink-0 items-center gap-1">
             {/* Opens the guide section for this page (#1741); absent where the map has no entry. */}

@@ -23,6 +23,7 @@ const AUTHENTICATED_RPCS = [
   "get_taproom_draft_projection(uuid,uuid)",
   "get_taproom_variance(uuid,uuid,integer)",
   "get_taproom_excesses(uuid)",
+  "taproom_on_order(uuid)",
   "tap_keg(uuid,uuid,uuid,text,numeric,text,numeric,uuid)",
   "kick_keg(uuid,uuid,numeric,text,uuid)",
   "swap_keg(uuid,uuid,numeric,text,uuid,text,numeric,text,numeric,uuid)",
@@ -36,6 +37,7 @@ const AUTHENTICATED_RPCS = [
   "order_packaging_shortfall_rows()",
   "order_change_rows(uuid,text,uuid,uuid)",
   "pos_order_versions()",
+  "pos_variation_was_published(uuid,uuid,text,text)",
   "get_chat_integration_health(uuid)",
   "get_chat_link_intent(uuid,text)",
   "get_staff_chat_installation(uuid)",
@@ -83,7 +85,7 @@ const AUTHENTICATED_RPCS = [
   "create_keg_pool(uuid,text,keg_pool_kind,uuid,integer,integer,uuid)",
   "adjust_order_lines(uuid,jsonb,text,uuid,text,jsonb)",
   "set_order_pickup(uuid,boolean,uuid)",
-  "set_order_date_and_po(uuid,date,boolean,text,uuid,uuid)",
+  "set_order_date_and_po(uuid,date,boolean,text,uuid,uuid,text)",
   "begin_chat_installation(uuid,text,text,text,uuid)",
   "begin_chat_reauthorization(uuid,uuid,text,text,uuid)",
   "begin_qbo_oauth(uuid,text,text,text,uuid,text[])",
@@ -104,6 +106,7 @@ const AUTHENTICATED_RPCS = [
   "void_fermentation_reading(uuid,uuid,text,numeric,numeric,numeric,text,uuid)",
   "has_qbo_credit_push(invoices)",
   "invoice_has_unpaid_balance(invoices)",
+  "invoice_balance_unknown(invoices)",
   "invoice_has_mgr_payment(invoices)",
   "credited_sale_block(invoices)",
   "invoice_push_facts(uuid,uuid[])",
@@ -131,7 +134,8 @@ const AUTHENTICATED_RPCS = [
   "complete_batch(uuid,uuid,uuid,numeric,date)",
   "confirm_delivery(uuid,text,uuid,jsonb,text,text,boolean)",
   "check_in_refused_return(uuid,uuid,jsonb,uuid)",
-  "confirm_order(uuid,uuid)",
+  "correct_refused_delivery(uuid,jsonb,text,uuid)",
+  "confirm_order(uuid,uuid,jsonb)",
   "get_order_email_status(uuid,uuid)",
   "confirm_restock(uuid,uuid)",
   "consume_chat_link_proof(uuid,text,uuid)",
@@ -185,10 +189,11 @@ const AUTHENTICATED_RPCS = [
   "portal_pallet_rules(uuid)",
   "set_pallet_rules(uuid,jsonb,uuid)",
   "set_fractional_order_quantities(uuid,boolean,uuid)",
-  "portal_suggested_order(uuid)",
+  "portal_suggested_order(uuid,jsonb)",
   "portal_brewery_rows()",
   "portal_customer_rows()",
   "portal_invoice_rows()",
+  "portal_invoice_question_rows(uuid)",
   "portal_keg_deposit_rows()",
   "portal_order_event_rows()",
   "portal_order_change_rows(uuid)",
@@ -199,7 +204,7 @@ const AUTHENTICATED_RPCS = [
   "portal_create_order(uuid,uuid,uuid,text,text,jsonb,uuid,date)",
   "portal_discard_draft(uuid,uuid,uuid,uuid)",
   "portal_quote_order(uuid,uuid,uuid,date,text,text,jsonb,uuid)",
-  "portal_submit_quote(uuid,uuid,uuid,uuid,uuid)",
+  "portal_submit_quote(uuid,uuid,uuid,uuid,uuid,jsonb)",
   "receive_purchase_order(uuid,uuid,uuid,uuid,date,jsonb,uuid)",
   "correct_purchase_receipt(uuid,uuid,text,jsonb,uuid,uuid,uuid)",
   "receive_stock_transfer(uuid,jsonb,uuid)",
@@ -230,12 +235,12 @@ const AUTHENTICATED_RPCS = [
   "release_allocation(uuid,uuid)",
   "replace_format_bom(uuid,uuid,jsonb,uuid)",
   "replace_format_components(uuid,uuid,jsonb,uuid)",
-  "resolve_short_pick(uuid,uuid,numeric,text,text,uuid)",
+  "resolve_short_pick(uuid,uuid,numeric,text,text,uuid,numeric)",
   "return_shipment(uuid,jsonb,uuid,text,uuid,uuid,boolean,uuid)",
   "reorder_refused_delivery(uuid,uuid)",
   "reverse_inventory_movement(uuid,uuid,text,uuid)",
   "cancel_batch(uuid,uuid,uuid)",
-  "reschedule_batch(uuid,uuid,date,uuid)",
+  "reschedule_batch(uuid,uuid,date,uuid,numeric)",
   "set_batch_recipe(uuid,uuid,uuid,uuid)",
   "set_batch_brand(uuid,uuid,uuid,uuid)",
   "cancel_packaging_run(uuid,uuid,uuid)",
@@ -284,7 +289,7 @@ const AUTHENTICATED_RPCS = [
   "set_release_defaults(uuid,integer,integer,integer,integer,numeric,integer,integer,uuid)",
   "withdraw_release(uuid,uuid,uuid)",
   "release_rows(uuid,uuid[],uuid[],uuid[],boolean)",
-  "update_brewery(uuid,text,text,text,text,integer,uuid)",
+  "update_brewery(uuid,text,text,text,text,integer,uuid,text)",
   "list_team_members(uuid)",
   "update_staff_role(uuid,uuid,staff_role[],uuid)",
   "revoke_staff(uuid,uuid,uuid)",
@@ -295,9 +300,9 @@ const AUTHENTICATED_RPCS = [
   "raise_invoice_question(uuid,uuid,text,uuid)",
   "reattribute_loss(uuid,uuid,numeric,cellar_removal_class,text,uuid)",
   "resolve_invoice_question(uuid,uuid,uuid)",
-  "update_packaging_run(uuid,uuid,uuid,jsonb,timestamp with time zone,uuid)",
-  "set_brand_price_group(uuid,uuid,uuid,uuid)",
-  "set_customer_sale_channel(uuid,uuid,uuid,uuid)",
+  "update_packaging_run(uuid,uuid,uuid,jsonb,timestamp with time zone,uuid,boolean)",
+  "set_brand_price_group(uuid,uuid,uuid,uuid,jsonb)",
+  "set_customer_sale_channel(uuid,uuid,uuid,uuid,jsonb)",
   "upsert_brand(uuid,uuid,text,text,numeric,text,text,uuid,text,uuid,text,boolean,jsonb)",
   "set_recipe_base(uuid,uuid,uuid,uuid)",
   "set_recipe_brand(uuid,uuid,uuid,uuid)",
@@ -323,6 +328,15 @@ it("allows only the service owner to save provider-verified Beer Sales mappings"
     where p.oid='public.set_qbo_beer_sales_mapping(uuid,uuid,uuid,text,uuid,boolean)'::regprocedure
       and has_function_privilege(r.role,p.oid,'execute') order by 1`)).toEqual(["service_role"]);
   expect(sql(`select count(*) from pg_proc where pronamespace='public'::regnamespace and proname='set_qbo_item_mapping'`)).toEqual(["0"]);
+});
+
+it("keeps the weekly email's rows with the service owner and the buyer's releases with signed-in users", () => {
+  expect(sql(`select p.proname||':'||r.role from pg_proc p
+    cross join (values ('anon'),('authenticated'),('service_role')) r(role)
+    where p.oid in ('public.release_digest_rows()'::regprocedure,'public.portal_releases(uuid)'::regprocedure)
+      and has_function_privilege(r.role,p.oid,'execute') order by 1`)).toEqual(["portal_releases:authenticated", "release_digest_rows:service_role"]);
+  // The digest reads every brewery, so it may outlast the API's own limit (#2703).
+  expect(sql(`select proconfig @> '{statement_timeout=60s}' from pg_proc where oid='public.release_digest_rows()'::regprocedure`)).toEqual(["t"]);
 });
 
 describe("authenticated RPC allowlist", () => {

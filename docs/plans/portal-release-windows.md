@@ -38,7 +38,9 @@ changed batch quantities and mixed carts. How staff use releases:
 
 - A buyer sees a SKU when it is priced on their channel and at least one offer
   is open. One SKU can show both a stock offer and a release.
-- A batch has one open release per SKU. After a withdrawal it can be released
+- A batch has one unwithdrawn release per SKU, including one whose order-by date
+  has passed. Expired releases of unpackaged batches stay editable and
+  withdrawable on the brand page. After a withdrawal the package can be released
   again.
 - By default a batch release ships from the batch's ready date: the brew date, or
   the planned date until brewed, plus **Days to package**. A stock release ships

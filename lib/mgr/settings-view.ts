@@ -1,15 +1,20 @@
 // lib/mgr/settings-view.ts — view-model for the Settings list (what each row
 // says is set) and for its Brewery details, Production defaults and Material
 // suggestions forms.
+import type { ReportingBasisCorrection } from "@/lib/commands/compliance";
+import type { TeamMember } from "@/lib/commands/invites";
 import { connectionStateLabel, timezoneLabel } from "@/lib/mgr/labels";
 import { submitReason } from "@/lib/mgr/submit-reason";
 import { phoneError } from "@/lib/mgr/phone";
 import { numberNotationError } from "@/lib/mgr/quantity-input";
 import { dollarsInput, optionalMoneyError, toCents } from "@/lib/mgr/money";
 
+/** The longest invoice address, as breweries.invoice_address checks it too. */
+export const INVOICE_ADDRESS_MAX = 300;
+
 export type BrewerySettings = {
   name: string; timezone: string; ttb_registry_no: string | null;
-  customer_phone: string | null; fermentation_reading_due_hours: number; days_to_package: number;
+  customer_phone: string | null; invoice_address: string | null; fermentation_reading_due_hours: number; days_to_package: number;
   books_opened_on: string | null;
   /** The label vendor (get_brewery reads its name from the brewery's row, so an inactive one still shows),
    *  its price per 1,000 labels and the optional quantity break, in whole cents. */
@@ -18,13 +23,22 @@ export type BrewerySettings = {
   label_break_qty: number | null; label_break_price_per_1000_cents: number | null;
 };
 
+export type BasisHistoryRow = Omit<ReportingBasisCorrection, "corrected_by"> & { actor: string };
+
+export function toBasisHistory(corrections: ReportingBasisCorrection[], team: Pick<TeamMember, "userId" | "name">[]): BasisHistoryRow[] {
+  const names = new Map(team.map(member => [member.userId, member.name]));
+  return corrections.map(({ corrected_by, ...row }) => ({
+    ...row, actor: names.get(corrected_by) ?? "Former team member",
+  }));
+}
+
 /** The Brewery details form's fields as text. */
-export type BreweryDetailsValues = { name: string; timezone: string; ttb: string; phone: string; booksOpenedOn: string };
+export type BreweryDetailsValues = { name: string; timezone: string; ttb: string; phone: string; invoiceAddress: string; booksOpenedOn: string };
 
 export function toBreweryDetailsValues(brewery: BrewerySettings): BreweryDetailsValues {
   return {
     name: brewery.name, timezone: brewery.timezone, ttb: brewery.ttb_registry_no ?? "",
-    phone: brewery.customer_phone ?? "", booksOpenedOn: brewery.books_opened_on ?? "",
+    phone: brewery.customer_phone ?? "", invoiceAddress: brewery.invoice_address ?? "", booksOpenedOn: brewery.books_opened_on ?? "",
   };
 }
 
@@ -100,6 +114,7 @@ export function breweryDetailsReason(values: BreweryDetailsValues, initial: Brew
   if (!values.name.trim()) missing.push("a brewery name");
   if (!values.timezone.trim()) missing.push("a timezone");
   if (phoneError(values.phone)) missing.push("a phone number, such as (503) 555-0142");
+  if (values.invoiceAddress.trim().length > INVOICE_ADDRESS_MAX) missing.push(`an invoice address of ${INVOICE_ADDRESS_MAX} characters or fewer`);
   if (missing.length) return submitReason(missing);
   const changed = (Object.keys(values) as (keyof BreweryDetailsValues)[]).some(key => values[key].trim() !== initial[key].trim());
   return submitReason(changed ? [] : ["a change to brewery details"]);

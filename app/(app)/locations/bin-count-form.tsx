@@ -9,6 +9,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { CommandForm, CommandFormFooter, CommandFormMessage } from "@/components/mgr/command-form";
 import { DraftNotice } from "@/components/mgr/draft-notice";
+import { stopEnterSubmit } from "@/components/mgr/irreversible-submit";
 import { E } from "@/components/mgr/e";
 import { UncheckedNotice, useFreshPage } from "@/components/mgr/kept-entries";
 import { useCommandContext } from "@/lib/brewery-provider";
@@ -115,7 +116,7 @@ export function BinCountForm({ bin, stock, timeZone }: { bin: { id: string; name
   return <CommandForm open={form.open} onOpenChange={changeOpen} title={`Count · ${bin.name}`}
     trigger={<Button variant="ghost" size="sm" aria-label={`Count ${bin.name}`}>Count</Button>}>
     {held && <UncheckedNotice unanswered={state === "unanswered"} onCheckAgain={() => void read()} />}
-    <form inert={held} className="flex flex-col gap-4" onSubmit={event => { if (count.reason) { event.preventDefault(); event.stopPropagation(); return; } void submit(event); }}>
+    <form inert={held} onKeyDown={stopEnterSubmit} className="flex flex-col gap-4" onSubmit={event => { if (count.reason) { event.preventDefault(); event.stopPropagation(); return; } void submit(event); }}>
       {notice && <DraftNotice onStartOver={notice === RESTORED || notice === UNANSWERED ? () => { clear(); form.setError(null); } : undefined} whileTyping={notice === NOT_KEPT}>{notice}</DraftNotice>}
       {E.edit("Counted on", day, "date", undefined, { onChange: value => keep({ ...entries, pickedDay: value }), max: today, required: true })}
       {E.info(<>Leave out beer on an order already shipped in MGR, even if it is still here.

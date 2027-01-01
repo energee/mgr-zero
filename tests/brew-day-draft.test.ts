@@ -373,15 +373,15 @@ it("locks a restored turn until its unanswered request is settled and the page i
   drawTurn().onRecord();
   Object.assign(harness.action, { pending: {}, blocked: true });
   const waiting = loadTurn();
-  expect(waiting.busy).toBe(true);
+  expect(waiting.disabled).toBe(true);
   expect(waiting.model).toMatchObject({ addingTurn: true, initialBbl: "9" });
   expect(waiting.notice).toContain("may have completed");
   expect(waiting.notice).not.toContain("Restored");
   // Discarded: this page may still lack the turn until its refresh lands.
   Object.assign(harness.action, { pending: null, blocked: false });
-  expect(drawTurn().busy).toBe(true);
+  expect(drawTurn().disabled).toBe(true);
   const refreshed = { ...recorded, vessels: [...recorded.vessels] };
-  expect(drawTurn(refreshed).busy).toBe(false);
+  expect(drawTurn(refreshed).disabled).toBe(false);
   // Not recorded after all: the same entries send the same turn.
   drawTurn(refreshed).onRecord();
   expect(harness.action.run.mock.calls[1].slice(0, 2)).toEqual(harness.action.run.mock.calls[0].slice(0, 2));
@@ -406,4 +406,16 @@ it("restores neither a turn nor a planned brew over a copy of the page that is n
   tab.set(key, JSON.stringify({ entries: { initialBbl: "8" } }));
   expect(load().model.initialBbl).toBe("10");
   expect(tab.has(key)).toBe(true);
+});
+
+it("restores a line pulled from two sources, and entries kept before a line could have two (#2731)", () => {
+  load();
+  const [first, ...rest] = planned.ingredients;
+  const two = [first, { ...first, key: "added", lineId: first.key, loose: "5" }, ...rest];
+  enter({ ingredients: two });
+  expect(load().model.ingredients).toEqual(two);
+  // Kept without lineId: each row is its own line, as it was.
+  enter({ ingredients: pulled(planned) });
+  expect(tab.get(key)).not.toContain("lineId");
+  expect(load().model.ingredients).toEqual(pulled(planned));
 });

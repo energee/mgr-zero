@@ -83,9 +83,12 @@ defineCommand({
   name: "set_customer_sale_channel", description: "Reassign a customer's sale channel without changing account details; the channel decides its prices and default tax treatment",
   compensation: "Reverse with set_customer_sale_channel and the previous sale channel.",
   roles: ["admin", "pricing_manager"],
-  input: z.object({ customerId: z.string().uuid(), saleChannelId: z.string().uuid() }),
+  input: z.object({
+    customerId: z.string().uuid(), saleChannelId: z.string().uuid(),
+    expected: z.strictObject({ sale_channel_id: z.string().uuid() }).optional().describe("The sale_channel_id last read from get_customer. Omit to skip the outdated-save check."),
+  }),
   handler: (ctx, i, execution) => unwrap(ctx.db.rpc("set_customer_sale_channel", {
-    p_brewery: ctx.breweryId, p_customer: i.customerId, p_sale_channel: i.saleChannelId, p_request_id: execution.requestId,
+    p_brewery: ctx.breweryId, p_customer: i.customerId, p_sale_channel: i.saleChannelId, p_request_id: execution.requestId, p_expected: i.expected,
   })),
 });
 

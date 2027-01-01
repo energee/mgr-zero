@@ -29,7 +29,7 @@ const MASH = [{ name: "Rest", kind: "infusion", tempF: 152, minutes: 60 }];
 const createRecipe = async (name: string) => ((await runCommand("create_recipe", { name }, brewer)) as { id: string }).id;
 const createVersion = async (id: string, materialId: string, brewhouseEfficiency: number, yeastAttenuation: number) =>
   ((await runCommand("create_recipe_version", { recipeId: id, brewhouseEfficiency, yeastAttenuation, mashSchedule: MASH, ingredients: [{ materialId, perBblQty: 60, stage: "mash" }] }, brewer)) as { id: string }).id;
-type Line = { materialId: string; perBblQty: number; stage: "mash" | "boil" };
+type Line = { materialId: string; perBblQty: number; stage: "mash" | "boil" | "whirlpool" };
 /** A copy with these lines, assuming 75% efficiency and 78% attenuation. */
 const bill = async (id: string, ingredients: Line[], ctx = brewer) =>
   ((await runCommand("create_recipe_version", { recipeId: id, brewhouseEfficiency: 0.75, yeastAttenuation: 0.78, mashSchedule: MASH, ingredients }, ctx)) as { id: string }).id;
@@ -194,9 +194,9 @@ describe("get_recipe_outcomes by tank", () => {
   const potential = (55 * 37) / 31;
   let rows: RecipeOutcome[];
   const tanks: string[] = [], stillSplit: string[] = [];
-  /** Moves `volumeBbl` from a tank stay into a new tank, and answers the stay it opened there. */
-  const transfer = async (fromOccupancyId: string, volumeBbl: number) =>
-    ((await runCommand("record_cellar_transfer", { fromOccupancyId, toVesselId: await tank(), volumeBbl }, brewer)) as { to_occupancy: { id: string } }).to_occupancy.id;
+  /** Moves `volumeBbl` from a tank stay into a new tank on that day, and answers the stay it opened there. */
+  const transfer = async (fromOccupancyId: string, volumeBbl: number, transferredOn: string) =>
+    ((await runCommand("record_cellar_transfer", { fromOccupancyId, toVesselId: await tank(), volumeBbl, transferredOn }, brewer)) as { to_occupancy: { id: string } }).to_occupancy.id;
 
   beforeAll(async () => {
     const recipe = await createRecipe("Outcome split");
@@ -209,7 +209,7 @@ describe("get_recipe_outcomes by tank", () => {
     // Taken on the batch at knockout, before the split: it names no tank.
     await reading(ids.split, "2026-10-05", 14.2);
     await tankReading(first.occupancy.id, "2026-10-06", 14);
-    const moved = await transfer(first.occupancy.id, 10);
+    const moved = await transfer(first.occupancy.id, 10, "2026-10-07");
     tanks.push(`FV ${vesselNo}`);
     await tankReading(moved, "2026-10-07", 13.8);
     await tankReading(first.occupancy.id, "2026-10-12", 3.4);
@@ -221,7 +221,7 @@ describe("get_recipe_outcomes by tank", () => {
     const kept = await brewDay(ids.stillSplit, await tank(), 20, "2026-10-18");
     stillSplit.push(`FV ${vesselNo}`);
     await tankReading(kept.occupancy.id, "2026-10-19", 13.9);
-    await tankReading(await transfer(kept.occupancy.id, 8), "2026-10-20", 13.7);
+    await tankReading(await transfer(kept.occupancy.id, 8, "2026-10-20"), "2026-10-20", 13.7);
     stillSplit.push(`FV ${vesselNo}`);
 
     // A fermenter-to-brite handoff: the whole batch moves, so the first tank's stay ends as the second's begins.
@@ -229,7 +229,7 @@ describe("get_recipe_outcomes by tank", () => {
     const fermenter = await brewDay(ids.handoff, await tank(), 10, "2026-10-15");
     await tankReading(fermenter.occupancy.id, "2026-10-16", 14.1);
     await tankReading(fermenter.occupancy.id, "2026-10-22", 4.2);
-    const brite = await transfer(fermenter.occupancy.id, 10);
+    const brite = await transfer(fermenter.occupancy.id, 10, "2026-10-23");
     await tankReading(brite, "2026-10-24", 3.6);
     await tankReading(brite, "2026-10-26", 3.5);
 
@@ -386,11 +386,15 @@ describe("get_recipe_outcomes on a shared grain bill", () => {
   });
 
   it("predicts a kettle sugar's full points, reads the grain's efficiency, and pools on the mash lines alone", async () => {
-    // Its own grain, so no batch above shares the bill: 40 lb of malt at 1.038, plus 2 lb of sugar at 1.044 at boil.
+    // Its own grain, so no batch above shares the bill. Split the sugar between boil and whirlpool.
     const grain = await seedMaterial(owner.breweryId, { name: "Sugar test malt", category: "malt", extractPotential: 1.038 });
     const sugar = await seedMaterial(owner.breweryId, { name: "Sugar test crystals", category: "adjunct", extractPotential: 1.044 });
     const sugared = await createRecipe("Pool sugared");
-    const withSugar = await bill(sugared, [{ materialId: grain, perBblQty: 40, stage: "mash" }, { materialId: sugar, perBblQty: 2, stage: "boil" }]);
+    const withSugar = await bill(sugared, [
+      { materialId: grain, perBblQty: 40, stage: "mash" },
+      { materialId: sugar, perBblQty: 1, stage: "boil" },
+      { materialId: sugar, perBblQty: 1, stage: "whirlpool" },
+    ]);
     const plain = await bill(await createRecipe("Pool unsugared"), [{ materialId: grain, perBblQty: 40, stage: "mash" }]);
     const [grainPoints, sugarPoints] = [(40 * 38) / 31, (2 * 44) / 31];
     ids.sugared = await schedule(withSugar, 10, "2025-05-10");
@@ -403,7 +407,11 @@ describe("get_recipe_outcomes on a shared grain bill", () => {
     const rows = await outcomesOf(sugared);
     const own = rows.find((o) => o.batchId === ids.sugared)!;
     const ogSg = 1 + (grainPoints * 0.75 + sugarPoints) / 1000;
+    const fgSg = 1 + (ogSg - 1) * (1 - 0.78);
     expect(own.predicted!.ogPlato).toBeCloseTo(sgToPlato(ogSg), 6);
+    expect(own.predicted!.fgPlato).toBeCloseTo(sgToPlato(fgSg), 6);
+    expect(own.predicted!.abv).toBeCloseTo(highGravityAbv(ogSg, fgSg), 6);
+    expect(await runCommand("get_recipe", { recipeId: sugared }, brewer)).toMatchObject(own.predicted!);
     // The sugar is in the measured OG and taken back out, so the figure is the grain's alone.
     expect(own.brewhouseEfficiency).toBeCloseTo(((platoToSg(12) - 1) * 1000 - sugarPoints) / grainPoints, 6);
     expect(rows.map((o) => [o.batchId, o.sameGrainBill])).toEqual([[ids.unsugared, true], [ids.sugared, true]]);

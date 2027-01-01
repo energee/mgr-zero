@@ -14,7 +14,9 @@ import { PrepForm } from "./prep-form";
 import { NOT_KEPT, RecordBrewTimelineForm } from "./record-brew-day-form";
 
 const RESTORED = "Restored what you had entered. Check it before you record.";
-const CHANGED = "The plan, recipe or Prep changed since you entered this, so the ingredient lines come from the new plan. Everything else you entered is kept. Check it before you record.";
+const NEW_LINES = "The plan, recipe or Prep changed since you entered this, so the ingredient lines come from the new plan. Everything else you entered is kept.";
+const CHANGED = `${NEW_LINES} Check it before you record.`;
+const PREP_CHANGED = `${NEW_LINES} Check the lines before you pull.`;
 const NOT_RESTORED = "What you had entered could not be restored. Enter it again.";
 
 export function PlannedBatchForms({ tab, prep, brewDay, ...shared }: {
@@ -23,18 +25,24 @@ export function PlannedBatchForms({ tab, prep, brewDay, ...shared }: {
 }) {
   const key = brewDayDraftKey(useCommandContext(), shared.batchId);
   const basis = ingredientBasis(brewDay.ingredients);
-  const [typedPrep, setTypedPrep] = useState<Partial<BrewPrepViewModel>>({});
+  const prepBasis = ingredientBasis(prep.ingredients);
+  /** `basis` is the ingredientBasis the entries were typed against; `replaced` says a new plan took the place of typed lines. */
+  const [typedPrep, setTypedPrep] = useState<{ entries: Partial<BrewPrepViewModel>; basis?: string; replaced?: boolean }>({ entries: {} });
   const checked = useKeptChecked();
   /** Null until something is entered on Brew day or restored to it. */
   const [draft, setDraft] = useState<BrewDayDraft | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   // Adjusted during render (React's "derive state from props" pattern): lines entered against another plan never show.
-  // Only on Brew day, which says so: Prep shows no notice, so there the change waits.
+  // Each tab checks only its own entries, and only while it is open, so its notice is seen.
   if (tab === "brew-day" && draft?.basis !== undefined && draft.basis !== basis) {
     const entries = { ...draft.entries };
     delete entries.ingredients; delete entries.confirmEmpty;
     setDraft({ entries, basis });
     setNotice(CHANGED);
+  }
+  if (tab === "prep" && typedPrep.basis !== undefined && typedPrep.basis !== prepBasis) {
+    const { ingredients, ...entries } = typedPrep.entries;
+    setTypedPrep({ entries, basis: prepBasis, replaced: typedPrep.replaced || ingredients !== undefined });
   }
   // The server drew this page without the tab's storage, so the kept entries come in after it loads.
   useEffect(() => {
@@ -61,7 +69,7 @@ export function PlannedBatchForms({ tab, prep, brewDay, ...shared }: {
   /** After a Prep save the page has the saved pulls, so the typed copy goes, unless it changed while the save was on
    *  its way. Brew day starts its ingredients and vessel from that Prep, so the ones typed there go too. */
   function prepSaved() {
-    setTypedPrep(typed => typed === typedPrep ? {} : typed);
+    setTypedPrep(typed => typed === typedPrep ? { entries: {} } : typed);
     setDraft(current => {
       if (!current) return null;
       const entries = { ...current.entries };
@@ -75,7 +83,8 @@ export function PlannedBatchForms({ tab, prep, brewDay, ...shared }: {
     setNotice(null);
   }
   return tab === "prep"
-    ? <PrepForm {...shared} model={{ ...prep, ...typedPrep }} onChange={patch => setTypedPrep(typed => ({ ...typed, ...patch }))} onSaved={prepSaved} />
+    ? <PrepForm {...shared} model={{ ...prep, ...typedPrep.entries }} notice={typedPrep.replaced ? PREP_CHANGED : null}
+        onChange={patch => setTypedPrep(typed => ({ ...typed, entries: { ...typed.entries, ...patch }, basis: prepBasis }))} onSaved={prepSaved} />
     : <RecordBrewTimelineForm {...shared} model={{ ...brewDay, ...draft?.entries }} onChange={patch => setDraft(current => {
         const entries = { ...current?.entries, ...patch };
         if (entries.startingGravity?.text.trim() === "") delete entries.startingGravity;

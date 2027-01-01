@@ -17,6 +17,7 @@ vi.mock("react", async importOriginal => ({
   useEffect: (effect: () => void) => { h.effects.push(effect); },
 }));
 vi.mock("@/components/mgr/kept-entries", () => ({ useKeptChecked: () => h.checked }));
+vi.mock("@/components/mgr/query-provider", () => ({ useCommandQuery: () => ({ isFetchedAfterMount: true }) }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: h.push }) }));
 vi.mock("@/lib/brewery-provider", () => ({ useCommandContext: () => ({ actorId: h.actorId, breweryId: "brewery" }) }));
 vi.mock("@/lib/commands/use-command-form", () => ({ useCommandAction: () => ({ busy: false, error: null, succeeded: null, run: h.run, setError: h.setError }) }));
@@ -29,7 +30,7 @@ const key = "mgr:edit-draft:actor:brewery:order";
 type View = Required<Parameters<typeof EditDraftOrderView>[0]> & { notice: ReactElement<{ onStartOver?: () => void }> | null };
 function draw(model = saved, orderId = "order", expectedLines: Record<string, number> = { line: 3 }) {
   h.next = 0;
-  const view = (EditDraftForm({ orderId, expectedLines, model }) as ReactElement<View>).props;
+  const view = (EditDraftForm({ orderId, expectedLines, model, timeZone: "UTC" }) as ReactElement<View>).props;
   return { ...view, said: view.notice ? renderToStaticMarkup(view.notice) : "", change: (patch: object) => view.onChange({ ...view.fields, ...patch }) };
 }
 /** Load the page afresh, as a reload or Back does. */
@@ -40,7 +41,7 @@ function load(model = saved, orderId = "order") {
   return draw(model, orderId);
 }
 const typed = { shipToId: "shop", poNumber: "PO-43", lines: [{ skuId: "pils", qty: "5" }, { skuId: "", qty: "" }] };
-const opened = { shipToId: "dock", requestedShipDate: "2026-10-12", poNumber: "PO-42", pickup: false, lines: saved.lines };
+const opened = { shipToId: "dock", requestedShipDate: "2026-10-12", poNumber: "PO-42", note: saved.note, pickup: false, lines: saved.lines };
 const enter = () => load().change(typed);
 
 let tab: Map<string, string>;
@@ -62,6 +63,14 @@ it("brings the changes back after a reload and says so; Start over returns to th
   expect(draw().said).toBe("");
   expect(h.setError).toHaveBeenLastCalledWith(null);
   expect(tab.size).toBe(0);
+});
+
+it("restores a cleared note unless someone changed the saved note", () => {
+  load().change({ note: "" });
+  expect(load().fields.note).toBe("");
+  const updated = load({ ...saved, note: "Use the side door" });
+  expect(updated.fields.note).toBe("Use the side door");
+  expect(updated.said).toContain("This draft changed");
 });
 
 it("keeps nothing once the form is back to the saved draft", () => {

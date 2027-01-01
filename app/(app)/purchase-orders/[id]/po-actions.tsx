@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
+import { toast } from "sonner";
 import { CommandFormMessage } from "@/components/mgr/command-form";
 import { DraftNotice } from "@/components/mgr/draft-notice";
 import { useKeptChecked } from "@/components/mgr/kept-entries";
@@ -155,14 +156,26 @@ export function ReceiveForm({ poId, lines, locations, bins, onHand, today, model
     if (saving) return;
     if (mode === "draft") { void run("send_purchase_order", { poId, sentVia: via }); return; }
     if (!receiving || receiveReason(view)) return;
-    const countedLines = counted.map(line => ({ poLineId: line.id, qtyCounted: Number(counts[line.id]), unitCostCents: toCents(costs[line.id] ?? "", PRICE_DECIMALS), lotCode: lots[line.id]?.trim() || undefined, bestBy: bestBy[line.id] || undefined, cropYear: !correcting && line.material?.lot_tracked && cropYear(line.id).trim() ? Number(cropYear(line.id)) : undefined }));
+    const countedLines = counted.map(line => ({
+      poLineId: line.id, qtyCounted: Number(counts[line.id]), ...(!correcting ? { qtyDue: line.qty_open } : {}),
+      unitCostCents: toCents(costs[line.id] ?? "", PRICE_DECIMALS), lotCode: lots[line.id]?.trim() || undefined, bestBy: bestBy[line.id] || undefined,
+      cropYear: !correcting && line.material?.lot_tracked && cropYear(line.id).trim() ? Number(cropYear(line.id)) : undefined,
+    }));
     void run(correcting ? "correct_purchase_receipt" : "receive_purchase_order", correcting
       ? { receiptId: correctionReceiptId, reason, locationId, binId, lines: countedLines }
       : { poId, locationId, binId, receivedOn, lines: countedLines }, data => {
       if (kept) sessionStorage.removeItem(key);
       const receiptId = (data as { receipt_id?: string }).receipt_id;
       if (receiptId) router.push(receiptHref(`/purchase-orders/${poId}`, receiptId));
-    });
+    }, { onFailure: failure => {
+      if (!correcting && failure.code === "conflict") {
+        const recovery = failure.kind === "unknown"
+          ? " The original result is still unknown. Check the order and its receipts. In Unresolved requests, use Retry saved request to recover the original result; if it still conflicts, check the record before choosing Discard saved request and Confirm discard. Discarding does not undo a receipt."
+          : "";
+        toast.error(`${failure.message}${recovery} Refreshing resets receiving entries to current defaults, including unchanged lines. Re-enter every count and check lots, dates, costs and destination before receiving again.`, { duration: Infinity, closeButton: true });
+        router.refresh();
+      }
+    } });
   }}>
     <ReceivePoView model={view} notice={notice && <DraftNotice onStartOver={notice === RESTORED ? startOver : undefined} whileTyping={notice === NOT_KEPT}>{notice}</DraftNotice>} controls={{
       quantity: (id, value) => change({ counts: { ...counts, [id]: value } }),

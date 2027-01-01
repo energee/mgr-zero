@@ -5,7 +5,8 @@
 // correction under the field and holds Save lines. While a quantity
 // differs from the order, the verbs are a required Reason and Save lines
 // (adjust_order_lines, which leaves a submitted order unallocated), or Discard
-// changes; otherwise they are confirm_order, in the footer that sticks to the
+// changes; otherwise they are confirm_order, sent with the lines shown so that
+// a coworker's later change is refused (#2755), in the footer that sticks to the
 // bottom of the phone's scroll (BrewFooter), and cancel_order, below it as the
 // order page's quiet Cancel order (#1503). A clean confirm lands on the order;
 // one that returns ATP warnings stays to show them (atp-warnings.tsx) under
@@ -25,7 +26,7 @@ import { CancelOrderButton, OrderCancelRow } from "@/components/mgr/views/order"
 import { toConfirmOrderViewProps, type ConfirmOrderSnapshot } from "@/lib/mgr/confirm-order-view";
 import { AtpWarnings, atpWarnings, type AtpWarning } from "../atp-warnings";
 import { CancelOrderDialog } from "../cancel-order-dialog";
-import { SaveLinesActions, useLineQuantities } from "../order-lines-form";
+import { reviewedQuantities, SaveLinesActions, useLineQuantities } from "../order-lines-form";
 
 /** page.tsx keys this on the saved quantities, so a save remounts it with fresh state. */
 export function ConfirmOrderForm({ snapshot }: { snapshot: ConfirmOrderSnapshot }) {
@@ -34,7 +35,12 @@ export function ConfirmOrderForm({ snapshot }: { snapshot: ConfirmOrderSnapshot 
   const edit = useLineQuantities(orderId, snapshot.lines);
   const { action, qtys, changed } = edit;
   const [warnings, setWarnings] = useState<AtpWarning[] | null>(null);
-  const model = toConfirmOrderViewProps({ ...snapshot, lines: snapshot.lines.map((l) => ({ ...l, qty_ordered: Number(qtys[l.id]) })) });
+  const model = toConfirmOrderViewProps({
+    ...snapshot,
+    order: warnings ? { ...snapshot.order, status: "confirmed" } : snapshot.order,
+    // Keep invalid notation invalid after conversion (Number("1e2") is 100).
+    lines: snapshot.lines.map((l) => ({ ...l, qty_ordered: edit.qtyErrors[l.id] ? NaN : Number(qtys[l.id]) })),
+  });
   let footer: ReactNode;
   if (warnings) footer = (
     <div className="flex flex-col gap-2">
@@ -49,7 +55,7 @@ export function ConfirmOrderForm({ snapshot }: { snapshot: ConfirmOrderSnapshot 
     <>
       <BrewFooter>
         <CommandFormMessage error={action.error} />
-        <Button type="button" disabled={action.busy} onClick={() => void action.run("confirm_order", { orderId }, (data) => {
+        <Button type="button" disabled={action.busy} onClick={() => void action.run("confirm_order", { orderId, expectedLines: reviewedQuantities(snapshot.lines) }, (data) => {
           const next = atpWarnings(data);
           if (next.length > 0) return setWarnings(next);
           // A clean confirm lands on the order, whose next step is Pick (#1503).
@@ -63,8 +69,8 @@ export function ConfirmOrderForm({ snapshot }: { snapshot: ConfirmOrderSnapshot 
     </>
   );
   // The form submits only Save lines; Reason is required while it shows.
-  return <form className="contents" onSubmit={edit.onSubmit}>
+  return <form className="contents" noValidate onSubmit={edit.onSubmit}>
     <ConfirmOrderView model={model} readOnly={Boolean(warnings)} quantities={qtys} quantityErrors={edit.qtyErrors} onQuantity={warnings ? undefined : edit.setQty}
-      reason={edit.reason} onReason={changed && !warnings ? edit.setReason : undefined} footer={footer} />
+      reason={edit.reason} reasonError={edit.reasonError} onReason={changed && !warnings ? edit.setReason : undefined} footer={footer} />
   </form>;
 }

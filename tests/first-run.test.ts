@@ -18,6 +18,12 @@ it("keeps setup open until a location and a brand both exist, not waiting on sta
   expect(firstRunNeedsSetup({ ...none, hasLocation: true, hasBrand: true })).toBe(false);
 });
 
+it("opens the named setup forms directly for unfinished brand and opening stock", () => {
+  const html = renderToStaticMarkup(createElement(FirstRunChecklist, { brewery: "Demo", state: { hasLocation: true, hasBrand: false, hasMovement: false, hasStaff: true } }));
+  expect(html).toMatch(/href="\/catalog\/brands\/new"[^>]*>Add<\/a>/);
+  expect(html).toMatch(/href="\/inventory\?recordMovement=1&amp;type=opening_balance&amp;from=\/"[^>]*>Record opening balance<\/a>/);
+});
+
 it("keeps Invite staff until someone joins, then marks only that step Done", () => {
   const render = (hasStaff: boolean) => renderToStaticMarkup(
     createElement(BreweryProvider, { id: "brewery", actorId: "staff" },

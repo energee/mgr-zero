@@ -17,7 +17,6 @@ function from(table: string) {
     select: () => query, order: () => query, limit: () => query, range: () => query,
     eq: (column: string, value: unknown) => { if (!column.includes(".")) rows = rows.filter(row => row[column] === value); return query; },
     in: (column: string, values: unknown[]) => { rows = rows.filter(row => values.includes(row[column])); return query; },
-    gt: (column: string, value: number) => { rows = rows.filter(row => (row[column] as number) > value); return query; },
     is: () => query,
     single: async () => ({ data: rows[0] ?? null, error: null }),
     maybeSingle: async () => ({ data: rows[0] ?? null, error: null }),
@@ -36,6 +35,7 @@ vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh() {} }), notFoun
 import InvoiceDetailPage from "@/app/(app)/invoices/[id]/page";
 import { BreweryProvider } from "@/lib/brewery-provider";
 
+const SALE = "a0000000-0000-4000-8000-000000000001";
 const MEMO = "a0000000-0000-4000-8000-000000000002";
 
 const PAID = "Payments recorded in MGR for the credited sale", CLOSED = "The credited sale was written off, voided or deleted";
@@ -74,8 +74,9 @@ async function memoPage(block: string | null) {
       id: MEMO, brewery_id, kind: "credit_memo", invoice_no: 1042, customer_id: "customer", shipment_id: null, issued_on: "2026-12-01", due_on: null, paid_at: null, written_off_at: null,
       has_qbo_credit_push: false, qbo_invoice_id: null, qbo_sync_status: "pending", qbo_sync_error: null, qbo_remote_state: "live", qbo_total_cents: null, qbo_tax_cents: null,
       qbo_balance_cents: null, qbo_cash_collected_cents: 0, qbo_accountant_drift: false, shipments: null,
-      customers: { id: "customer", name: "Al's Bar", qbo_customer_id: "12", qbo_realm_id: "realm" }, credited_sale_block: block,
+      customers: { id: "customer", name: "Al's Bar", qbo_customer_id: "12", qbo_realm_id: "realm" }, breweries: { name: "Demo", invoice_address: null }, credited_sale_block: block,
     }],
+    invoice_lines: [{ id: "sale-line", brewery_id, invoice_id: SALE, invoices: { id: SALE, invoice_no: 1041, kind: "invoice" } }, memoLine],
     invoice_lines_with_returns: [memoLine],
     invoice_totals: [{ invoice_id: MEMO, brewery_id, local_paid_cents: 0, local_credit_cents: 0 }],
     invoice_payments: [], invoice_questions: [], qbo_pushes: [],

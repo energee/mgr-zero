@@ -50,7 +50,7 @@ type QboHealth = { connected: boolean; realmId?: string; purchaseAccountId: stri
 const getPurchaseOrderPageData = cache(async function getPurchaseOrderPageData(id: string, receipt?: string, correctReceipt?: string) {
   const brewery = await getActiveBrewery();
   const ctx = await buildContext(brewery.id);
-  const po = await orNotFound(runCommand("get_purchase_order", { poId: id, correctionReceiptId: correctReceipt }, ctx)) as Po;
+  const po = await orNotFound(runCommand("get_purchase_order", { poId: id, correctionReceiptId: correctReceipt }, ctx, "this purchase order")) as Po;
   const correcting = Boolean(correctReceipt && po.correction_receipt);
   const correctionIssue = correcting ? purchaseOrderCorrectionIssue(po) : undefined;
   let receiptModel: ReturnType<typeof toPostedReceiptViewProps>;

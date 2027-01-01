@@ -52,7 +52,7 @@ export function readOrderDraft(saved: string | null, { customers, locations, lin
 }
 
 /** Edit draft's fields. */
-const editDraft = orderDraft.pick({ shipToId: true, requestedShipDate: true, poNumber: true, pickup: true, lines: true });
+const editDraft = orderDraft.pick({ shipToId: true, requestedShipDate: true, poNumber: true, note: true, pickup: true, lines: true });
 export type EditDraftFields = z.infer<typeof editDraft>;
 /** `saved`: the draft as the page read it. `typed`: the form over it. */
 const keptEdit = z.object({ saved: editDraft, typed: editDraft });
@@ -64,7 +64,7 @@ export function editDraftKey(context: CommandContextExpectation, orderId: string
 
 /** Two forms that save the same order compare equal: the order of the lines and the way a number is written are not changes. */
 function comparable({ lines, poNumber, ...fields }: EditDraftFields) {
-  return JSON.stringify([fields.shipToId, fields.requestedShipDate, fields.pickup, poNumber.trim(), lines.map(line => `${line.skuId}:${Number(line.qty)}`).sort()]);
+  return JSON.stringify([fields.shipToId, fields.requestedShipDate, fields.pickup, poNumber.trim(), fields.note.trim(), lines.map(line => `${line.skuId}:${Number(line.qty)}`).sort()]);
 }
 
 /** Storage errors reach the form. */

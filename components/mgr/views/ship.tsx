@@ -1,9 +1,8 @@
 "use client";
 
 import type { ReactNode } from "react";
-import { BRIGHT_ON, E } from "@/components/mgr/e";
+import { E } from "@/components/mgr/e";
 import { IrreversibleSubmit } from "@/components/mgr/irreversible-submit";
-import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { OrderQuantity } from "./new-order";
 import { BrandedName } from "@/components/mgr/views/branded-name";
 import type { ShipViewModel } from "@/lib/mgr/ship-view";
@@ -26,6 +25,7 @@ export function ShipView({ model, notice, sources, footer, tape, invoiceTiming, 
   const timing = model.pickup ? 0 : invoiceTiming ?? (model.invoiceTiming === "on_delivery" ? 1 : 0);
   return <>
     {E.back(model.backTo, model.title, undefined, model.backHref)}
+    {E.polite(model.subtitle)}
     {notice}
     {E.fld("Fulfillment source", model.fulfillmentSource)}
     {model.lines.map(line => <div key={line.key}>{E.row(<BrandedName name={line.name} alias={line.alias} />, line.detail,
@@ -38,10 +38,10 @@ export function ShipView({ model, notice, sources, footer, tape, invoiceTiming, 
     {E.edit("Shipped on", shippedOn, "date", undefined, { onChange: onShippedOn, max: today, required: true })}
     {E.edit("Carrier", carrier, "text", undefined, { onChange: onCarrier, placeholder: "optional" })}
     {E.edit("Tracking", tracking, "text", undefined, { onChange: onTracking, placeholder: "optional" })}
-    <ToggleGroup type="single" size="sm" className="flex-wrap justify-start" value={onInvoiceTiming ? String(timing) : undefined} defaultValue={onInvoiceTiming ? undefined : String(timing)}
-      onValueChange={value => { if (value !== "") onInvoiceTiming?.(value === "1" ? "on_delivery" : "now"); }}>
-      <ToggleGroupItem value="0" className={BRIGHT_ON}>Invoice now</ToggleGroupItem>{!model.pickup && <ToggleGroupItem value="1" className={BRIGHT_ON}>On delivery</ToggleGroupItem>}
-    </ToggleGroup>
+    {E.ttl("Invoice")}
+    {E.chips(model.pickup ? ["Now"] : ["Now", "On delivery"], timing, {
+      label: "Invoice", onChange: index => onInvoiceTiming?.(index === 1 ? "on_delivery" : "now"),
+    })}
     {model.pickup && E.info("A pickup order is invoiced when it ships.")}
     {E.tape(tape ?? model.tape)}
     {sources}

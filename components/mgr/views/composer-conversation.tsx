@@ -1,4 +1,5 @@
 import { Streamdown } from "streamdown";
+import { E } from "@/components/mgr/e";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Empty, EmptyDescription, EmptyHeader } from "@/components/ui/empty";
@@ -10,7 +11,10 @@ const DISALLOWED_ELEMENTS = ["img", "a"];
 
 export type ComposerConversationMessage = { id: string; role: "user" | "assistant"; content: string };
 
-export function ComposerConversationView({ messages, activity, error, onRetry, onNewChat, onSetupRetry }: {
+export function ComposerConversationView({ messages, activity, error, onRetry, onNewChat, onSetupRetry, chats, conversationId, onSelect }: {
+  chats?: { value: string; label: string }[];
+  conversationId?: string;
+  onSelect?: (id: string) => void;
   messages: ComposerConversationMessage[];
   activity?: string;
   error?: string;
@@ -20,9 +24,12 @@ export function ComposerConversationView({ messages, activity, error, onRetry, o
 }) {
   return (
     <section aria-label="MGR conversation" className="flex min-h-0 flex-1 flex-col overflow-hidden">
-      <header className="flex shrink-0 items-start justify-between gap-2 px-1 py-2 sm:items-center">
-        <p className="text-xs text-muted-foreground">Answers use your brewery data and permissions.</p>
-        <Button type="button" size="sm" variant="ghost" onClick={onSetupRetry ?? onNewChat}>{onSetupRetry ? "Retry setup" : "New chat"}</Button>
+      <header className="flex shrink-0 flex-wrap items-center justify-between gap-2 px-1 py-2 print:hidden">
+        <p className="w-full text-xs text-muted-foreground">Answers use your brewery data and permissions.</p>
+        {chats?.length ? <div className="min-w-0 flex-1">
+          {E.pick("Recent chats", conversationId ?? "", chats, { hideLabel: true, displayValue: "Recent chats", placeholder: "Recent chats", disabled: !onSelect, onChange: onSelect })}
+        </div> : null}
+        <Button type="button" size="sm" variant="ghost" disabled={!onSetupRetry && !onNewChat} onClick={onSetupRetry ?? onNewChat}>{onSetupRetry ? "Retry setup" : "New chat"}</Button>
       </header>
       <div role="log" aria-live="polite" className="flex min-h-40 flex-1 flex-col gap-4 overflow-y-auto px-1 py-3">
         {messages.length === 0 && !activity && !error && <Empty className="p-3">

@@ -6,6 +6,7 @@ import { admin, channelId, ins, makeBrewery, makeCustomerUser, makeStaffCtx, pri
 import { listTools, runCommand } from "@/lib/commands/registry";
 import "@/lib/commands/all";
 import { leafFields } from "@/lib/mgr/api-schema";
+import { toProposalViewProps } from "@/lib/mgr/proposal-view";
 import { isIdField } from "@/lib/mgr/field-vocabulary";
 import { CLEARED_WHEN_OMITTED, idFieldKinds, labelProposal, labelProposals, LABEL_KINDS, readNames } from "@/lib/mgr/proposal-labels";
 
@@ -105,13 +106,38 @@ describe("labelProposal", () => {
     expect(await row("record_movement", { lotId }, "lotId")).toMatchObject({ value: "L-260901-HZ" });
   });
 
+  it("formats only the command's calendar days and instants, even beside date-like lot codes and notes", async () => {
+    const card = async (command: string, input: unknown) => toProposalViewProps({
+      command, agentName: "Agent", description: "Review", undo: "", status: "pending", failure: null,
+      timeZone: "America/Chicago", rows: await labelProposal(adminCtx, command, input),
+    });
+    const receipt = await card("receive_purchase_order", {
+      poId, locationId, binId, receivedOn: "2027-01-01",
+      lines: [{ poLineId, qtyCounted: 10, lotCode: "2027-01-01", bestBy: "2027-07-01" }],
+    });
+    expect(receipt.rows.find(row => row.field === "receivedOn")?.value).toBe("Jan 1, 2027");
+    expect(receipt.rows.find(row => row.field === "lines[0]")).toMatchObject({
+      quantity: { value: "10 lb" },
+      value: [{ label: "Lot code", value: "2027-01-01" }, { label: "Best by", value: "Jul 1, 2027" }],
+    });
+    const at = "2027-01-01T01:15:00Z";
+    const reading = await card("record_fermentation_reading", { at, note: at, tempF: 60 });
+    expect(reading.rows.find(row => row.field === "at")?.value).toBe("Dec 31, 2026, 7:15 PM");
+    expect(reading.rows.find(row => row.field === "note")?.value).toBe(at);
+    expect(reading.rows.find(row => row.field === "tempF")).toMatchObject({ label: "Temperature", value: "60 °F" });
+    // Direct RPC inputs need not have passed the command schema. They must still open for decline.
+    const invalid = await card("schedule_packaging_run", { plannedOn: "2027-02-30" });
+    expect(invalid.rows[0].value).toBe("2027-02-30");
+    expect(invalid.canDecide).toBe(true);
+  });
+
   it("names a reading to void by its time, values and batch, and still does once it is voided", async () => {
     const batch = await runCommand("schedule_batch", { plannedOn: "2026-10-01", plannedBbl: 10, intendedBrandId: brandId }, adminCtx) as { id: string };
     const tank = await runCommand("upsert_vessel", { name: "FV Label", kind: "fermenter", capacityBbl: 20 }, adminCtx) as { id: string };
     const day = await runCommand("record_brew_day", { actuals: [], confirmEmpty: true, batchId: batch.id, vesselId: tank.id, initialBbl: 10, brewedOn: "2026-10-01" }, adminCtx) as { occupancy: { id: string } };
     const reading = await runCommand("record_fermentation_reading", { occupancyId: day.occupancy.id, at: "2026-10-02T12:00:00Z", tempF: 66, gravityPlato: 24 }, adminCtx) as { id: string };
     const input = { readingId: reading.id, reason: "Typed wrong" };
-    const named = { value: expect.stringMatching(/^Oct 2, 2026.* UTC: 24\.0 °P · 66 °F on B-\d{4} · Hazy IPA$/) };
+    const named = { value: expect.stringMatching(/^Oct 2, 2026, 8:00 AM: 24\.0 °P · 66 °F on B-\d{4} · Hazy IPA$/) };
     expect(await row("void_fermentation_reading", input, "readingId")).toMatchObject(named);
     await runCommand("void_fermentation_reading", input, adminCtx);
     expect(await row("void_fermentation_reading", input, "readingId")).toMatchObject(named);
@@ -356,6 +382,10 @@ describe("a change that replaces every line of a record", () => {
     // Leaving a cost out drops it, as leaving the date out does.
     expect(rows.find(r => r.field === "lines[1].unitCostCents")).toMatchObject({ value: null, before: 900, unit: "cents" });
     expect(rows.find(r => r.field === "expectedOn")).toMatchObject({ value: null, before: "2027-02-01" });
+    const review = toProposalViewProps({
+      command: "update_purchase_order", agentName: "Agent", description: "Update purchase order", undo: "", status: "pending", failure: null, timeZone: "UTC", rows,
+    });
+    expect(review.rows.slice(-3).map(row => row.field)).toEqual(["lines[1]", "removed[0]", "expectedOn"]);
   });
 
   it("says a contract sets the cost a contracted line leaves out", async () => {
@@ -436,6 +466,11 @@ describe("a change that replaces every line of a record", () => {
     expect(removed(await labelProposal(adminCtx, "update_packaging_run", { runId: run.id, startedAt: "2027-01-05T10:00:00Z" }))).toEqual([]);
     const changed = await labelProposal(adminCtx, "update_packaging_run", { runId: run.id, outputs: [{ skuId, qtyPlanned: 30 }] });
     expect(changed.find(r => r.field === "outputs[0].qtyPlanned")).toMatchObject({ value: 30, before: 24 });
+    const review = (rows: typeof changed) => toProposalViewProps({
+      command: "update_packaging_run", agentName: "Agent", description: "Update run", undo: "", status: "pending", failure: null, timeZone: "UTC", rows,
+    });
+    expect(review(changed).rows[1].quantity).toEqual({ was: "24 kegs", value: "30 kegs" });
+    expect(review(emptied).rows[1].removed).toBe("24 kegs");
   });
 
   it("lists the output a run correction leaves out, and the barrels it had drawn", async () => {
@@ -445,7 +480,9 @@ describe("a change that replaces every line of a record", () => {
     const correct = (outputs: object[]) => labelProposal(adminCtx, "correct_packaging_run_outputs", {
       runId: run.id, previousCorrectionId: null, reason: "Recount", bblDrawn: 10, outputs, locationId, binId,
     });
-    expect(removed(await correct([]))).toEqual([{ removed: "Hazy IPA · keg 0.5 bbl", before: 22, value: null }]);
+    const emptied = await correct([]);
+    expect(removed(emptied)).toEqual([{ removed: "Hazy IPA · keg 0.5 bbl", before: 22, value: null }]);
+    expect(emptied.map(row => row.field).slice(-3)).toEqual(["removed[0]", "locationId", "binId"]);
     // The save keeps an output it is not given, at 0, so one already there loses nothing.
     await admin.from("packaging_run_outputs").update({ qty_actual: 0 }).eq("run_id", run.id).throwOnError();
     expect(removed(await correct([]))).toEqual([]);
@@ -539,6 +576,23 @@ describe("a change that replaces every line of a record", () => {
     }, adminCtx) as { record: { id: string } };
     const brew = await labelProposal(adminCtx, "correct_brew_record", { recordId: record.id, reason: "Reweighed", initialBbl: 5, actuals: [{ ...malt, stage: "mash" }], process: {}, confirmEmpty: false });
     expect(brew.find(r => r.field === "actuals[0].recipeIngredientId")).toMatchObject(lineOfRecipe);
+  });
+
+  it("shows the readings a brew correction changes, clears or, sending none, keeps (#2715)", async () => {
+    const vessel = await runCommand("upsert_vessel", { name: "FV readings", kind: "fermenter", capacityBbl: 10 }, adminCtx) as { id: string };
+    const batch = await runCommand("schedule_batch", { plannedOn: "2026-10-01", plannedBbl: 5 }, adminCtx) as { id: string };
+    const { record } = await runCommand("record_brew_day", {
+      batchId: batch.id, vesselId: vessel.id, initialBbl: 5, brewedOn: "2026-10-01", actuals: [], confirmEmpty: true, process: { targetMashPh: 5.35, boilMinutes: 60 },
+    }, adminCtx) as { record: { id: string } };
+    const card = async (input: object) => (await labelProposal(adminCtx, "correct_brew_record", { recordId: record.id, reason: "Dipped", initialBbl: 5, actuals: [], confirmEmpty: true, ...input }))
+      .filter(row => row.field.startsWith("process")).map(({ field, value, before }) => ({ field, value, before }));
+    expect(await card({})).toEqual([]);
+    expect(await card({ process: { boilMinutes: 75, knockoutTempF: 66 } })).toEqual([
+      { field: "process.knockoutTempF", value: 66, before: null },
+      { field: "process.boilMinutes", value: 75, before: 60 },
+      { field: "process.targetMashPh", value: null, before: 5.35 },
+    ]);
+    expect((await card({ process: {} })).filter(row => row.value === null).map(row => row.before).sort()).toEqual([5.35, 60]);
   });
 
   it("lists an ingredient a brew correction leaves out, and the knockout volume it had", async () => {

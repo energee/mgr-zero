@@ -75,7 +75,7 @@ describe("direct buyer order quantity boundary", () => {
         const updated = await buyer.rpc("update_draft_order", {
           p_order: draftId, p_ship_to: shipToId, p_requested: "2026-11-01",
           p_po: "must not persist", p_note: "must not persist", p_lines: lines(qty),
-          p_request_id: crypto.randomUUID(), ...scope,
+          p_request_id: crypto.randomUUID(), p_expected_lines: orderLineBaseline(draftId), ...scope,
         });
         expect(updated.error?.message).toMatch(expectedError);
         expect(persistedState()).toEqual(before);
@@ -94,9 +94,10 @@ describe("direct buyer order quantity boundary", () => {
       expect(created.error).not.toBeNull();
       const updated = await buyer.rpc("update_draft_order", {
         p_order: draftId, p_ship_to: null, p_requested: null, p_po: null, p_note: null,
-        p_lines: malformed, p_request_id: crypto.randomUUID(),
+        p_lines: malformed, p_request_id: crypto.randomUUID(), p_expected_lines: orderLineBaseline(draftId),
       });
       expect(updated.error).not.toBeNull();
+      expect(updated.error?.code).not.toBe("MG409");
       expect(persistedState()).toEqual(before);
     }
   });
@@ -106,7 +107,7 @@ describe("direct buyer order quantity boundary", () => {
     const requestId = crypto.randomUUID();
     const update = await buyer.rpc("update_draft_order", {
       p_order: orderId, p_ship_to: null, p_requested: null, p_po: null, p_note: null,
-      p_lines: lines(2), p_request_id: requestId,
+      p_lines: lines(2), p_request_id: requestId, p_expected_lines: orderLineBaseline(orderId),
     });
     expect(update.error).toBeNull();
     expect(sql(`select qty_ordered::text from public.order_lines where order_id='${orderId}'`, true)).toEqual(["2.00"]);

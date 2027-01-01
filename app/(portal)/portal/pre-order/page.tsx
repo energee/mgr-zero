@@ -5,7 +5,7 @@ import ShopPage from "../page";
 
 export const metadata = { title: "Pre-order" };
 
-/** `?suggested=1` (the digest's "Review and submit" link) opens it with the buyer's usual quantities filled in. */
+/** `?suggested=1` from the weekly email requests suggestions for a new cart. */
 export default function PreOrderPage({ searchParams }: { searchParams: Promise<{ draft?: string; reorder?: string; suggested?: string }> }) {
   return <ShopPage searchParams={searchParams} section="pre-order" />;
 }

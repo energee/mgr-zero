@@ -3,7 +3,6 @@
 "use client";
 import { useState, type ReactNode } from "react";
 import { E } from "@/components/mgr/e";
-import { TabBar } from "@/components/mgr/qty";
 import { QueueTable } from "./queue-table";
 import { WorkKindTabs } from "./work-kind-tabs";
 import { filterWorkRows, workEmpty, WORK_FILTER_LABELS, type WorkViewModel } from "@/lib/mgr/work-view";
@@ -20,8 +19,7 @@ export function WorkView({
   onChip?: (value: string) => void;
 }) {
   const [localChip, setLocalChip] = useState(model.workChips[model.workChipIndex]);
-  // A chip the bar does not offer (a stale remembered choice) shows the first
-  // chip instead, so the rows never vanish behind an unselected tab.
+  // A stale remembered choice falls back to the first available filter.
   const wanted = chip ?? localChip;
   const selected = model.workChips.includes(wanted) ? wanted : model.workChips[0];
   const rows = filterWorkRows(model, selected);
@@ -37,8 +35,9 @@ export function WorkView({
       {E.hd("Work", newOrder)}
       <WorkKindTabs chips={Object.keys(model.workHrefs)} current="all" hrefs={model.workHrefs} />
       {E.ttl("Queue", undefined, E.help("Only what needs attention, not every record.", "About Queue"))}
-      <div data-work-filter className="flex flex-1 flex-col">
-        <TabBar names={model.workChips} on={model.workChips.indexOf(selected)} cls="w-full overflow-x-auto justify-start scroll-cue" labels={WORK_FILTER_LABELS} onChange={changeChip} label="Filter work" panel={list} />
+      <div data-work-filter className="flex flex-1 flex-col gap-3">
+        {E.pick("Show", selected, model.workChips.map(value => ({ value, label: WORK_FILTER_LABELS[value] })), { onChange: changeChip, id: "work-filter" })}
+        <section aria-label={WORK_FILTER_LABELS[selected]} className="flex flex-1 flex-col">{list}</section>
       </div>
     </>
   );

@@ -26,7 +26,7 @@ export async function generateMetadata({ params }: { params: Promise<{ occupancy
   return { title: navTitle("/cellar") };
 }
 
-type Occupancy = { occupancy_id: string; vessel_id: string; vessel_name: string | null; batch_no: number | null; brand_name: string | null; bbl: number };
+type Occupancy = { occupancy_id: string; vessel_id: string; vessel_name: string | null; batch_no: number | null; brand_name: string | null; bbl: number; started_at: string };
 type Reading = { at: string; temp_f: number | null; gravity_plato: number | null; ph: number | null };
 
 const getOccupancyReadingPageData = cache(async function getOccupancyReadingPageData(occupancyId: string) {
@@ -57,6 +57,7 @@ export default async function OccupancyReadingPage({ params, searchParams }: { p
         identity={readingIdentity(occupancy)}
         unit={gravityUnit.effective}
         timeZone={brewery.timeZone}
+        startedAt={occupancy.started_at}
         roles={brewery.roles}
         priorAt={readings[0] ? formatDateTime(readings[0].at, brewery.timeZone) : undefined}
         overdueSince={overdueSince ? formatDateTime(overdueSince, brewery.timeZone) : null}

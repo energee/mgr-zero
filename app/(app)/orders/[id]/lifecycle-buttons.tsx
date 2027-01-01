@@ -68,11 +68,11 @@ export function LifecycleButtons({
   );
 }
 
-/** Cancel order with its required reason, for Admin and Sales before the order ships; nothing otherwise. */
-export function CancelOrderAction({ orderId, status, canSell }: { orderId: string; status: OrderStatus; canSell: boolean }) {
+/** Cancel order with its required reason, for a role that may cancel this order, before it ships; nothing otherwise. */
+export function CancelOrderAction({ orderId, status, canCancel }: { orderId: string; status: OrderStatus; canCancel: boolean }) {
   const router = useRouter();
   const action = useOrderAction();
-  if (!canSell || !orderAllows("cancel_order", status)) return null;
+  if (!canCancel || !orderAllows("cancel_order", status)) return null;
   return (
     <OrderCancelRow>
       <CancelOrderDialog orderId={orderId} action={action} trigger={<CancelOrderButton disabled={action.busy} />} onCancelled={() => router.refresh()} />

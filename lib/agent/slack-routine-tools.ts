@@ -7,12 +7,12 @@ import { recordSlackRun } from "@/lib/chat/jobs";
 import { postInSlack, setSlackWorking, SLACK_SHARE_RULE, slackReaction, slackReply } from "@/lib/chat/mgr-bot";
 import { requireAdmission } from "@/lib/commands/admission";
 import { buildContextFromBearer } from "@/lib/commands/context";
-import { CommandError, runCommand, unwrap, type Ctx } from "@/lib/commands/registry";
+import { CommandError, unwrap, type Ctx } from "@/lib/commands/registry";
 import type { RpcResults } from "@/lib/supabase/rpc-results";
 import { FEATURE_REQUEST, featureRequest, fileFeatureRequest } from "./feature-requests";
 import { guideSection, READ_GUIDE, readGuide } from "./guide";
 import { answer, proposeCommand, requireSlackAgent } from "./mcp-tools";
-import { DESCRIBE_OPERATION, describeOperation, FIND_OPERATIONS, findOperations, operationsFor } from "./operations";
+import { DESCRIBE_OPERATION, describeOperation, FIND_OPERATIONS, findOperations, operationsFor, runModelQuery } from "./operations";
 import { slackRoutineConfig } from "./slack-routine";
 import { processSlackThread } from "./slack-worker";
 
@@ -68,7 +68,7 @@ export function registerSlackRoutineTools(server: McpServer) {
   server.registerTool("run_query", {
     description: `Read one authorized MGR query. ${SLACK_SHARE_RULE}`, inputSchema: operation,
   }, ({ slackRunId, name, input }, req) => step(req, slackRunId, { tool: "run_query", operation: name, kind: "query" },
-    async ctx => boundToolResult(await runCommand(name, input ?? {}, ctx))));
+    async ctx => boundToolResult(await runModelQuery(ctx, name, input))));
   // The guides are public, so reading one takes no run. It leaves request_feature open, unlike run_query.
   server.registerTool("read_guide", {
     description: READ_GUIDE, inputSchema: guideSection,

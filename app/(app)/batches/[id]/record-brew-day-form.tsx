@@ -38,7 +38,7 @@ function useBrewRecord(batchId: string, vessels: BrewDayVessel[]) {
 /** What is changed on an open turn or correction is kept in this tab (lib/mgr/brew-day-draft.ts) until it is recorded
  *  or cancelled. */
 export function RecordBrewDayForm({ batchId, model, actions }: { batchId: string; model: BrewDayViewModel; actions?: ReactNode }) {
-  const { disabled, pending, error, setError, run } = useBrewRecord(batchId, model.vessels);
+  const { busy, disabled, pending, error, setError, run } = useBrewRecord(batchId, model.vessels);
   /** Null while the page shows the recorded history. */
   const [turn, setTurn] = useState<BrewTurn | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -92,7 +92,7 @@ export function RecordBrewDayForm({ batchId, model, actions }: { batchId: string
   return <>
     {pending && E.info(UNANSWERED)}
     {notice && <div hidden={disabled}><DraftNotice onStartOver={restored ? () => clear({ ...turn, entries: {} }) : undefined} whileTyping={notice === NOT_KEPT}>{notice}</DraftNotice></div>}
-    <BrewDayView model={view} busy={disabled} error={error} actions={actions}
+    <BrewDayView model={view} busy={busy} disabled={disabled} error={error} actions={actions}
       onChange={change}
       onRecord={() => { if (!disabled) void run(...brewRecordPayload(view, batchId), () => sessionStorage.removeItem(turnKey)); }}
     />

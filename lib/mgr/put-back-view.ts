@@ -1,5 +1,6 @@
 // lib/mgr/put-back-view.ts — view-model for Put back (staged restock).
 import { docNo } from "./doc-no";
+import { lineLabel } from "./brand-lines";
 import { fromTicks, toTicks } from "./quantity-input";
 
 export type PutBackLineView = { key: string; name: string; staged: string };
@@ -31,6 +32,11 @@ export function stagedQty(status: string, line: StagedLine): number {
   return Math.max(0, fromTicks(toTicks(Number(line.qty_picked ?? 0)) - toTicks(kept)));
 }
 
+/** The same physical reminder on the order, Shipped confirmation and Put back. */
+export function putBackNote(beer: string[]): string {
+  return beer.length ? `Put back ${beer.join(", ")}. Picked but not shipped.` : "Picked beer still needs putting back.";
+}
+
 export function toPutBackViewProps({ order, lines, backHref }: PutBackSnapshot): PutBackViewModel {
   const backTo = docNo("ORD", order.order_no, "Order");
   const title = `${backTo} · put back`;
@@ -45,7 +51,7 @@ export function toPutBackViewProps({ order, lines, backHref }: PutBackSnapshot):
     backTo,
     backHref,
     title,
-    note: "Staged beer stayed on the floor after this order changed. Put it back on the shelf.",
+    note: putBackNote(staged.map(line => `${line.staged} ${lineLabel(line.skus).name}`)),
     lines: staged.map((l) => ({ key: l.id, name: l.skus?.name ?? "Line", staged: String(l.staged) })),
     verb: total ? `Put back ${total}` : "Put back",
   };

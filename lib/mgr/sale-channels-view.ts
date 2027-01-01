@@ -8,6 +8,10 @@ import { plural } from "./plural";
 import { sentenceCase } from "./labels";
 import { money } from "./money";
 
+/** New wholesale accounts and the price grid start on the same sale channel. */
+export const defaultChannel = (channels: { id: string; name: string }[]) =>
+  channels.find(c => c.name === "Wholesale")?.id ?? channels[0]?.id ?? "";
+
 export type SaleChannelsRowView = {
   key: string;
   title: string;

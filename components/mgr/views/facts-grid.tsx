@@ -9,7 +9,7 @@ export function FactsGrid({ facts }: { facts: { label: string; value: string; wi
   return (
     <dl className="mt-3 grid grid-cols-2 gap-x-6 gap-y-3.5">
       {facts.map((fact) => (
-        <div key={fact.label} className={cn("min-w-0", fact.wide && "col-span-2")}>
+        <div key={fact.href ?? fact.label} className={cn("min-w-0", fact.wide && "col-span-2")}>
           <dt className="text-xs text-muted-foreground">{fact.label}</dt>
           <dd className="mt-0.5 text-sm font-medium">{fact.href ? <Link href={fact.href} className="underline">{fact.value}</Link> : fact.value}</dd>
         </div>

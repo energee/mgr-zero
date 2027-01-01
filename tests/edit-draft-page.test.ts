@@ -19,6 +19,11 @@ it("offers every active SKU for transfers even when the order carries an unprice
   expect(query).toHaveBeenCalledWith("list_skus", { active: true }, expect.anything());
   expect(result.props.model.skus).toEqual([{ id: "unpriced", label: "Unpriced active" }]);
 });
+it("gives a wholesale draft's SKUs the prices of its sale channel (#2875)", async () => {
+  const read = query.getMockImplementation()!;
+  query.mockImplementation(async name => name === "list_skus" ? [{ id: "sku", name: "Saved SKU", brands: null, unit_price_cents: 4800 }] : read(name));
+  expect((await (await page())({ params })).props.children.props.model.skus).toEqual([{ id: "sku", label: "Saved SKU", unitPriceCents: 4800 }]);
+});
 async function page() { return (await import("@/app/(app)/orders/[id]/edit/page")).default; }
 it("guards edit permission before any reads", async () => {
   permission.mockImplementation(() => { throw new Error("denied"); });

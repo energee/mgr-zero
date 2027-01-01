@@ -282,7 +282,7 @@ export function RecipeView({
   const facts = (parts: Fact[]) => parts.map((part, i) => (typeof part === "string" ? part : fact(part.text, part.opens, String(i))));
   // An action under a block: a quiet button, as Refresh from Materials is. `said` names what it acts on after its
   // words, for a screen reader.
-  const act = (label: string, said = "") => <Button type="button" variant="outline" size="sm">{label}{said ? <span className="sr-only"> {said}</span> : null}</Button>;
+  const act = (label: string, said = "") => <Button type="button" variant="outline" size="sm">{said ? E.verb(label, said) : label}</Button>;
   const sheet = (key: SheetKey, trigger: ReactNode) => (slots.sheet ? slots.sheet(key, trigger) : trigger);
   const add = (stage: IngredientStage, said: string) => {
     const trigger = act("Add ingredient", said);
@@ -301,7 +301,7 @@ export function RecipeView({
     if (!choices.length) return null;
     return (
       <span className="col-start-2 -col-end-1 mt-1 flex flex-wrap justify-end gap-2">
-        {choices.map((c) => <Button key={c.label} type="button" variant="outline" size="sm" onClick={line?.onRound ? () => line.onRound!(c.perBbl) : undefined}>{c.label}</Button>)}
+        {choices.map((c) => <Button key={c.label} type="button" variant="outline" size="sm" onClick={line?.onRound ? () => line.onRound!(c.perBbl, c.basis) : undefined}>{c.label}</Button>)}
       </span>
     );
   };
@@ -488,7 +488,7 @@ export function RecipeView({
                     {/* The copy being shown is named, not linked to itself. */}
                     {h.selected ? <span className="ml-auto text-muted-foreground">Shown</span> : (
                       <Link href={h.href ?? "#"} prefetch={rowLinkPrefetch(h.href ?? "#")} className="ml-auto rounded-sm text-primary underline-offset-4 hover:underline">
-                        Open<span className="sr-only"> the recipe as brewed in {h.title}</span>
+                        {E.verb("Open", `the recipe as brewed in ${h.title}`)}
                       </Link>
                     )}
                   </li>

@@ -7,7 +7,7 @@ import { ReadingForm } from "@/app/(app)/cellar/[occupancyId]/reading/reading-fo
 import { LossReviewForm } from "@/app/(app)/compliance/[period]/loss-review-form";
 import { CloseRunForm } from "@/app/(app)/packaging/[id]/run-actions";
 import { packagingBalance, packagingCloseReason } from "@/lib/mgr/close-packaging-run-view";
-import { CancelRun } from "@/app/(app)/plan-actions";
+import { CancelRun, ChangePlan } from "@/app/(app)/plan-actions";
 import { CountCorrection } from "@/app/(app)/packaging/[id]/count-correction";
 import { command, CommandResponseError } from "@/lib/commands/client";
 import { readOutbox } from "@/lib/composer/outbox";
@@ -56,7 +56,7 @@ async function reviewCompletion() {
   completion().props.onConfirmInTank(true);
 }
 const reading = () => render(() => ReadingForm({
-  occupancyId: "33333333-3333-4333-8333-333333333333", identity: { vessel: "FV1" }, unit: "plato", timeZone: "UTC", roles: ["brewer"],
+  occupancyId: "33333333-3333-4333-8333-333333333333", identity: { vessel: "FV1" }, unit: "plato", timeZone: "UTC", roles: ["brewer"], startedAt: "2026-01-05T12:00:00Z",
   returnHref: "/cellar", nextHref: "/cellar/next/reading",
 }));
 function prepareReading() {
@@ -296,7 +296,7 @@ it("closes with the materials and barrels the counts need", async () => {
   form().onSubmit();
   await vi.waitFor(() => expect(action.run).toHaveBeenCalledWith("close_packaging_run", expect.objectContaining({
     bblDrawn: 9, outputs: [{ skuId: "cases", qtyActual: 90 }], actuals: [expect.objectContaining({ materialId: "cans", used: 2160 })],
-  })));
+  }), expect.any(Function)));
 });
 
 it("keeps the sources it sent when the close is refused, even if a different lot would now be suggested", async () => {
@@ -363,7 +363,7 @@ it("closes when the run's packages are the ones the form shows, sending the fini
   form().props.onSubmit();
   await vi.waitFor(() => expect(action.run).toHaveBeenCalledWith("close_packaging_run", expect.objectContaining({
     runId: "run", actuals: [expect.objectContaining({ materialId: material.materialId, locationId: "warehouse", binId: "dry", used: 0 })],
-  })));
+  }), expect.any(Function)));
 });
 
 it.each([
@@ -421,7 +421,7 @@ it("starts Correct counts from what is recorded and sends every count to the ori
   expect(action.run).toHaveBeenCalledWith("correct_packaging_run_outputs", {
     runId: "run", previousCorrectionId: null, reason: "Counted the pallet again", bblDrawn: 1.6, locationId: "warehouse", binId: "dry",
     outputs: [{ skuId: "cases", qtyActual: 16 }, { skuId: "kegs", qtyActual: 0 }],
-  });
+  }, expect.any(Function));
 });
 
 it("lets Correct counts choose a bin for a run that never made stock", () => {
@@ -431,4 +431,33 @@ it("lets Correct counts choose a bin for a run that never made stock", () => {
     outputs: [{ sku_id: "cases", sku_name: "Cases", qty_planned: 20, qty_actual: 0, whole: false }],
   }));
   expect(correction().props.model).toMatchObject({ choosesBin: true, locationId: "warehouse", binId: "dry" });
+});
+
+it("saves a reading only from its buttons: Enter in a box does nothing (#2736)", () => {
+  const view = reading().props.children;
+  const form = view.type(view.props) as React.ReactElement<{ onKeyDown: (event: unknown) => void }>;
+  const press = (key: string, tagName: string) => {
+    const preventDefault = vi.fn();
+    form.props.onKeyDown({ key, target: { tagName }, preventDefault });
+    return preventDefault.mock.calls.length > 0;
+  };
+  expect(press("Enter", "INPUT")).toBe(true);
+  expect(press("Enter", "BUTTON")).toBe(false);
+  expect(press("Enter", "SUMMARY")).toBe(false);
+  expect(press("Tab", "INPUT")).toBe(false);
+});
+
+it("starts Change plan afresh when the plan changed elsewhere, so old barrels are not sent back (#2729)", () => {
+  const key = (plannedOn: string, plannedBbl: number) => render(() => ChangePlan({ kind: "batch", id: "b1", plannedOn, plannedBbl })).key;
+  expect(key("2026-12-15", 9)).not.toBe(key("2026-12-15", 6));
+  expect(key("2026-12-16", 6)).not.toBe(key("2026-12-15", 6));
+  expect(key("2026-12-15", 6)).toBe(key("2026-12-15", 6));
+});
+
+it("withholds a reading dated before the tank took the beer (#2735)", () => {
+  const change = (field: string, value: string) => reading().props.children.props.onChange(field, value);
+  change("tempF", "66"); change("observedAt", "2026-01-04T12:00:00");
+  expect(reading().props.children.props.timeError).toBe("Enter a time on or after Jan 5, 2026, the day the tank took this beer.");
+  change("observedAt", "2026-01-05T08:00:00");
+  expect(reading().props.children.props.timeError).toBeUndefined();
 });
