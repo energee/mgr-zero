@@ -188,6 +188,37 @@ describe("order integrity", () => {
     expect(moved).toEqual(kind === "wholesale" ? [-6] : [-6, 6]);
   });
 
+  it.each(["wholesale", "taproom_transfer"] as const)("refuses a stale %s pick, then allows a reviewed partial shipment and its replay", async kind => {
+    const original = await order("confirmed", false, kind);
+    const { orderId } = original;
+    const lineId = original.lines[0].id;
+    await setOrdered(orderId, 10);
+    await runCommand("record_pick", pick(original, 10, 6), picker);
+    const ship = (picked: number) => ({ orderId, ship: [{
+      lineId, ordered: 10, picked, qty: 6,
+      shortReason: kind === "wholesale" ? "Four kegs held back" : undefined,
+      sources: [{ binId, lotId: null, qty: 6, toBinId: kind === "taproom_transfer" ? taproomBinId : undefined }],
+    }] });
+    const stale = ship(6);
+    await runCommand("record_pick", pick(original, 10, 10), picker);
+    await expect(runCommand("ship_order", stale, picker)).rejects.toMatchObject({
+      status: 409, code: "conflict", message: "This order was changed after you opened it. Check the current lines and counts before shipping.",
+    });
+    expect(await state(orderId)).toEqual({ status: "picked", line: { qty_ordered: 10, qty_picked: 10 } });
+    expect((await admin.from("allocations").select("status").eq("ref", lineId).throwOnError()).data).toContainEqual({ status: "open" });
+    expect((await admin.from("shipments").select("id,invoices(id)").eq("order_id", orderId).throwOnError()).data).toEqual([]);
+    const movements = async () => (await admin.from("inventory_movements").select("qty").eq("ref", orderId).order("qty").throwOnError()).data;
+    expect(await movements()).toEqual([]);
+
+    const requestId = crypto.randomUUID();
+    const execution = { requestId, correlationId: requestId };
+    const saved = await runCommand("ship_order", ship(10), picker, execution);
+    expect(await runCommand("ship_order", ship(10), picker, execution)).toEqual(saved);
+    expect(await movements()).toEqual(kind === "wholesale" ? [{ qty: -6 }] : [{ qty: -6 }, { qty: 6 }]);
+    expect((await admin.from("orders").select("status,needs_restock").eq("id", orderId).single().throwOnError()).data)
+      .toEqual({ status: "shipped", needs_restock: true });
+  });
+
   it("still ships without the reviewed quantity", async () => {
     const original = await order("confirmed");
     await runCommand("record_pick", pick(original), picker);

@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { assert } from "vitest";
 // tests/chat-delivery-policy.test.ts — delivery policy: brewery/personal quiet
 // hours (incl. DST), 08:00/12:00 digest windows with missed-window recovery,
@@ -317,8 +318,7 @@ describe("multi-role notification union", () => {
 describe("work that comes back after it was finished", () => {
   const linked: Ctx[] = [];
   const dm = (ctx: Ctx) => `D-${ctx.userId.slice(0, 8)}`;
-  // What each person's Slack conversation shows: message id -> due or resolved.
-  const inbox = new Map<string, Map<string, "due" | "resolved">>();
+  const inbox = new Map<string, Map<string, "due" | "resolved" | "withdrawn">>();
   // How Slack refuses every call, and what else happens while it answers the next one to the last person linked.
   let refusal: { data: { error: string }; retryAfter?: number } | null = null;
   let duringCall: (() => Promise<unknown>) | null = null;
@@ -331,7 +331,8 @@ describe("work that comes back after it was finished", () => {
   };
   const transport: ChatProviderTransport = {
     validateDestination: async () => ({ ok: true }),
-    send: async ({ destinationId }) => {
+    send: async ({ destinationId, beforeRequest }) => {
+      await beforeRequest?.();
       answer();
       const messages = inbox.get(destinationId) ?? new Map();
       const messageId = `m${messages.size + 1}`;
@@ -339,9 +340,10 @@ describe("work that comes back after it was finished", () => {
       await meanwhile(destinationId);
       return { conversationId: destinationId, messageId };
     },
-    update: async ({ ref, resolved }) => {
+    update: async ({ ref, resolved, notification, beforeRequest }) => {
+      await beforeRequest?.();
       answer();
-      inbox.get(ref.conversationId)!.set(ref.messageId, resolved ? "resolved" : "due");
+      inbox.get(ref.conversationId)!.set(ref.messageId, notification === null ? "withdrawn" : resolved ? "resolved" : "due");
       await meanwhile(ref.conversationId);
     },
     publishHome: async () => { throw new Error("unexpected provider publish"); },
@@ -449,6 +451,148 @@ describe("work that comes back after it was finished", () => {
     expect(`${before.state}, ${before.provider_message_id ? "id" : "no id"}, ${before.resolved_at ? "resolved" : "-"}`).toBe(row);
   });
 
+  const repair = readFileSync(new URL("../supabase/migrations/20261230180411_distinguish_resolved_slack_edits.sql", import.meta.url), "utf8");
+  it("posts again after a legacy Resolved edit but keeps active and pending message references", async () => {
+    const picker = await linkedWarehouse();
+    const [destination] = sql(`select id from notification_destinations where user_id='${picker.userId}'`);
+    const finished = await orderToPick();
+    await tick();
+    await pickAll(finished);
+    await tick();
+    expect(messages(picker)).toEqual(["m1 resolved"]);
+
+    const pending = await orderToPick();
+    await tick();
+    const active = await orderToPick();
+    await tick();
+    await pickAll(pending);
+    await scanNow();
+
+    // Legacy completion kept both IDs and any earlier resolution date, even on a due edit.
+    expect(sql(`update notification_deliveries d set provider_conversation_id='${dm(picker)}', provider_message_id='m1'
+         from notification_occurrences o where d.occurrence_id=o.id and o.subject_id='${finished}' and d.state='updated'
+           and d.destination_id='${destination}'
+         returning d.provider_message_id;
+         update notification_deliveries d set state='updated', resolved_at=o.updated_at - interval '1 hour',
+           updated_at=o.updated_at + interval '1 minute'
+         from notification_occurrences o where d.occurrence_id=o.id and o.subject_id='${active}' and d.state='sent'
+           and d.destination_id='${destination}';
+         ${repair}`, true)).toEqual(["m1"]);
+    expect(sql(`select o.subject_id, d.state, d.provider_conversation_id, d.provider_message_id
+      from notification_deliveries d join notification_occurrences o on o.id=d.occurrence_id
+      where o.subject_id in ('${finished}','${pending}','${active}') and o.reason='pick_due'
+        and d.destination_id='${destination}'
+      order by d.provider_message_id nulls first`)).toEqual([
+      `${finished}|updated||`, `${pending}|queued|${dm(picker)}|m2`, `${active}|updated|${dm(picker)}|m3`,
+    ]);
+    const [deliveryId] = sql(`select id from notification_deliveries where destination_id='${destination}' and provider_message_id='m3'`);
+    await runCommand("snooze_notification", { deliveryId, until: new Date(Date.now() + 3_600_000).toISOString() }, picker);
+    await raise(finished);
+    await tick();
+    await tick();
+    expect(messages(picker)).toEqual(["m1 resolved", "m2 resolved", "m3 due", "m4 due"]);
+    await pickAll(active);
+    await tick();
+    expect(messages(picker)).toEqual(["m1 resolved", "m2 resolved", "m3 resolved", "m4 due"]);
+  });
+
+  it("distinguishes an edit before reactivation from one before resolution, preserving ties", async () => {
+    const picker = await linkedWarehouse();
+    const id = await orderToPick();
+    await tick();
+    const due = `${dm(picker)}|m1`;
+    for (const [state, seconds, marked, expected] of [
+      ["active", -1, true, "|"],
+      ["active", -1, false, due],
+      ["active", 0, true, due],
+      ["resolved", -1, true, due],
+      ["resolved", 0, true, due],
+    ] as const) {
+      expect(sql(`begin;
+        update notification_occurrences set state='${state}', updated_at=now()
+          where subject_id='${id}' and reason='pick_due';
+        update notification_deliveries set state='updated', resolved_at=case when ${marked} then now() - interval '1 hour' end,
+          updated_at=now() + interval '${seconds} seconds' where provider_conversation_id='${dm(picker)}';
+        ${repair}
+        select d.provider_conversation_id, d.provider_message_id from notification_deliveries d
+          join notification_occurrences o on o.id=d.occurrence_id
+          join notification_destinations dst on dst.id=d.destination_id
+          where o.subject_id='${id}' and o.reason='pick_due' and dst.user_id='${picker.userId}';
+        rollback;`, true)).toEqual([expected]);
+    }
+  });
+
+  const guard = readFileSync(new URL("../supabase/migrations/20261231015538_guard_legacy_slack_edits.sql", import.meta.url), "utf8");
+  const holdLostEdits = guard.slice(0, guard.indexOf(";") + 1);
+
+  it.each(["updated", "queued"])("holds a lost due edit through snooze and retention until reopening: %s", async (state) => {
+    const picker = await linkedWarehouse();
+    const id = await orderToPick();
+    await tick();
+    const [deliveryId] = sql(`select id from notification_deliveries where provider_conversation_id='${dm(picker)}'`);
+    const snooze = () => runCommand("snooze_notification", { deliveryId, until: new Date(Date.now() + 3_600_000).toISOString() }, picker);
+
+    // ab543b8c reactivated only the occurrence. Use its actual upsert in a
+    // session-local function so no other test ever sees the legacy code.
+    const baseline = readFileSync(new URL("../supabase/migrations/00001_baseline.sql", import.meta.url), "utf8");
+    const upsert = baseline.match(/create function chat_upsert_occurrences[^]*?end \$\$;/)![0];
+    const reopen = async () => {
+      await raise(id);
+      sql(`${upsert.replace("function chat_upsert_occurrences", "function pg_temp.chat_upsert_occurrences")}
+        select pg_temp.chat_upsert_occurrences('${b.id}','${nextRun().toISOString()}','${id}')`);
+    };
+    await pickAll(id);
+    // Use the actual scan time for the legacy marker, not the future lease clock.
+    await scan(new Date().toISOString());
+    const [marked] = sql(`select resolved_at from notification_deliveries where id='${deliveryId}' and state='queued'`);
+    await reopen();
+    await deliver();
+    // The old completion kept the previous marker even when the edit said due.
+    sql(`update notification_deliveries set resolved_at='${marked}' where id='${deliveryId}'`);
+    await pickAll(id);
+    await scanNow();
+    await reopen();
+    expect(messages(picker)).toEqual(["m1 due"]);
+    sql(repair);
+    expect(sql(`select state,provider_conversation_id,provider_message_id from notification_deliveries where id='${deliveryId}'`)).toEqual(["updated||"]);
+    if (state === "queued") await snooze();
+    sql(holdLostEdits);
+    await deliver();
+    await snooze();
+    await deliver();
+    expect(messages(picker)).toEqual(["m1 due"]);
+
+    sql(`update notification_deliveries set created_at=now()-interval '91 days' where id='${deliveryId}'`);
+    await ok(admin.rpc("prune_chat_integration_logs", {}));
+    await tick();
+    expect(messages(picker)).toEqual(["m1 due"]);
+    await pickAll(id);
+    await tick();
+    await raise(id);
+    await tick();
+    expect(messages(picker)).toEqual(["m1 due", "m2 due"]);
+  });
+
+  it.each(["muted", "disconnected"])("keeps a snooze after the current worker was %s on return", async (reason) => {
+    const picker = await linkedWarehouse();
+    const id = await orderToPick();
+    await tick();
+    const [deliveryId] = sql(`select id from notification_deliveries where provider_conversation_id='${dm(picker)}'`);
+    await pickAll(id);
+    await tick();
+    await raise(id);
+    if (reason === "muted") await mute(picker, true);
+    else refusal = DISCONNECTED;
+    await tick();
+    expect(messages(picker)).toEqual(["m1 resolved"]);
+    if (reason === "muted") await mute(picker, false);
+    else await reconnect();
+    await runCommand("snooze_notification", { deliveryId, until: new Date(Date.now() + 3_600_000).toISOString() }, picker);
+    sql(holdLostEdits);
+    await tick();
+    expect(messages(picker)).toEqual(["m1 resolved", "m2 due"]);
+  });
+
   it("does not cut a snooze short when the work comes back", async () => {
     const picker = await linkedWarehouse();
     const id = await orderToPick();
@@ -490,24 +634,121 @@ describe("work that comes back after it was finished", () => {
     expect(messages(muted)).toEqual(["m1 resolved"]);
     expect(messages(unlinked)).toEqual(["m1 resolved"]);
   });
-  it("keeps one message for the first driver when a stop moves to another driver and back", async () => {
+  async function driverSwap() {
     const [first, second] = [await linkedWarehouse(), await linkedWarehouse()];
     const id = await orderToPick();
     await pickAll(id);
     const shipment = await ins("shipments", { brewery_id: b.id, order_id: id, created_by: adminCtx.userId });
     const route = await ins("routes", { brewery_id: b.id, name: "Driver swap", delivery_date: "2026-09-05", driver_user_id: first.userId, departed_at: "2026-09-05T12:00:00Z" });
-    await ins("deliveries", { brewery_id: b.id, route_id: route.id, shipment_id: shipment.id, stop_no: 1 });
+    const stop = await ins("deliveries", { brewery_id: b.id, route_id: route.id, shipment_id: shipment.id, stop_no: 1 });
     const assign = (ctx: Ctx) => ok(admin.from("routes").update({ driver_user_id: ctx.userId }).eq("id", route.id));
+    return { first, second, assign, route, stop, shipment };
+  }
+
+  it("withdraws a stop left for later and alerts the driver of its new route", async () => {
+    const { first, second, route, stop, shipment } = await driverSwap();
+    await tick();
+    expect(messages(first)).toEqual(["m1 due"]);
+
+    await runCommand("leave_delivery_for_later", { routeId: route.id, deliveryId: stop.id }, first);
+    await tick();
+    expect(messages(first)).toEqual(["m1 withdrawn"]);
+    expect(messages(second)).toEqual([]);
+
+    const { routeId } = await runCommand("save_route", {
+      deliveryDate: "2026-09-06", driverUserId: second.userId, stops: [{ shipmentId: shipment.id, stopNo: 1 }],
+    }, adminCtx) as { routeId: string };
+    await runCommand("depart_route", { routeId }, second);
+    await tick();
+    expect(messages(first)).toEqual(["m1 withdrawn"]);
+    expect(messages(second)).toEqual(["m1 due"]);
+  });
+
+  it("withdraws only the old driver's message and alerts them again when the stop returns", async () => {
+    const { first, second, assign, route } = await driverSwap();
     await tick();
     expect(messages(first)).toEqual(["m1 due"]);
     await assign(second);
     await tick();
+    expect(messages(first)).toEqual(["m1 withdrawn"]);
     expect(messages(second)).toEqual(["m1 due"]);
-    // Slack still shows the first driver this stop as due, so it is that message that comes back to life.
+    // A channel digest can fall due on the same scan. Neither driver should get another write.
+    const edits = vi.spyOn(transport, "update");
+    await tick();
+    const edited = edits.mock.calls.map(([input]) => input.ref.conversationId);
+    edits.mockRestore();
+    expect(edited).not.toContain(dm(first));
+    expect(edited).not.toContain(dm(second));
+    expect(messages(first)).toEqual(["m1 withdrawn"]);
+    expect(messages(second)).toEqual(["m1 due"]);
     await assign(first);
     await tick();
-    expect(messages(first)).toEqual(["m1 due"]);
+    await tick();
+    expect(messages(first)).toEqual(["m1 withdrawn", "m2 due"]);
+    expect(messages(second)).toEqual(["m1 withdrawn"]);
     await ok(admin.from("routes").update({ returned_at: "2026-09-05T20:00:00Z" }).eq("id", route.id));
     await tick();
-    expect(messages(first)).toEqual(["m1 resolved"]);
-  });});
+    expect(messages(first)).toEqual(["m1 withdrawn", "m2 resolved"]);
+  });
+
+  it("keeps the current message due if the driver changes back before the worker runs", async () => {
+    const { first, second, assign } = await driverSwap();
+    await tick();
+    await assign(second);
+    await scanNow();
+    await assign(first);
+    await deliver();
+    expect(messages(first)).toEqual(["m1 due"]);
+    expect(messages(second)).toEqual([]);
+    await tick();
+    expect(messages(first)).toEqual(["m1 due"]);
+  });
+
+  it("cancels a withdrawal if the driver changes back during credential lookup", async () => {
+    const { first, second, assign } = await driverSwap();
+    await tick();
+    await assign(second);
+    await scanNow();
+    const update = transport.update;
+    const delayed = vi.spyOn(transport, "update").mockImplementation(async input => {
+      if (input.ref.conversationId === dm(first)) await assign(first);
+      await update(input);
+    });
+    try {
+      expect(await deliver()).toMatchObject({ retried: 1 });
+    } finally {
+      delayed.mockRestore();
+    }
+    expect(messages(first)).toEqual(["m1 due"]);
+    await tick();
+    expect(messages(first)).toEqual(["m1 due"]);
+  });
+
+  it("retries the same withdrawal after a rate limit", async () => {
+    const { first, second, assign } = await driverSwap();
+    await tick();
+    await assign(second);
+    refusal = RATE_LIMITED;
+    await tick();
+    refusal = null;
+    expect(messages(first)).toEqual(["m1 due"]);
+    await tick();
+    expect(messages(first)).toEqual(["m1 withdrawn"]);
+    expect(messages(second)).toEqual(["m1 due"]);
+  });
+
+  it.each(["unsent", "unlinked", "relinked", "muted"])("does not withdraw a %s reminder", async (kind) => {
+    const { first, second, assign } = await driverSwap();
+    await scanNow();
+    if (kind !== "unsent") await deliver();
+    if (kind === "unlinked" || kind === "relinked") unlink(first);
+    if (kind === "relinked") await ok(admin.from("chat_user_links").update({
+      state: "active", linked_at: nextRun().toISOString(), external_user_id: "U-relinked",
+    }).eq("user_id", first.userId));
+    if (kind === "muted") await runCommand("set_notification_preference", { reason: "delivery_next", enabled: false }, first);
+    await assign(second);
+    await tick();
+    expect(messages(first)).toEqual(kind === "unsent" ? [] : ["m1 due"]);
+    expect(messages(second)).toEqual(["m1 due"]);
+  });
+});

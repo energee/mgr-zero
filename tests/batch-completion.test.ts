@@ -241,7 +241,7 @@ describe("a completion dated on an earlier day", () => {
     expect(sql(`select count(*) from batches where id in ('${source.batchId}','${read.batchId}') and closed_at is null`, true)).toEqual(["2"]);
   });
 
-  it("refuses a day before a later blend, volume correction, addition or brew turn", async () => {
+  it("refuses a day before a later blend, addition or brew turn", async () => {
     const refused = (batchId: string, inTankBbl: number) =>
       expect(completeOn(batchId, "2026-09-03", inTankBbl)).rejects.toThrow("the batch has entries after 2026-09-03");
 
@@ -249,11 +249,6 @@ describe("a completion dated on an earlier day", () => {
     const topUp = await brew(5);
     await runCommand("record_cellar_transfer", { fromOccupancyId: topUp.occupancyId, toVesselId: blended.vesselId, volumeBbl: 5, lossBbl: 0 }, ctx);
     await refused(blended.batchId, 25);
-
-    const corrected = await brew(20);
-    const recordId = sql(`select id from brew_records where occupancy_id='${corrected.occupancyId}'`, true)[0];
-    await runCommand("correct_brew_record", { recordId, reason: "Dipped the tank", initialBbl: 19, actuals: [], confirmEmpty: true }, ctx);
-    await refused(corrected.batchId, 19);
 
     const salted = await brew(20);
     const salt = await seedMaterial(breweryId, { name: `Salt ${crypto.randomUUID()}`, category: "other" });

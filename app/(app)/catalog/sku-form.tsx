@@ -32,7 +32,7 @@ export function SkuEditForm({ sku, formatName, packageType, pools = [] }: { sku:
     onSuccess: () => toast.success("SKU saved"),
   });
   return (
-    <CommandForm open={form.open} onOpenChange={(open) => { if (open) reset(); form.setOpen(open); }} title={`Edit SKU · ${sku.name}`} trigger={<Button variant="outline" size="sm">Edit SKU</Button>}>
+    <CommandForm open={form.open} onOpenChange={(open) => { if (open) reset(); form.setOpen(open); }} title={`Edit SKU · ${sku.name}`} trigger={<Button variant="outline" size="sm">{E.verb("Edit SKU", sku.name)}</Button>}>
       <form onSubmit={(event) => { if (edit.reason) { event.preventDefault(); return; } void form.submit(event); }} className="flex flex-col gap-4">
         <SkuView
           // A saved SKU keeps its format, so the picker has no options to offer.

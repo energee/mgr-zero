@@ -62,7 +62,7 @@ it("closes a complete single source and opens incomplete or split source lines",
 
 it("names held-back beer on the immediate and reopened confirmation, but not a full shipment", () => {
   const shipped = [{ ...lines[0], qty_shipped: 2 }];
-  for (const current of [shippedLines([lines[0]], [{ lineId: "a", qty: 2, ordered: lines[0].qty_ordered, shortReason: undefined, sources: [] }]), shipped]) {
+  for (const current of [shippedLines([lines[0]], [{ lineId: "a", qty: 2, ordered: lines[0].qty_ordered, picked: 3, shortReason: undefined, sources: [] }]), shipped]) {
     const model = toShipmentDoneViewProps({ order, lines: current, invoice: null, backHref: "/orders/order" });
     expect(model.restockNote).toBe("Put back 1 Exact can SKU. Picked but not shipped.");
     expect(model.restockHref).toBe("/orders/order/restock");
@@ -125,8 +125,8 @@ it("preserves explicit bin/lot identities, decimals, transfer destinations and h
     a: [{ key: "bin:", qty: "1.5", toBinId: "destination" }],
     b: [{ key: "wrong:", qty: "2", toBinId: "" }],
   }, available)).toEqual([
-    { lineId: "a", qty: 1.5, ordered: 3, sources: [{ binId: "bin", lotId: null, qty: 1.5, toBinId: "destination" }] },
-    { lineId: "b", qty: 0, ordered: 2, sources: [] },
+    { lineId: "a", qty: 1.5, ordered: 3, picked: 3, sources: [{ binId: "bin", lotId: null, qty: 1.5, toBinId: "destination" }] },
+    { lineId: "b", qty: 0, ordered: 2, picked: 2, sources: [] },
   ]);
   expect(buildShipLines(lines, { a: "1", b: "0" }, { a: [{ key: "wrong:", qty: "1", toBinId: "" }] }, available)[0].sources[0].binId).toBeUndefined();
 });

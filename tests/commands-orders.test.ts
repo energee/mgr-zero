@@ -3,6 +3,7 @@ import { describe, it, expect, beforeAll } from "vitest";
 import { allowFractionalOrders, orderLineBaseline, admin, closePgSessions, ins, makeBrewery, makeStaffCtx, pgSession, seedCatalog, seedLocation, seedCustomer, priceSku, sql, staffSession } from "./helpers";
 import { runCommand } from "../lib/commands/registry";
 import "../lib/commands/all";
+import { toConfirmOrderViewProps, type ConfirmOrderSnapshot } from "../lib/mgr/confirm-order-view";
 
 let b: { id: string }, adminCtx: Awaited<ReturnType<typeof makeStaffCtx>>, brewerCtx: Awaited<ReturnType<typeof makeStaffCtx>>;
 let customerId: string, shipToId: string, whId: string, skuId: string;
@@ -21,6 +22,91 @@ beforeAll(async () => {
 });
 
 describe("order commands", () => {
+  it("judges the source against submitted, short-picked and in-transit commitments, then physical stock after receipt", async () => {
+    const source = await seedLocation(b.id, { name: "Commitment warehouse" });
+    const tap = await seedLocation(b.id, { name: "Commitment taproom", uses: ["taproom"] });
+    const cat = await seedCatalog(b.id, { product: "Commitment Pale", sku: "Commitment case" });
+    await runCommand("record_movement", { skuId: cat.skuId, locationId: source.id, binId: source.binId, qty: 10, type: "opening_balance" }, adminCtx);
+    const { order_id: orderId } = await runCommand("create_order", {
+      kind: "taproom_transfer", fromLocationId: source.id, toLocationId: tap.id, lines: [{ skuId: cat.skuId, qty: 10 }],
+    }, adminCtx) as { order_id: string };
+    await runCommand("submit_order", { orderId }, adminCtx);
+    const sales = await makeStaffCtx(b.id, "sales");
+    const read = async () => {
+      const snapshot = await runCommand("get_order", { orderId }, sales) as ConfirmOrderSnapshot;
+      return { snapshot, model: toConfirmOrderViewProps({ ...snapshot, locations: [{ id: source.id, name: "Commitment warehouse" }] }) };
+    };
+    const check = async (physical: number, committed: number) => {
+      const { snapshot, model } = await read();
+      expect(snapshot.sourceOnHand).toEqual([{ sku_id: cat.skuId, qty: physical }]);
+      expect(snapshot.sourceTransferCommitted).toEqual([{ sku_id: cat.skuId, qty: committed }]);
+      expect(model.lines[0].warning).toBe("Short at Commitment warehouse");
+      expect(model.lines[0].detail).toContain(`${physical - committed} uncommitted at Commitment warehouse`);
+      return snapshot;
+    };
+    const { transferId } = await runCommand("create_stock_transfer", {
+      fromLocationId: source.id, toLocationId: tap.id, lines: [{ skuId: cat.skuId, qty: 10, fromBinId: source.binId, toBinId: tap.binId }],
+    }, adminCtx) as { transferId: string };
+    const submitted = await check(10, 10);
+    expect(submitted.atp).toEqual([expect.objectContaining({ sku_id: cat.skuId, qty: 10 })]);
+    // The source is fully committed, but the staff member may still confirm after review.
+    await runCommand("confirm_order", { orderId, expectedLines: orderLineBaseline(orderId) }, sales);
+    expect((await read()).snapshot.order.status).toBe("confirmed");
+    const { lines: [line] } = await runCommand("get_stock_transfer", { transferId }, adminCtx) as { lines: { id: string }[] };
+    await runCommand("record_stock_transfer_pick", { transferId, picks: [{ lineId: line.id, qty: 6 }] }, adminCtx);
+    await check(10, 6);
+    const { routeId } = await runCommand("save_route", { deliveryDate: "2026-09-15", stops: [{ stockTransferId: transferId, stopNo: 1 }] }, adminCtx) as { routeId: string };
+    await runCommand("depart_route", { routeId }, adminCtx);
+    await check(10, 6);
+    const { data: stop } = await admin.from("deliveries").select("id").eq("route_id", routeId).single();
+    await runCommand("confirm_delivery", { deliveryId: stop!.id, signedBy: "Synthetic receiver" }, adminCtx);
+    await runCommand("receive_stock_transfer", { transferId, lines: [{ lineId: line.id, qty: 6 }] }, adminCtx);
+    const received = await read();
+    expect(received.snapshot.sourceOnHand).toEqual([{ sku_id: cat.skuId, qty: 4 }]);
+    expect(received.snapshot.sourceTransferCommitted).toEqual([]);
+    expect(received.model.lines[0].warning).toBe("Short at Commitment warehouse");
+  });
+
+  it("excludes incoming, other-source and cancelled transfers, and caps over-picks while omitted lines commit zero", async () => {
+    const source = await seedLocation(b.id, { name: "Source under review" });
+    const other = await seedLocation(b.id, { name: "Separate source" });
+    const tap = await seedLocation(b.id, { name: "Destination", uses: ["taproom"] });
+    const skus = await Promise.all(["Picked", "Omitted"].map(name => seedCatalog(b.id, { product: name, sku: `${name} case` })));
+    for (const location of [source, other]) for (const { skuId } of skus) {
+      await runCommand("record_movement", { skuId, locationId: location.id, binId: location.binId, qty: 10, type: "opening_balance" }, adminCtx);
+    }
+    const { order_id: orderId } = await runCommand("create_order", {
+      kind: "taproom_transfer", fromLocationId: source.id, toLocationId: tap.id, lines: skus.map(({ skuId }) => ({ skuId, qty: 10 })),
+    }, adminCtx) as { order_id: string };
+    await runCommand("submit_order", { orderId }, adminCtx);
+    const send = async (from: typeof source, to: typeof tap, qty = 10) => (await runCommand("create_stock_transfer", {
+      fromLocationId: from.id, toLocationId: to.id,
+      lines: skus.map(({ skuId }) => ({ skuId, qty, fromBinId: from.binId, toBinId: to.binId })),
+    }, adminCtx) as { transferId: string }).transferId;
+    const read = () => runCommand("get_order", { orderId }, adminCtx) as Promise<ConfirmOrderSnapshot>;
+    await send(other, source);
+    await send(other, tap);
+    expect((await read()).sourceTransferCommitted).toEqual([]);
+    expect((await read()).sourceOnHand).toEqual(expect.arrayContaining(skus.map(({ skuId }) => ({ sku_id: skuId, qty: 10 }))));
+    const cancelled = await send(source, tap);
+    const beforeCancel = toConfirmOrderViewProps({ ...await read(), locations: [{ id: source.id, name: source.name }] });
+    expect(beforeCancel.lines.every(line => line.warning === `Short at ${source.name}`)).toBe(true);
+    await runCommand("cancel_stock_transfer", { transferId: cancelled, reason: "Duplicate" }, adminCtx);
+    const afterCancel = await read();
+    expect(afterCancel.sourceTransferCommitted).toEqual([]);
+    expect(toConfirmOrderViewProps({ ...afterCancel, locations: [] }).shortageNote).toBeNull();
+    const transferId = await send(source, tap, 6);
+    const { lines } = await runCommand("get_stock_transfer", { transferId }, adminCtx) as { lines: { id: string; sku_id: string }[] };
+    await runCommand("record_stock_transfer_pick", { transferId, picks: [{ lineId: lines.find(l => l.sku_id === skus[0].skuId)!.id, qty: 8 }] }, adminCtx);
+    const picked = await read();
+    expect(picked.sourceTransferCommitted).toEqual(expect.arrayContaining([
+      { sku_id: skus[0].skuId, qty: 6 }, { sku_id: skus[1].skuId, qty: 0 },
+    ]));
+    const model = toConfirmOrderViewProps({ ...picked, locations: [{ id: source.id, name: "Source under review" }] });
+    expect(model.lines.find(l => l.key === picked.lines.find(line => line.sku_id === skus[0].skuId)!.id)?.warning).toBe("Short at Source under review");
+    expect(model.lines.find(l => l.key === picked.lines.find(line => line.sku_id === skus[1].skuId)!.id)?.warning).toBeUndefined();
+  });
+
   it("create_order → submit → confirm → get_order shows lines + events", async () => {
     const created = await runCommand("create_order", {
       kind: "wholesale", customerId, shipToId, fromLocationId: whId,
