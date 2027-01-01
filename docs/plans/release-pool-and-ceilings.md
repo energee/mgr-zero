@@ -48,14 +48,21 @@ history window calculates nothing.
 | Rule | Owner |
 | --- | --- |
 | Units left on a release: the smaller of its own limit and what the pool still holds, in that package. A batch release's quantity may be null (only the pool limits it); a stock release needs one | `private.release_state` |
+| A stock release past its order-by date gives its beer back, so reopening it must fit the free stock, as making it larger must | `public.update_release` |
 | An order cannot take a batch past its pool, counted across all its lines | `private.assert_portal_offers` |
+| On Pre-order a beer is listed once for each batch and ship date. Its limit line counts all the cart holds of that batch | `toShopViewProps` in `lib/mgr/shop-view.ts` |
 | A customer's ceiling: the typed share, else the calculated one, else none | `private.release_shares` |
 | Before the lift date, a customer's barrels on a batch stay within their ceiling. It lifts per release, on that release's own ship date | `private.assert_portal_offers` |
 | Staff-entered orders are not held to ceilings | `submit_order` checks offers only for buyers |
 | The pool cannot go below confirmed barrels or above the planned batch. Lowered under what is ordered, Confirm order flags **Over pool** | `private.set_batch_pool`, `lib/mgr/confirm-order-view.ts` |
 | One order per ship date, unless the buyer joins them | `shipGroups` in `lib/mgr/shop-view.ts`, applied by the portal cart |
-| A suggestion never exceeds what is left or the ceiling | `private.suggested_order` (left), `fitSuggestions` in `lib/mgr/shop-view.ts` (ceiling) |
+| Pre-order dates are alternatives. Each date's suggested packages jointly fit the shared batch after cart selections. Cart edits refresh suggestions; stale results cannot restore a button. No exact pool barrels are disclosed | `private.suggested_order` through cart-aware `portal_suggested_order`; portal cart refresh |
+| Weekly email suggestions fit together across all dates because email has no cart | The two-argument `private.suggested_order`, using the same owner with jointly fitted dates |
+| Suggestions and layer rounding stay within availability and the buyer's ceiling. Combined carts and submissions still check the shared batch | `private.suggested_order` (availability), `heldToLimits` in `lib/mgr/release-view.ts` (ceiling), `private.assert_portal_offers` (submission) |
 | What a batch can be released as: every active packaged SKU of its brand, with no batch package share needed | view `release_batch_skus` |
+
+Barrels are compared at three decimals, in the database and on screen, because a
+sixtel is stored as 0.16666667 bbl. Ten barrels sell 60 sixtels, not 59.
 
 Every path that draws on a pool locks the batch before its releases, so concurrent
 orders cannot oversell it. A path that also locks the SKU locks it first.
