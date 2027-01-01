@@ -92,7 +92,7 @@ it("invalidates on an uncertain write failure without retrying the write", async
   const stop = subscribeToCommandChanges(cache, scope);
   const fetch = vi.fn(async () => { throw new Error("connection lost"); });
   vi.stubGlobal("fetch", fetch);
-  await expect(command("brewery", "create_order", {})).rejects.toThrow("connection lost");
+  await expect(command("brewery", "create_order", {})).rejects.toThrow("MGR did not answer");
   await vi.waitFor(() => expect(cache.getQueryState(key)?.isInvalidated).toBe(true));
   expect(fetch).toHaveBeenCalledTimes(1);
   stop(); cache.clear();

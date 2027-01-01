@@ -27,7 +27,7 @@ export function PortalOrdersView({
           return (
             <div key={row.key} className="[&_[data-slot=item-content]]:min-w-0 [&_[data-slot=item-description]]:line-clamp-none">
               {row.verb
-                ? E.row(linkRows ? <Link href={row.href} prefetch={rowLinkPrefetch(row.href)} className={ROW_LINK_COVER}>{row.title}</Link> : row.title, detail, <>{E.act(row.verb, "primary", linkRows ? row.actionHref : undefined, undefined, undefined, "relative z-10")}{E.arrow(null)}</>, row.warning ? "w" : "")
+                ? E.row(linkRows ? <Link href={row.href} prefetch={rowLinkPrefetch(row.href)} className={ROW_LINK_COVER}>{row.title}</Link> : row.title, detail, <>{E.act(E.verb(row.verb, row.title), "primary", linkRows ? row.actionHref : undefined, undefined, undefined, "relative z-10")}{E.arrow(null)}</>, row.warning ? "w" : "")
                 : E.nav(row.title, detail, row.warning ? "w" : "", undefined, linkRows ? row.href : undefined)}
             </div>
           );

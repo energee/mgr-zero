@@ -44,7 +44,7 @@
 // draws in a sentence opens the same sheet its action does (`sheetOpen`), so
 // the sheet stays open while that fact is retyped, and closing it returns
 // focus to the fact that opened it (CommandForm). The OG/FG/ABV preview comes from the same pure
-// recipeGravity the server uses (lib/recipe-gravity.ts), or names why there is
+// recipeGravityWithBoil the server uses (lib/recipe-gravity.ts), or names why there is
 // none (gravityBlockerText, noMashText). The IBU preview (draftIbu) reads each
 // material's current alpha acid. Efficiency and attenuation are typed as percents, as the
 // inventory draws them, and sent as fractions. The batch size is part of the
@@ -70,7 +70,7 @@ import { useCommandAction } from "@/lib/commands/use-command-form";
 import type { GravityUnit } from "@/lib/mgr/gravity-unit";
 import { brandPickOptions } from "@/lib/mgr/labels";
 import { useCommandContext } from "@/lib/brewery-provider";
-import { gravityBlockers, recipeGravity } from "@/lib/recipe-gravity";
+import { gravityBlockers, recipeGravityWithBoil } from "@/lib/recipe-gravity";
 import { readRecipeDraft, recipeDraftKey, shouldKeepDraft, writeRecipeDraft } from "@/lib/mgr/recipe-draft";
 import { batchSize, draftBlocker, draftIbu, figureStrip, gravityBlockerText, gristKey, gristShares, ingredientCells, ingredientPack, materialsNowGive, movedBatchesText, noMashText, pctToFraction, RECIPE_NUMBERS, resizeRecipe, storedRecipeNote, versionInput, waterFacts, type RecipeDraft, type RecipeFigures, type RecipeNumberKey, type RecipeViewModel } from "@/lib/mgr/recipe-view";
 import { EMPTY_WATER, lineReady, materialLookup, offeredMaterials, removeAt, scheduleDays, upsertAt, type RecipeMaterial, type MashStep, type WaterProfileIons } from "@/lib/mgr/recipe-process-view";
@@ -289,19 +289,15 @@ export function RecipeEditor({ recipeId, title, backHref, brandId = null, brands
   const timingLimits = { boilMinutes: numbers.boilMin.trim() ? Number(numbers.boilMin) : undefined, fermentationDays: scheduleDays(fermentationSchedule) };
   const eff = pctToFraction(numbers.efficiency), att = pctToFraction(numbers.attenuation);
 
-  // Recomputed every render: a handful of numbers. No gravity is predicted
-  // until there is a mash ingredient, every mash ingredient's material
-  // has an extract_potential, and every mash ingredient and kettle sugar (a boil
-  // line with an extract_potential) has a weight unit; until then the preview
-  // names the first line that blocks it, or says there is no mash ingredient.
+  // When gravity can't be predicted, name the first blocking line or the missing mash.
   const gravityLines = validLines.map((l) => ({ perBblQty: Number(l.perBblQty), extractPotential: material.get(l.materialId)?.extract_potential ?? null, stage: l.stage, unit: material.unit(l.materialId) }));
-  const preview = eff > 0 && eff <= 1 && att > 0 && att <= 1 && validLines.length > 0
-    ? recipeGravity({ brewhouseEfficiency: eff, yeastAttenuation: att, ingredients: gravityLines })
-    : null;
+  const { predicted: preview, boilPlato } = eff > 0 && eff <= 1 && att > 0 && att <= 1 && validLines.length > 0
+    ? recipeGravityWithBoil({ brewhouseEfficiency: eff, yeastAttenuation: att, ingredients: gravityLines })
+    : { predicted: null, boilPlato: null };
   const gravityWhy = gravityBlockerText(gravityBlockers(gravityLines), (n) => material.name(validLines[n].materialId), (n) => material.unit(validLines[n].materialId), { saved: false })
     ?? noMashText(validLines.map((l) => l.stage));
   /** What the sheet as it stands predicts from current Materials. */
-  const live: RecipeFigures = { ogPlato: preview?.ogPlato ?? null, fgPlato: preview?.fgPlato ?? null, abv: preview?.abv ?? null, ibu: draftIbu(validLines, preview?.ogPlato ?? null, materials) };
+  const live: RecipeFigures = { ogPlato: preview?.ogPlato ?? null, fgPlato: preview?.fgPlato ?? null, abv: preview?.abv ?? null, ibu: draftIbu(validLines, boilPlato, materials) };
 
   // A final recipe starts from a base: its base is picked in the parent fields while it is being created, else saved.
   const final = creating ? parent.baseId !== "" : Boolean(page?.startsFrom);

@@ -411,7 +411,7 @@ it("classifies and rejects every remaining tenant RPC using owned resources", as
     draft_label_order: [B,day,R()], track_brand_labels: [B,BRAND,R()],
     portal_create_order: [B,f.customer.customerId,f.customer.shipToId,null,null,[{sku_id:SKU,qty:1}],R(),day],
     portal_quote_order: [B,f.customer.customerId,f.customer.shipToId,day,null,null,[{sku_id:SKU,qty:1}],R()],
-    portal_submit_quote: [B,f.customer.customerId,R(),null,R()],
+    portal_submit_quote: [B,f.customer.customerId,R(),null,R(),null],
     portal_discard_draft: [B,f.customer.customerId,f.order.id,R()],
     cancel_purchase_order: [B,draftPo.id,"Fixture",R()], close_purchase_order_short: [B,sentPo.id,"Fixture",R()],
     receive_purchase_order: [B,sentPo.id,W,BIN,day,[{po_line_id:sentLine.id,qty_counted:1}],R()],
@@ -442,7 +442,7 @@ it("classifies and rejects every remaining tenant RPC using owned resources", as
     generate_compliance_report: [B,"TTB",day,day], get_chat_integration_health: [B], list_chat_user_links: [B],
     get_square_connected: [B], list_compliance_active_months: [B,day,day], list_compliance_transactions: [B,"TTB",day,day],
     update_bin: [B,emptyBin,name,R()], update_location: [B,W,name,["warehouse"],R()], set_taproom_bin: [B,W,null,R()], update_sku: [B,SKU,true,null,R(),null,false,0.5,false,null,true], release_sku: [B,null,null,null,[{sku_id:SKU,qty:1}],R(),null], update_release: [B,R(),1,null,R(),null], withdraw_release: [B,R(),R()], raise_invoice_question: [B,f.invoice.id,"Fixture question",R()],
-    update_packaging_run: [B,readyRun.id,f.occupancy.id,[{sku_id:SKU,qty_planned:1}],now,R()], upsert_material: [B,MAT,"Malt","malt","lb","lb",1,false,VENDOR,0,true,null,null,R(),null,null],
+    update_packaging_run: [B,readyRun.id,f.occupancy.id,[{sku_id:SKU,qty_planned:1}],now,R(),false], upsert_material: [B,MAT,"Malt","malt","lb","lb",1,false,VENDOR,0,true,null,null,R(),null,null],
     upsert_material_contract: [B,contract,VENDOR,MAT,100,100,day,null,name,R()], upsert_vendor: [B,VENDOR,"Vendor",null,null,1,"net30",true,R()], upsert_vessel: [B,emptyVessel.id,name,"fermenter",10,R()], delete_vessel: [B,emptyVessel.id,R()],
     upsert_water_profile: [B,null,name,1,1,1,1,1,1,null,null,null,R()],
   };
@@ -453,6 +453,7 @@ it("classifies and rejects every remaining tenant RPC using owned resources", as
   readNames.push("order_packaging_shortfall_rows");
   readNames.push("list_my_agent_breweries");
   readNames.push("has_joined_staff");
+  readNames.push("pos_variation_was_published");
   // Both versions of the work queue exclude Taproom.
   readNames.push("get_late_work_items", "get_due_work_items");
   readNames.push("get_taproom_excesses");
@@ -461,7 +462,7 @@ it("classifies and rejects every remaining tenant RPC using owned resources", as
   readNames.push("get_keg_report_aging");
   // The unpaid computed field reads the same QuickBooks push facts as invoice detail.
   readNames.push("has_qbo_credit_push", "invoice_has_unpaid_balance", "invoice_balance_unknown", "invoice_has_mgr_payment", "credited_sale_block", "invoice_push_facts");
-  // list_compliance_active_periods reads which recent periods hold report activity (#1209).
+  // list_compliance_active_periods reads which requested periods hold report activity (#1209).
   readNames.push("list_compliance_active_months");
   // An Admin's download of the transactions behind a report (#2527).
   readNames.push("list_compliance_transactions");
@@ -481,6 +482,7 @@ it("classifies and rejects every remaining tenant RPC using owned resources", as
   readNames.push("release_share_rows", "portal_release_share", "portal_suggested_order", "portal_pallet_rules");
   // Changes after confirm: Admin and Sales read the report; a buyer reads its own order's (Phase C).
   readNames.push("order_change_rows", "portal_order_change_rows");
+  readNames.push("portal_invoice_question_rows");
   // material_requirements calls this pure date rule with the caller's rights; it reads no table.
   readNames.push("add_business_days");
   // Existing-account consent is authenticated own-identity work, covered by existing-account-invites.test.ts.
@@ -499,6 +501,7 @@ it("classifies and rejects every remaining tenant RPC using owned resources", as
   readSignatures.push("order_packaging_shortfall_rows()");
   readSignatures.push("list_my_agent_breweries()");
   readSignatures.push("has_joined_staff(uuid)");
+  readSignatures.push("pos_variation_was_published(uuid,uuid,text,text)");
   readSignatures.push("get_late_work_items(uuid,timestamp with time zone)", "get_due_work_items(uuid,timestamp with time zone)");
   readSignatures.push("get_taproom_excesses(uuid)");
   readSignatures.push("taproom_on_order(uuid)");
@@ -512,8 +515,9 @@ it("classifies and rejects every remaining tenant RPC using owned resources", as
   readSignatures.push("get_saved_cola_image_permit(uuid,text,text)");
   readSignatures.push("get_stored_cola_label_image(uuid,text,text)");
   readSignatures.push("release_rows(uuid,uuid[],uuid[],uuid[],boolean)", "portal_releases(uuid)");
-  readSignatures.push("release_share_rows(uuid)", "portal_release_share(uuid)", "portal_suggested_order(uuid)", "portal_pallet_rules(uuid)");
+  readSignatures.push("release_share_rows(uuid)", "portal_release_share(uuid)", "portal_suggested_order(uuid,jsonb)", "portal_pallet_rules(uuid)");
   readSignatures.push("order_change_rows(uuid,text,uuid,uuid)", "portal_order_change_rows(uuid)");
+  readSignatures.push("portal_invoice_question_rows(uuid)");
   readSignatures.push("add_business_days(date,integer)");
   const ownSignatures = ["leave_agent_note(uuid,text,text)","record_agent_step(uuid,text,text,integer,uuid,text,text,text,text,uuid)","begin_agent_proposal(uuid,uuid,jsonb)","create_agent_proposal(uuid,text,jsonb,uuid,uuid)","decline_agent_proposal(uuid,uuid)","finish_agent_proposal(uuid,text,text)","accept_account_invitation(uuid,uuid)","set_my_gravity_unit(uuid,text,uuid)","consume_chat_link_proof(uuid,text,uuid)","unlink_chat_user(uuid,uuid,uuid)","set_notification_preference(uuid,text,boolean,time without time zone,time without time zone,text,boolean,uuid)","set_personal_notification_destination(uuid,text,uuid,uuid)","create_chat_conversation(uuid,text,uuid)","append_chat_message(uuid,uuid,text,text,uuid)"];
   expect(catalog.filter(c => readNames.includes(c.name)).map(c => c.signature).sort()).toEqual(readSignatures.sort());

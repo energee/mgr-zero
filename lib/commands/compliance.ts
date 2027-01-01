@@ -205,7 +205,7 @@ const positiveBblNumber = z.number().finite().positive()
 const exactPositiveBbl = z.union([positiveBblText, positiveBblNumber]);
 
 defineQuery({
-  name: "generate_compliance_report", description: "Compute a period report from finished-goods and cellar ledgers (each finished-goods movement counts on its effective date, such as Packaged on for a packaging close or Counted on for a dated adjustment): package-class balances, one additive removal total, an explanatory cellar breakdown, packaged volume, beer in process, and exact destination-state movement/invoice facts (per-state totals are sums of those facts); a tank emptied by the period end and still awaiting packaging counts leaves the report unbalanced, with a warning naming its barrels; nothing is stored; refused for a period that starts before the books opened",
+  name: "generate_compliance_report", description: "Compute a period report from finished-goods and cellar ledgers (each finished-goods movement counts on its effective date, such as Packaged on for a packaging close or Counted on for a dated adjustment): package-class balances, one additive removal total, an explanatory cellar breakdown, packaged volume, beer in process, and exact destination-state movement/invoice facts (per-state totals are sums of those facts); balances is false for a negative Begin or End in any package class after rounding to two decimals, even when Begin + In - Out = End, with a warning naming the class; check missing opening stock and stock excluded by Books opened on; a tank emptied by the period end and still awaiting packaging counts also leaves balances false, with a warning naming its barrels; nothing is stored; refused for a period that starts before the books opened",
   roles: [...ROLES], input: period,
   handler: (ctx, i) => unwrap(ctx.db.rpc("generate_compliance_report", { p_brewery: ctx.breweryId, p_jurisdiction: i.jurisdiction, p_start: i.periodStart, p_end: i.periodEnd })) as Promise<Report>,
 });
@@ -297,7 +297,7 @@ defineQuery({
 });
 
 defineCommand({
-  name: "file_compliance_report", description: "Generate and save an immutable filed snapshot; refused for imbalance, an overlapping filing, a period not yet over, a period that starts before the books opened, a TTB period that is not exactly one calendar month, quarter, or year. MGR does not transmit the filing; filing takes the cellar workflow lock to wait for packaging closes and books-opened changes, rechecks the date, and fixes that reporting basis after the first filing",
+  name: "file_compliance_report", description: "Generate and save an immutable filed snapshot; refused for imbalance, a negative Begin or End in any package class after rounding to two decimals (even when the figures add up), an overlapping filing, a period not yet over, a period that starts before the books opened, a TTB period that is not exactly one calendar month, quarter, or year. MGR does not transmit the filing; filing takes the cellar workflow lock to wait for packaging closes and books-opened changes, rechecks the date, and fixes that reporting basis after the first filing",
   compensation: "Cannot be undone; a filed report is corrected by amending it outside MGR.",
   roles: [...ROLES],
   // A partial TTB range would claim days of a real period and block its filing (#486).
@@ -320,7 +320,7 @@ async function todayAndBooksOpened(ctx: Ctx) {
 }
 
 defineQuery({
-  name: "list_compliance_reports", description: "Filed snapshots, newest period first, optionally one jurisdiction and exact period, or all snapshots overlapping a complete period when overlapping is true, plus the brewery's today and books-opened date; which recent periods hold activity is list_compliance_active_periods",
+  name: "list_compliance_reports", description: "Filed snapshots, newest period first, optionally one jurisdiction and exact period, or all snapshots overlapping a complete period when overlapping is true, plus the brewery's today and books-opened date; activity for displayed periods is list_compliance_active_periods",
   roles: [...ROLES], input: period.partial().extend({
     overlapping: z.boolean().optional().describe("Return snapshots sharing any day with periodStart through periodEnd; requires both dates"),
   }).refine(i => !i.overlapping || Boolean(i.periodStart && i.periodEnd), {
@@ -350,17 +350,23 @@ defineQuery({
 // Its own query because the activity scan is the slowest compliance read, and
 // only the Compliance list needs it; Settings and a period page do not (#1491).
 defineQuery({
-  name: "list_compliance_active_periods", description: "The keys of the recent month, quarter and year periods holding any row the period report reads (a finished-goods movement, cellar removal or invoice line); a recent period not listed has no activity",
-  roles: [...ROLES], input: z.object({}),
-  handler: async (ctx) => {
+  name: "list_compliance_active_periods", description: "The keys of the requested month, quarter and year periods holding any row the period report reads (a finished-goods movement, cellar removal or invoice line); an inspected period not listed has no activity. Omit periods to inspect recent periods of every cadence",
+  roles: [...ROLES], input: z.object({
+    periods: z.array(z.string().refine(key => periodRange(key) !== null, "Use a calendar month, quarter or year key")).optional()
+      .describe("The displayed period keys to inspect, including older unfiled periods; an empty list scans nothing"),
+  }),
+  handler: async (ctx, i) => {
     const { today, booksOpenedOn } = await todayAndBooksOpened(ctx);
-    // The periods the Compliance list shows (#1209); a period is active when one of its months holds report activity.
-    const recent = CADENCES.flatMap((cadence) => recentPeriods(today, cadence, booksOpenedOn)).map((key) => ({ key, ...periodRange(key)! }));
+    const keys = i.periods ?? CADENCES.flatMap((cadence) => recentPeriods(today, cadence, booksOpenedOn));
+    const periods = [...new Set(keys)].map((key) => ({ key, ...periodRange(key)! })).filter(p => p.periodStart <= today);
+    if (periods.length === 0) return [];
+    const start = periods.reduce((day, p) => p.periodStart < day ? p.periodStart : day, today);
+    const end = periods.reduce((day, p) => p.periodEnd > day ? p.periodEnd : day, periods[0].periodEnd);
     // The function returns '{}', never null, for a range with no activity.
-    const months = recent.length === 0 ? [] : await unwrap(ctx.db.rpc("list_compliance_active_months", {
-      p_brewery: ctx.breweryId, p_start: recent.map((p) => p.periodStart).sort()[0], p_end: today,
+    const months = await unwrap(ctx.db.rpc("list_compliance_active_months", {
+      p_brewery: ctx.breweryId, p_start: start, p_end: end < today ? end : today,
     })) as string[];
-    return recent.filter((p) => months.some((m) => m >= p.periodStart && m <= p.periodEnd)).map((p) => p.key);
+    return periods.filter((p) => months.some((m) => m >= p.periodStart && m <= p.periodEnd)).map((p) => p.key);
   },
 });
 
@@ -448,7 +454,7 @@ defineQuery({
 
 defineQuery({
   name: "trace_material_lot",
-  description: "One ingredient or packaging-material lot: effective consumption in batches and runs, finished lots with beer names through recorded blend lineage, actual shipment recipients with dated SKU shipments and linked returns, and remaining recorded material; corrections reverse prior usage. Brewery-wide pending brew turns flag unknown use without assigning this material lot or inferring recipients",
+  description: "One ingredient or packaging-material lot: effective consumption in batches and runs, every affected tank through splits and time-specific transfers (including emptied tanks awaiting packaging counts), finished lots with beer names through recorded blend lineage, actual shipment recipients with dated SKU shipments and linked returns, and remaining recorded material; corrections reverse prior usage. Brewery-wide pending brew turns flag unknown use without assigning this material lot or inferring recipients",
   roles: [...ROLES],
   input: z.object({ materialLotId: z.string().uuid() }),
   handler: async (ctx, input) => {
