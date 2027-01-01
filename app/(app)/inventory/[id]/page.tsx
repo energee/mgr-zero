@@ -49,14 +49,17 @@ export default async function InventoryDetailPage({ params, searchParams }: Prop
     // Finished goods' Record movement, opened on this SKU (#1507).
     headerAction={canMove && sku.active ? E.btn("Record movement", "p", `/inventory?recordMovement=1&skuId=${id}`) : null}
     // A correction pair links each entry to the pair (?movement= selects both).
-    movementAction={m => m.compensates_id ? E.act("Open original", "primary", `${href}?movement=${m.compensates_id}`)
-      : m.reversed_by ? E.act("Open correction", "primary", `${href}?movement=${m.id}`)
-      : canReverseMovement(m) ? (brewery.roles.includes("admin") || brewery.roles.includes("warehouse") ? <ReversalForm movement={m} /> : "Read only")
-      : m.type === "sale_removal" && m.ref ? E.act("Return shipment", "primary", `/orders/${m.ref}`)
+    movementAction={(m, name) => {
+      if (m.compensates_id) return E.act(E.verb("Open original", name), "primary", `${href}?movement=${m.compensates_id}`);
+      if (m.reversed_by) return E.act(E.verb("Open correction", name), "primary", `${href}?movement=${m.id}`);
+      if (canReverseMovement(m)) return canMove ? <ReversalForm movement={m} name={name} /> : "Read only";
+      if (m.type === "sale_removal" && m.ref) return E.act(E.verb("Return shipment", name), "primary", `/orders/${m.ref}`);
       // Corrected where it was made: open the document it came from.
-      : opensSource(m) ? E.act(m.ref_label, "primary", movementSourceHref(m))
-      : canOpenCounts && movementCountHref(m) ? E.act("Open count", "primary", movementCountHref(m))
-      : <span className="max-w-40 text-xs text-muted-foreground">Not reversible here</span>}
+      if (opensSource(m)) return E.act(E.verb(m.ref_label, name), "primary", movementSourceHref(m));
+      const count = canOpenCounts && movementCountHref(m);
+      if (count) return E.act(E.verb("Open count", name), "primary", count);
+      return <span className="max-w-40 text-xs text-muted-foreground">Not reversible here</span>;
+    }}
     pagination={page.pagination}
     footer={movement && E.btn("All movements", "g", href)} />;
 }

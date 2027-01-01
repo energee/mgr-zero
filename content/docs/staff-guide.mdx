@@ -309,6 +309,8 @@ Browser tabs name the page or record, such as **Orders · MGR**, **ORD-0003 · M
 
 **Keyboard and screen readers.** **Skip to main content**, the first Tab stop on every page, moves keyboard focus past the sidebar and header controls. Screen readers can jump to **Primary** navigation for the sidebar or the banner for the header controls. Closing a form, dialog or record sheet returns focus to the control that opened it. Hints and warnings read as notes, and recipe predictions and completed Square sync or publication results are announced politely. Errors, including failed connections and incomplete attempts, are alerts. The interface follows your device's reduced-motion preference.
 
+When you navigate by link or button, a screen reader names the stop after **Deliver** or **Check in**, the material after **Set vendor**, and the SKU after **Edit SKU** or **Reservations**. In **Replenishment**, **Review** names the reservation and SKU. Movement history actions include the quantity, type, location, time and row number.
+
 <Cards>
   <Card title="Today">
 
@@ -1537,7 +1539,7 @@ If **Return route** is blocked, follow its reason: **Give every remaining stop a
 
 ## Compliance [#compliance]
 
-**Compliance** (More; Sales and Admin) reviews TTB periods and records each filing you make with TTB. Pick **Monthly** (the last three months), **Quarterly** (the last four calendar quarters: January–March, April–June, July–September, October–December), or **Annual** (the last two calendar years). Each tab also lists every period of that length already filed.
+**Compliance** (More; Sales and Admin) reviews TTB periods and records each filing you make with TTB. Pick **Monthly** (the last three months), **Quarterly** (the last four calendar quarters: January–March, April–June, July–September, October–December), or **Annual** (the last two calendar years). Each tab also lists every period of that length already filed. On **Monthly**, use **Earlier month** and **Show month** to add any earlier unfiled month to the list, including a quiet month with no activity. The picker starts at the first full reporting month when **Books opened on** is set; without that date, you can select any earlier month. It appears once a full reporting month has started. If your browser shows a text box instead of a month picker, enter **YYYY-MM**, such as **2026-02**. A rejected month stays in that text box with a message explaining the allowed range and format. The selected month opens its review just like a recent month, and a month already listed is not repeated.
 
 | A period marked | Means |
 | --- | --- |
@@ -3028,7 +3030,7 @@ Admin or Warehouse can choose **Publish changes** for the selected location's wh
 | --- | --- |
 | **Published** | Square confirmed this attempt. No retry is needed. |
 | **Outcome unknown** | Choose **Retry exact attempt**. This checks or repeats the saved publication, not later edits to prices or beers. Wait for a definite result before making more changes. |
-| **Rejected** | If a Square item was deleted, choose **Start corrected attempt**; no manual repair is needed. Otherwise fix the reason shown first. If the item changed in Square, the corrected attempt reloads it. Other beers may already have published; check their results. |
+| **Rejected** | If a Square item was deleted, choose **Start corrected attempt**; no manual repair is needed. Otherwise fix the reason shown first. If the item changed in Square, the corrected attempt reloads it. After a reload, choose **Save and publish** on the pour to retry one beer or **Publish changes** to retry the whole menu. Other beers may already have published; check their results. |
 | **Superseded** | The connection or catalog has changed. Check the current location and menu, then choose **Start corrected attempt**. |
 | **Reconnect required** on Point of sale | Ask an Admin to reconnect Square under **Settings → Point of sale**. Check the menu again before publishing. |
 

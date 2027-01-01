@@ -205,6 +205,17 @@ describe("submitting against a release", () => {
     await expect(runCommand("portal_submit_order", { orderId: draft.order_id }, buyer)).rejects.toThrow(/not orderable from stock/);
   });
 
+  it("refuses a new review and an earlier quote after another order takes the last package (#2922)", async () => {
+    const sku = await pricedSku("Last Lager");
+    const r = await release({ batchId: await planBatch(sku.brandId), shipsFrom: "2030-01-16", lines: [{ skuId: sku.skuId, qty: 1 }] });
+    const lines = [{ skuId: sku.skuId, qty: 1, releaseId: r.id }];
+    const review = () => runCommand("portal_quote_order", { shipToId, requestedShipDate: "2030-02-01", lines }, buyer);
+    const { quoteId } = await review() as { quoteId: string };
+    await submit(lines);
+    await expect(review()).rejects.toThrow(/left/);
+    await expect(runCommand("portal_submit_quote", { quoteId }, buyer)).rejects.toThrow(/left/);
+  });
+
   it("cannot oversell a release with concurrent submits", async () => {
     const sku = await pricedSku("Race Rauchbier");
     const batchId = await planBatch(sku.brandId);
