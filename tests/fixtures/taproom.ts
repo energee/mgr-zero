@@ -15,7 +15,7 @@ const boardTaps = [
   fixtureTap("11", "Barrel Dark · ⅙ bbl", 1 / 6, "06"), fixtureTap(null, "Wild Ale · ⅙ bbl", 1 / 6, "10"),
 ];
 
-export const tapBoardSkus = [...new Map(boardTaps.map(tap => [tap.sku_id!, { id: tap.sku_id!, name: tap.sku_name!, nominalBbl: tap.nominal_bbl }])).values()];
+export const tapBoardSkus = [...new Map(boardTaps.map(tap => [tap.sku_id!, { id: tap.sku_id!, name: tap.sku_name!, nominalBbl: tap.nominal_bbl, active: true, here: 5 }])).values()];
 
 export const tapBoard: TapBoardState = { sheet: null, snapshot: {
   open: [...boardTaps, { ...fixtureTap("7", "Guest cider", .5, "09", 1, true), sku_id: null, sku_name: null, brand_id: null, brand_name: null, label: "Guest cider" }],
@@ -47,7 +47,7 @@ export const weeklyCount: WeeklyCountViewModel = {
   lotLabels: { "cold:hazy-half:hazy-lot": "L-260901-HZ" },
   receipt: { date: "Sep 8, 2026", recorded: "Latest uncorrected count", canCorrect: true,
     correctionForm: correctionStateFromReceipt("saved-sep8", [{ id: "saved2", sku_name: "Hazy · ½ bbl keg", bin_name: "Cold", lot_id: "hazy-lot", lot_code: "L-260901-HZ", qty_before: 7, qty_counted: 2 }]),
-    lines: [{ key: "saved2", name: "Hazy · ½ bbl keg", detail: "Lot L-260901-HZ", recorded: 7, counted: 2, result: "2.5 bbl depleted" }] },
+    lines: [{ key: "saved2", name: "Hazy · ½ bbl keg", detail: "Lot L-260901-HZ", recorded: 7, counted: 2, result: "5 sold · 2.50 bbl" }] },
   history: [{ key: "sep1", date: "Sep 1, 2026", detail: "4:05 PM · 3 counted · 1 sold · corrected by Admin" }],
 };
 

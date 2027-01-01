@@ -25,7 +25,7 @@ type Detail = {
 const getTransferPageData = cache(async function getTransferPageData(id: string) {
   const brewery = await getActiveBrewery();
   const ctx = await buildContext(brewery.id);
-  const data = await orNotFound(runCommand("get_stock_transfer", { transferId: id }, ctx) as Promise<Detail>);
+  const data = await orNotFound(runCommand("get_stock_transfer", { transferId: id }, ctx, "this transfer") as Promise<Detail>);
   return { brewery, ctx, data };
 });
 

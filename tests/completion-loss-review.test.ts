@@ -120,9 +120,11 @@ describe("completion loss review", () => {
     const batch = await runCommand("schedule_batch", {
       intendedBrandId: brandId, plannedOn: futureStart, plannedBbl: 1,
     }, futureBrewer) as { id: string };
-    await runCommand("record_brew_day", { actuals: [], confirmEmpty: true,
-      batchId: batch.id, vesselId: vessel.id, initialBbl: 1, brewedOn: futureStart,
-    }, futureBrewer);
+    const today = sql(`select private.brewery_today('${futureBrewery.id}')`, true)[0];
+    const brewed = await runCommand("record_brew_day", { actuals: [], confirmEmpty: true,
+      batchId: batch.id, vesselId: vessel.id, initialBbl: 1, brewedOn: today,
+    }, futureBrewer) as { occupancy: { id: string } };
+    sql(`update vessel_occupancies set started_at='${futureStart}'::date::timestamp at time zone 'America/New_York' where id='${brewed.occupancy.id}'`);
     const completed = await runCommand("complete_batch", { batchId: batch.id, confirmInTankBbl: Number((await runCommand("get_batch_completion_preview", { batchId: batch.id }, futureBrewer) as { inTankBbl: string }).inTankBbl) }, futureBrewer) as { adjustmentId: string; closedAt: string };
 
     expect(completed.closedAt.slice(0, 10)).toBe(futureStart);

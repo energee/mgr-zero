@@ -5,7 +5,7 @@ import { getActiveBrewery } from "@/lib/brewery";
 import { buildContext } from "@/lib/commands/context";
 import { runPageQuery as runCommand, requirePagePermission } from "@/lib/mgr/page-query";
 import "@/lib/commands/all";
-import type { RouteList } from "../labels";
+import { plannedRouteChoices, routeAddition, type RouteList } from "../labels";
 import { RouteForm } from "../route-form";
 import { navTitle } from "@/lib/mgr/nav";
 
@@ -16,6 +16,8 @@ export default async function NewRoutePage({ searchParams }: { searchParams: Pro
   const brewery = await getActiveBrewery();
   const ctx = await buildContext(brewery.id);
   requirePagePermission(ctx, "save_route");
-  const { unassigned, drivers, today } = (await runCommand("list_routes", {}, ctx)) as RouteList;
-  return <RouteForm route={null} candidates={unassigned} drivers={drivers} today={today} add={add} actor={{ userId: ctx.userId, roles: ctx.roles }} />;
+  const list = await runCommand("list_routes", {}, ctx) as RouteList;
+  const candidate = routeAddition(list, add);
+  return <RouteForm key={candidate} route={null} candidates={list.unassigned} drivers={list.drivers} today={list.today}
+    add={candidate} plannedRoutes={candidate ? plannedRouteChoices(list.routes, candidate) : undefined} actor={{ userId: ctx.userId, roles: ctx.roles }} />;
 }

@@ -2,9 +2,9 @@
 // plus optional format_components paint Basis / Volume / Contains; Basis only
 // when the list mixes packaged and poured formats (Catalog lists packaged only).
 import type { EmptyState } from "./empty-state";
-import { formatVolume, OUNCES_PER_BBL } from "@/lib/volume";
+import { OUNCES_PER_BBL } from "@/lib/volume";
 import type { SortValue } from "./table-sort";
-import { effectiveBbl } from "./format-view";
+import { effectiveBbl, packageVolume } from "./format-view";
 
 export type FormatsRowView = {
   key: string;
@@ -90,7 +90,7 @@ export function toFormatsViewProps({ formats, components = formats.flatMap(forma
         cells: [
           name,
           ...basis(f),
-          f.basis === "poured" ? (f.ounces != null ? `${f.ounces} oz` : "—") : volume != null ? formatVolume(volume) : "—",
+          f.basis === "poured" ? (f.ounces != null ? `${f.ounces} oz` : "—") : volume != null ? packageVolume(volume, f.package_type) : "—",
           fromOf(f, formats, components),
         ],
         sort: [

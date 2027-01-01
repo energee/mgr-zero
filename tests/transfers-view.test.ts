@@ -7,7 +7,7 @@ import { newTransferDraft, transferDetailSubmitted, transfersList } from "./fixt
 import { newTransferReason, transferBinStock, transferDraftLines } from "../lib/mgr/new-transfer-view";
 import { toTransferDetailViewProps, transferReceiveReason, transferRouteReason, transferLineStatus, transferReceiveSources, transferSourceQty, type TransferSourceLine } from "../lib/mgr/transfer-detail-view";
 import { singleTransferSku, toTransfersViewProps } from "../lib/mgr/transfers-view";
-import { stockTransferReceiptQty } from "../lib/mgr/fulfillment-workflow";
+import { stockTransferOpenQty, stockTransferReceiptQty } from "../lib/mgr/fulfillment-workflow";
 import { TransferActions } from "../app/(app)/transfers/[id]/transfer-actions";
 import { TransferActionsView } from "../components/mgr/views/transfer-actions";
 
@@ -150,6 +150,16 @@ describe("transfer lifecycle", () => {
 });
 
 describe("transfer source allocation", () => {
+  it.each([
+    ["submitted", null, 10], ["submitted", 4, 10],
+    ["picked", 6, 6], ["in_transit", 6, 6],
+    ["picked", null, 0], ["in_transit", null, 0],
+    ["picked", 0, 0], ["in_transit", 0, 0],
+    ["picked", 12, 10], ["in_transit", 12, 10],
+  ] as const)("counts a %s transfer picked at %s as %s promised units", (status, picked, expected) => {
+    expect(stockTransferOpenQty({ qty: 10, qty_picked: picked, stock_transfers: { status } })).toBe(expected);
+  });
+
   it("caps a receipt at the requested quantity without turning a zero pick into a full receipt", () => {
     expect(stockTransferReceiptQty(2, 3)).toBe(2);
     expect(stockTransferReceiptQty(2, 1)).toBe(1);

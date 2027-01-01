@@ -4,6 +4,7 @@ import { admin, channelId, ins, insertFixture, makeBrewery, makeStaffCtx, seedCa
 import { runCommand } from "@/lib/commands/registry";
 import "@/lib/commands/all";
 import { destinationStateCsv, destinationStateTotals } from "../lib/mgr/destination-state-export";
+import type { Report } from "../lib/commands/compliance";
 
 describe("destination-state supporting facts (#626)", () => {
   it("includes every served state, exact physical returns and signed adjustments in reconciling facts", async () => {
@@ -42,14 +43,14 @@ describe("destination-state supporting facts (#626)", () => {
 it("counts invoice money once across shipment sources and keeps credits separate from physical returns", async () => {
   const brewery = await makeBrewery();
   const ctx = await makeStaffCtx(brewery.id, "admin");
-  const customer = await seedCustomer(brewery.id, { state: "NY" });
+  const customer = await seedCustomer(brewery.id, { state: "NY", name: 'Fictional "Bar", Inc.' });
   const { skuId } = await seedCatalog(brewery.id, { bblPerUnit: 0.5 });
   const location = await seedLocation(brewery.id);
-  const order = await ins("orders", { brewery_id: brewery.id, kind: "wholesale", status: "shipped", customer_id: customer.customerId, ship_to_id: customer.shipToId, sale_channel_id: customer.saleChannelId, from_location_id: location.id, created_by: ctx.userId });
+  const order = await ins("orders", { brewery_id: brewery.id, order_no: 12345, kind: "wholesale", status: "shipped", customer_id: customer.customerId, ship_to_id: customer.shipToId, sale_channel_id: customer.saleChannelId, from_location_id: location.id, created_by: ctx.userId });
   const shipment = await ins("shipments", { brewery_id: brewery.id, order_id: order.id, created_by: ctx.userId });
-  const invoice = await ins("invoices", { brewery_id: brewery.id, shipment_id: shipment.id, customer_id: customer.customerId, issued_on: "2025-09-03" });
+  const invoice = await ins("invoices", { brewery_id: brewery.id, invoice_no: 23456, shipment_id: shipment.id, customer_id: customer.customerId, issued_on: "2025-09-03" });
   const line = await ins("invoice_lines", { brewery_id: brewery.id, invoice_id: invoice.id, sku_id: skuId, kind: "sku", description: "Beer", qty: 8, unit_price_cents: 3600 });
-  const credit = await ins("invoices", { brewery_id: brewery.id, kind: "credit_memo", customer_id: customer.customerId, issued_on: "2025-09-04" });
+  const credit = await ins("invoices", { brewery_id: brewery.id, invoice_no: 23457, kind: "credit_memo", customer_id: customer.customerId, issued_on: "2025-09-04" });
   await ins("invoice_lines", { brewery_id: brewery.id, invoice_id: credit.id, sku_id: skuId, kind: "sku", description: "Beer credit", qty: -1, unit_price_cents: 3600, credited_invoice_line_id: line.id });
   const base = { brewery_id: brewery.id, sku_id: skuId, location_id: location.id, bin_id: location.binId, created_by: ctx.userId };
   insertFixture("inventory_movements", [
@@ -60,11 +61,19 @@ it("counts invoice money once across shipment sources and keeps credits separate
   const result = await runCommand("generate_compliance_report", { jurisdiction: "TTB", periodStart: "2025-09-01", periodEnd: "2025-09-30" }, ctx) as import("../lib/commands/compliance").Report;
   expect(destinationStateTotals(result.figures.stateTransactions!)).toEqual([expect.objectContaining({ state: "NY", volumeBbl: 5, invoicedCents: 28800, creditedCents: 3600, salesCents: 25200 })]);
   expect(result.figures.stateTransactions?.filter(row => row.kind === "invoice")).toHaveLength(1);
+  expect(result.figures.stateTransactions).toEqual(expect.arrayContaining([
+    expect.objectContaining({ kind: "sale_removal", document: "ORD-12345", customer: 'Fictional "Bar", Inc.' }),
+    expect.objectContaining({ kind: "invoice", document: "INV-23456", customer: 'Fictional "Bar", Inc.', salesCents: 28800 }),
+    expect.objectContaining({ kind: "credit_memo", document: "CM-23457", customer: 'Fictional "Bar", Inc.', salesCents: -3600 }),
+  ]));
+  const sales = await makeStaffCtx(brewery.id, "sales");
+  expect(await runCommand("generate_compliance_report", { jurisdiction: "TTB", periodStart: "2025-09-01", periodEnd: "2025-09-30" }, sales)).toEqual(result);
+  expect(destinationStateCsv("2025-09-01", "2025-09-30", result.figures.stateTransactions!)).toContain('"INV-23456","Fictional ""Bar"", Inc.","288"');
   expect(result.figures.stateTransactions?.filter(row => row.kind === "return_in")).toHaveLength(0);
   const period = { jurisdiction: "TTB", periodStart: "2025-09-01", periodEnd: "2025-09-30" };
   await runCommand("file_compliance_report", period, ctx);
   const shippedSource = sql(`select id from public.inventory_movements where ref='${order.id}' and type='sale_removal' order by id limit 1`)[0];
-  insertFixture("inventory_movements", [{ ...base, type: "return_in", qty: 1, source_movement_id: shippedSource, created_at: "2025-09-05T12:00:00Z" }]);
+  insertFixture("inventory_movements", [{ ...base, type: "return_in", qty: 1, source_movement_id: shippedSource, ref: credit.id, created_at: "2025-09-05T12:00:00Z" }]);
   const physicalBeforeSync = sql(`select id || ':' || qty from public.inventory_movements where brewery_id='${brewery.id}' order by id`);
   // Push the real $36 credit; only the provider's HTTP transport is simulated.
   const realm = `realm-${crypto.randomUUID()}`;
@@ -89,11 +98,13 @@ it("counts invoice money once across shipment sources and keeps credits separate
   expect(destinationStateTotals(afterDeletion.figures.stateTransactions!)[0]).toMatchObject({ invoicedCents: 28800, creditedCents: 0, salesCents: 28800, volumeBbl: 4.5, returnedBbl: 0.5 });
   expect(sql(`select id || ':' || qty from public.inventory_movements where brewery_id='${brewery.id}' order by id`)).toEqual(physicalBeforeSync);
   const creditFact = afterDeletion.figures.stateTransactions!.find(row => row.kind === "credit_memo")!;
-  expect(creditFact).toMatchObject({ salesCents: 0, sourceStatus: "deleted" });
+  expect(creditFact).toMatchObject({ salesCents: 0, sourceStatus: "deleted", document: "CM-23457", customer: 'Fictional "Bar", Inc.' });
+  expect(afterDeletion.figures.stateTransactions).toContainEqual(expect.objectContaining({ kind: "return_in", document: "ORD-12345", customer: 'Fictional "Bar", Inc.' }));
   expect(destinationStateCsv(period.periodStart, period.periodEnd, afterDeletion.figures.stateTransactions!)).toContain(`"${creditFact.sourceId}","${line.id}","0","0","deleted"`);
   await admin.from("invoices").update({ qbo_remote_state: "voided" }).eq("id", invoice.id).throwOnError();
   const current = await runCommand("generate_compliance_report", period, ctx) as import("../lib/commands/compliance").Report;
   expect(destinationStateTotals(current.figures.stateTransactions!)[0].invoicedCents).toBe(0);
+  await admin.from("customers").update({ name: "Renamed after filing" }).eq("id", customer.customerId).throwOnError();
   const saved = await runCommand("list_compliance_reports", period, ctx) as { filings: import("../lib/commands/compliance").Filing[] };
   expect(saved.filings[0].figures.stateTransactions).toEqual(result.figures.stateTransactions);
   const warehouse = await makeStaffCtx(brewery.id, "warehouse");
@@ -103,6 +114,37 @@ it("counts invoice money once across shipment sources and keeps credits separate
   const otherReport = await runCommand("generate_compliance_report", period, outsider) as import("../lib/commands/compliance").Report;
   expect(otherReport.figures.stateTransactions).toEqual([]);
 
+});
+
+it.each([true, false])("labels a real credited return with a source document (shipped: %s)", async (shipped) => {
+  const brewery = await makeBrewery();
+  const ctx = await makeStaffCtx(brewery.id, "sales");
+  const customer = await seedCustomer(brewery.id, { name: "Fictional Returns Buyer", state: "PA" });
+  const { skuId } = await seedCatalog(brewery.id, { bblPerUnit: 0.5 });
+  const location = await seedLocation(brewery.id);
+  const today = sql(`select private.brewery_today('${brewery.id}')`)[0];
+  let shipmentId: string | undefined;
+  const base = { brewery_id: brewery.id, sku_id: skuId, location_id: location.id, bin_id: location.binId, created_by: ctx.userId };
+  insertFixture("inventory_movements", [{ ...base, type: "opening_balance", qty: 10, occurred_on: today }]);
+  if (shipped) {
+    const order = await ins("orders", { brewery_id: brewery.id, order_no: 41000, kind: "wholesale", status: "shipped", customer_id: customer.customerId, ship_to_id: customer.shipToId, sale_channel_id: customer.saleChannelId, from_location_id: location.id, created_by: ctx.userId });
+    const shipment = await ins("shipments", { brewery_id: brewery.id, order_id: order.id, created_by: ctx.userId });
+    shipmentId = shipment.id;
+    insertFixture("inventory_movements", [{ ...base, type: "sale_removal", qty: -2, ref: order.id, dest_state: "PA", sale_channel_id: customer.saleChannelId, tax_treatment: "taxable", occurred_on: today }]);
+  }
+  const invoice = await ins("invoices", { brewery_id: brewery.id, customer_id: customer.customerId, shipment_id: shipmentId, issued_on: today });
+  const line = await ins("invoice_lines", { brewery_id: brewery.id, invoice_id: invoice.id, sku_id: skuId, kind: "sku", description: "Beer", qty: 2, unit_price_cents: 3600 });
+  const credit = await runCommand("create_credit_memo", { invoiceId: invoice.id, locationId: location.id, reason: "Returned beer", lines: [{ invoiceLineId: line.id, qty: 1 }] }, ctx) as { invoice_id: string };
+  const creditNumber = Number(sql(`select invoice_no from public.invoices where id='${credit.invoice_id}'`)[0]);
+  const report = await runCommand("generate_compliance_report", { jurisdiction: "TTB", periodStart: today, periodEnd: today }, ctx) as Report;
+  expect(report.figures.stateTransactions).toContainEqual(expect.objectContaining({
+    kind: "return_in", state: shipped ? "PA" : "Unassigned",
+    document: shipped ? "ORD-41000" : `CM-${String(creditNumber).padStart(4, "0")}`,
+    customer: "Fictional Returns Buyer", volumeBbl: -0.5, salesCents: 0,
+  }));
+  expect(destinationStateTotals(report.figures.stateTransactions!)).toEqual([expect.objectContaining({
+    volumeBbl: shipped ? 0.5 : -0.5, invoicedCents: 7200, creditedCents: 3600, salesCents: 3600,
+  })]);
 });
 
 it("reports a later-period physical return and compensation with their current-period signs", async () => {
