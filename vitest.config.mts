@@ -124,6 +124,7 @@ const pureTests = [
   "tests/confirm-destructive.test.ts",
   "tests/disabled-action-reasons.test.ts",
   "tests/brand-selling-setup.test.ts",
+  "tests/brand-price-group-assignment.test.ts",
   "tests/catalog-sku-redirects.test.ts",
   "tests/brand-sells-view.test.ts",
   "tests/catalog-view.test.ts",

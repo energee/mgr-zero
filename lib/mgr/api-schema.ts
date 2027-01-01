@@ -150,7 +150,10 @@ export function fieldsOf(schema: $ZodType): ApiField[] {
     .sort((a, b) => (a.required === b.required ? 0 : a.required ? -1 : 1));
 }
 
-export type LeafField = { name: string; description?: string; path: string[] };
+export type LeafField = {
+  name: string; description?: string; path: string[];
+  date?: { kind: "date" | "datetime"; schema: $ZodType };
+};
 
 /** Every value an operation's input takes, at any depth, with what its schema says it means.
  * `path` is the keys that reach it; a `*` step stands for each item of an array. */
@@ -158,6 +161,12 @@ export function leafFields(node: $ZodType, name = "", inherited?: string, path: 
   const def = definition(node);
   const description = inherited ?? core.globalRegistry.get(node)?.description;
   switch (def.type) {
+    case "string": {
+      // z.iso.datetime carries its own format; z.string().date() carries a check.
+      const format = "format" in def ? def.format : formats(node).find(f => f === "date" || f === "datetime");
+      if (format === "date" || format === "datetime") return [{ name, description, path, date: { kind: format, schema: node } }];
+      break;
+    }
     case "object":
       return Object.entries(def.shape).flatMap(([key, field]) => leafFields(field, key, undefined, [...path, key]));
     case "array":

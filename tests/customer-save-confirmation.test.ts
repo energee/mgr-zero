@@ -60,11 +60,20 @@ it("keeps comparing with the values it was filled from when the page refreshes o
 it("saves a Pricing Manager channel change with no account fields, and moves only the channel it compares with", () => {
   draw().props.onSaveSaleChannel("channel-2");
   expect(seen.ran).toEqual(["set_customer_sale_channel"]);
-  expect(seen.input).toEqual({ customerId: "c1", saleChannelId: "channel-2" });
+  expect(seen.input).toEqual({ customerId: "c1", saleChannelId: "channel-2", expected: { sale_channel_id: "wholesale" } });
   expect(seen.toast).toHaveBeenCalledWith("Sale channel saved");
   // The answer is the whole row, with whatever someone else changed since; that is not on this form yet.
   save({ name: "Ridgeline" });
   expect(seen.input).toMatchObject({ expected: { ...opened, sale_channel_id: "channel-2" } });
+});
+
+it("compares with the last successful channel, not a refresh or a refused choice", async () => {
+  await draw().props.onSaveSaleChannel("channel-2");
+  seen.refused = true;
+  await draw({ ...opened, sale_channel_id: "other" }).props.onSaveSaleChannel("channel-3");
+  expect(seen.input).toMatchObject({ expected: { sale_channel_id: "channel-2" } });
+  await draw().props.onSaveSaleChannel("channel-3");
+  expect(seen.input).toMatchObject({ expected: { sale_channel_id: "channel-2" } });
 });
 
 it("tells the form whether each save was made, so a refused one still counts as unsaved (#2530)", async () => {
