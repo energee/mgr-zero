@@ -7,7 +7,7 @@ import { fromTicks, isNumber, numberNotationError, toTicks } from "./quantity-in
 import { submitReason } from "./submit-reason";
 import type { ReturnSource } from "@/lib/commands/orders";
 
-export type ReturnCreditSourceView = { id: string; label: string; shipped: number; maxReturning: number; step: string };
+export type ReturnCreditSourceView = { id: string; label: string; maxReturning: number; step: string };
 
 export type ReturnCreditLineView = {
   key: string;
@@ -63,7 +63,7 @@ export type ReturnCreditSnapshot = {
      *  inventory); omitted or "sku" is a beer line that comes back as stock. */
     kind?: "sku" | "keg_deposit";
     isKeg?: boolean;
-    sources?: Pick<ReturnSource, "id" | "qty" | "qty_returnable" | "package_type" | "lots" | "bins">[];
+    sources?: Pick<ReturnSource, "id" | "qty_returnable" | "package_type" | "lots" | "bins">[];
     /** The frozen per-keg fee return_shipment credits with refused beer. Only a refused check-in sets it. */
     one_way_fee_cents?: number;
   }[];
@@ -192,12 +192,11 @@ export function toReturnCreditViewProps({
       const maxReturning = Number(l.qty_returnable ?? shipped);
       const deposit = l.kind === "keg_deposit";
       const sources = l.sources?.map(source => {
-        const shipped = -Number(source.qty);
         const maxReturning = Number(source.qty_returnable);
         return {
           id: source.id,
           label: `${source.lots?.code ?? "Untracked / legacy stock"} · shipped from ${source.bins?.name ?? "—"}`,
-          shipped, maxReturning,
+          maxReturning,
           step: source.package_type === "keg" && Number.isInteger(maxReturning) ? "1" : "0.01",
         };
       });

@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { FormEvent } from "react";
 import type * as ReactModule from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 
 const harness = vi.hoisted(() => ({ values: [] as unknown[], sent: [] as unknown[], succeeded: null as string | null, submitting: false }));
 vi.mock("react", async importOriginal => ({
@@ -51,6 +52,20 @@ function submitReturn(shipped: Record<string, number>, typed: Record<string, str
   surface.props.onSubmit({ preventDefault: vi.fn() } as unknown as FormEvent);
   return surface.props.children.props.blockedReason;
 }
+
+it("offers the remaining quantity rather than the original shipped amount for a split return (#2811)", () => {
+  harness.values = [{}, "bin", { line: "1" }, "warehouse", "unsold", false];
+  const surface = CreditMemoForm({
+    invoiceId: "invoice", invoiceNo: 35, shipmentId: "shipment",
+    lines: [{ id: "line", kind: "sku", skuId: "pils", label: "Pils", qty: 4, qtyReturnable: 2.7, unitPriceCents: 6000 }],
+    locations: [{ id: "warehouse", name: "Warehouse" }], bins: [{ id: "bin", name: "Cold", location_id: "warehouse" }],
+    sources: [0.7, 2].map((returnable, i) => ({ id: `source-${i}`, sku_id: "pils", qty: -2, qty_returnable: returnable, package_type: "can", lot_id: null, location_id: "warehouse", lots: null, bins: { name: "Cold" } })),
+  });
+  const sourceFields = renderToStaticMarkup(surface.props.children.props.sources);
+  expect(sourceFields).toContain("Cold (0.7 left to return)");
+  expect(sourceFields).toContain('max="0.7"');
+  expect(sourceFields).toContain("Cold (2 left to return)");
+});
 
 it("holds a successful credit memo while navigation is pending and permits a refused retry (#2673)", () => {
   harness.succeeded = "return_shipment";

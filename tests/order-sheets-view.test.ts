@@ -29,13 +29,17 @@ import { shortPickNeeds, toShortPickViewProps } from "../lib/mgr/short-pick-view
 
 const html = (node: ReturnType<typeof createElement>) => renderToStaticMarkup(node);
 
-it("asks for source quantities only where a line shipped from several sources (#2463)", () => {
-  const source = (id: string) => ({ id, label: `Lot ${id}`, shipped: 5, maxReturning: 5, step: "0.01" });
+it("asks for source quantities only where several sources remain (#2463)", () => {
+  const source = (id: string) => ({ id, label: `Lot ${id}`, maxReturning: 5, step: "0.01" });
   const draw = (sources: ReturnType<typeof source>[]) => html(createElement(ReturnSourcesView, { groups: [{ key: "sku", name: "Pils", sources }] }));
   expect(draw([source("A")])).toBe("");
   const split = draw([source("A"), source("B")]);
   expect(split.match(/<input[^>]*value=""/g)).toHaveLength(2);
   expect(split).not.toContain('value="0"');
+  const partial = draw([{ ...source("A"), maxReturning: 0.7 }, source("B")]);
+  expect(partial).toContain("Lot A (0.7 left to return)");
+  expect(partial).toContain('max="0.7"');
+  expect(partial).not.toContain("originally shipped");
 });
 
 describe("Short pick view", () => {

@@ -9,8 +9,8 @@ import { plural } from "@/lib/mgr/plural";
 import type { ReactNode } from "react";
 import { useState } from "react";
 
-/** How much of each line came back from each source it shipped from. A line
- *  with one shipped source has nothing to split, so it gets no box. */
+/** How much of each line came back from each source with beer left to return.
+ *  With one source left there is nothing to split, so it gets no box. */
 export function ReturnSourcesView({ groups, quantities = {}, onQuantity }: {
   groups: { key: string; name: string; sources: ReturnCreditSourceView[] }[];
   quantities?: Record<string, string>; onQuantity?: (id: string, value: string) => void;
@@ -26,7 +26,7 @@ export function ReturnSourcesView({ groups, quantities = {}, onQuantity }: {
         const value = quantities[source.id] ?? "";
         const { maxReturning, step } = source;
         const shown = !onQuantity || touched.has(source.id) || Number(value) > maxReturning;
-        return <div key={source.id}>{E.edit(source.label + " (" + source.shipped + " originally shipped)", value, "number", undefined, {
+        return <div key={source.id}>{E.edit(source.label + " (" + maxReturning + " left to return)", value, "number", undefined, {
           id: `return-source-${source.id}`, min: "0", max: maxReturning, step,
           error: shown ? returnQuantityError(value, { maxReturning, step }) : undefined,
           onBlur: () => setTouched(previous => previous.has(source.id) ? previous : new Set(previous).add(source.id)),

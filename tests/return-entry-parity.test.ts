@@ -4,10 +4,12 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { ReturnCreditView, ReturnSourcesView } from "@/components/mgr/views/return-credit";
 const { query, permission } = vi.hoisted(() => ({ query: vi.fn(), permission: vi.fn() }));
 vi.mock("@/lib/brewery", () => ({ getActiveBrewery: async () => ({ id: "brewery" }) }));
-vi.mock("@/lib/commands/context", () => ({ buildContext: async () => ({ breweryId: "brewery" }) }));
+vi.mock("@/lib/commands/context", () => ({ buildContext: async () => ({ breweryId: "brewery", roles: ["admin"] }) }));
 vi.mock("@/lib/mgr/page-query", () => ({ runPageQuery: query, requirePagePermission: permission }));
 vi.mock("next/navigation", () => ({ redirect: (href: string) => { throw new Error(href); }, notFound: () => { throw new Error("not found"); } }));
 import ReturnPage from "@/app/(app)/invoices/[id]/return/page";
+import RefusedReturnPage from "@/app/(app)/work/deliveries/[id]/return/page";
+import { defaultRefusedEntries, RefusedReturnFormView, refusedReturnOverage } from "@/components/mgr/views/refused-return";
 import { CreditMemoForm, buildReturnLines } from "@/app/(app)/invoices/[id]/credit-memo-form";
 import { returnCreditReason, returnQuantities, returnQuantityError, toReturnCreditViewProps } from "@/lib/mgr/return-credit-view";
 
@@ -164,7 +166,7 @@ it("caps only suggested refunds and preserves staff entries including zero", () 
 it("guards deep links before loading invoice, sources and bins", async () => {
   permission.mockImplementation(() => { throw new Error("denied"); });
   await expect(ReturnPage({ params, searchParams: Promise.resolve({}) })).rejects.toThrow("denied");
-  expect(permission).toHaveBeenCalledWith({ breweryId: "brewery" }, "return_shipment");
+  expect(permission).toHaveBeenCalledWith(expect.objectContaining({ breweryId: "brewery" }), "return_shipment");
   expect(query).not.toHaveBeenCalled();
 });
 
@@ -299,6 +301,25 @@ it("retains exhausted invoice lines with a zero maximum", async () => {
     { id: "line", qty: 2, qtyReturnable: 0 },
     { id: "deposit", qty: 2, qtyReturnable: 0 },
   ]);
+});
+
+it.each([2, 1.7])("caps refused check-in at the source's %s remaining, not its original shipment (#2811)", async returnable => {
+  query.mockImplementation(async name => {
+    if (name === "get_delivery_stop") return { delivery: { routes: { id: "route" } }, invoice: null };
+    if (name === "list_refused_returns") return [{ order_line_id: "line", sku_id: "sku", sku_name: "Pils", outstanding_qty: 4, customer_name: "Test buyer", needs_credit: false }];
+    if (name === "get_invoice_return_sources") return [{ id: "remaining", sku_id: "sku", qty: -2, qty_returnable: returnable, package_type: "can", location_id: "wh", lots: { code: "B" }, bins: { name: "Cold" } }];
+    if (name === "list_locations") return [{ id: "wh", name: "Warehouse" }];
+    if (name === "list_bins") return [{ id: "bin", name: "Cold", location_id: "wh" }];
+    return [];
+  });
+  const page = await RefusedReturnPage({ params: Promise.resolve({ id: "stop" }) });
+  const model = page.props.model;
+  const initial = defaultRefusedEntries(model, model.locationId);
+  expect(initial).toEqual({ remaining: { qty: returnable, binId: "bin", damaged: false } });
+  expect(refusedReturnOverage(model, { remaining: { ...initial.remaining, qty: returnable + 0.01 } })).toContain(`0 to ${returnable}`);
+  const fields = renderToStaticMarkup(createElement(RefusedReturnFormView, { model }));
+  expect(fields).toContain(`max="${returnable}"`);
+  expect(fields).toContain(`value="${returnable}"`);
 });
 
 it("refuses returning a credit memo", async () => {

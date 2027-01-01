@@ -704,7 +704,7 @@ defineQuery({
 type ShippedShell = { sku_id: string; order_line_id: string; pool_id: string; keg_size: string };
 export type ReturnSource = { id: string; sku_id: string; qty: number; qty_returnable: number; package_type: "keg" | "can" | "bottle"; lot_id: string | null; location_id: string; lots: { code: string } | null; bins: { name: string } | null; shell?: ShippedShell };
 defineQuery({
-  name: "get_invoice_return_sources", description: "Original shipped movements available as explicit return identities, each with qty_returnable after prior returns, and shell for returnable kegs recorded at shipment",
+  name: "get_invoice_return_sources", description: "Shipped sources with beer left to return: qty_returnable is the shipped quantity less earlier returns, qty remains the original signed movement quantity, and fully returned sources are omitted; includes shell for returnable kegs recorded at shipment",
   roles: ["admin", "warehouse", "sales"], input: z.object({ invoiceId: z.string().uuid().optional(), deliveryId: z.string().uuid().optional().describe("The delivery stop whose shipment to read; send this or invoiceId") }).refine((i) => Boolean(i.invoiceId) !== Boolean(i.deliveryId), "Choose an invoice or delivery"),
   handler: async (ctx, i) => {
     const invoice = i.deliveryId
@@ -720,7 +720,7 @@ defineQuery({
         .eq("brewery_id", ctx.breweryId).eq("order_id", shipment.order_id).eq("event", "shipped").maybeSingle()),
     ]);
     const returns = await inChunks(sources.map(source => source.id), chunk => completeRows("Prior source returns", start => ctx.db.from("inventory_movements")
-      .select("id,source_movement_id,qty", { count: "exact" }).eq("brewery_id", ctx.breweryId)
+      .select("source_movement_id,qty", { count: "exact" }).eq("brewery_id", ctx.breweryId)
       .eq("type", "return_in").in("source_movement_id", chunk).order("id").range(start, start + PAGE_SIZE - 1)));
     const returned = new Map<string, number>();
     for (const movement of returns) {
@@ -734,7 +734,7 @@ defineQuery({
       ...source,
       qty_returnable: fromTicks(-toTicks(Number(source.qty)) - (returned.get(source.id) ?? 0)),
       ...(bySku.has(source.sku_id!) ? { shell: bySku.get(source.sku_id!) } : {}),
-    }));
+    })).filter(source => source.qty_returnable > 0);
   },
 });
 

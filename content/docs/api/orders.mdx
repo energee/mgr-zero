@@ -85,9 +85,10 @@ For an older invoice without a shipment, the SKU's package type and the line's
 remaining uncredited quantity decide the same rule.
 Cases, cans and bottles accept up to two decimal places. Deposit refunds always use whole kegs.
 
-`get_invoice_return_sources` includes `qty_returnable` for each movement: the
-quantity shipped from it less all earlier linked returns. Use it for the source
-limit and the legacy fractional-keg exception. It includes `shell` on movements for returnable kegs
+`get_invoice_return_sources` lists only sources with beer left to return.
+`qty_returnable` is the quantity shipped less earlier returns, counting damaged
+beer once. Use it for the source limit and the legacy fractional-keg exception.
+`qty` remains the original signed shipment quantity. The result includes `shell` on movements for returnable kegs
 recorded at shipment. Match its `order_line_id`, `pool_id` and `keg_size` to the
 deposit line's `order_line_id`, `keg_pool_id` and `keg_size`. Unlike the Return
 form, `return_shipment` does not fill in a refund. Include the deposit line
@@ -473,7 +474,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `query` · admin, warehouse, sales
 
-Original shipped movements available as explicit return identities, each with qty_returnable after prior returns, and shell for returnable kegs recorded at shipment
+Shipped sources with beer left to return: qty_returnable is the shipped quantity less earlier returns, qty remains the original signed movement quantity, and fully returned sources are omitted; includes shell for returnable kegs recorded at shipment
 
 | Field | Type | Required |
 | --- | --- | --- |

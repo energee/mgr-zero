@@ -9,7 +9,7 @@ const model: RefusedReturnModel = {
   locations: [{ value: "warehouse", label: "Warehouse" }, { value: "taproom", label: "Taproom" }],
   bins: [{ value: "cold", label: "Cold", locationId: "warehouse" }, { value: "tap", label: "Tap", locationId: "taproom" }],
   lines: [{ id: "line", name: "Pils", outstanding: 3, sources: [
-    { id: "first", label: "First lot", shipped: 2 }, { id: "second", label: "Second lot", shipped: 2 },
+    { id: "first", label: "First lot", returnable: 2 }, { id: "second", label: "Second lot", returnable: 2 },
   ] }],
 };
 const receipt = (qty: number, binId = "cold") => ({ qty, binId, damaged: false });
@@ -33,7 +33,7 @@ describe("physical refused-beer check-in", () => {
   });
 
   it("marks a fractional keg at its received source field, not just the submit status", () => {
-    const kegs: RefusedReturnModel = { ...model, lines: [{ id: "keg", name: "Keg", outstanding: 0.5, sources: [{ id: "source", label: "First lot", shipped: 1, packageType: "keg" }] }] };
+    const kegs: RefusedReturnModel = { ...model, lines: [{ id: "keg", name: "Keg", outstanding: 0.5, sources: [{ id: "source", label: "First lot", returnable: 1, packageType: "keg" }] }] };
     const page = renderToStaticMarkup(createElement(RefusedReturnFormView, { model: kegs }));
     expect(page).toContain('aria-invalid="true"');
     expect(page).toContain("Enter a whole number of kegs from 0 to 0.5.");
