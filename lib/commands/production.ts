@@ -5,8 +5,8 @@
 // its ingredients in a single RPC, snapshotting each material's extract
 // potential and alpha acid so an old version's predicted gravity and IBU cannot
 // move when the material is retyped. A version may also carry the batch size it
-// is written for (`batch_bbl`); ingredient amounts stay per barrel, and batch
-// amounts are derived from the two. `get_recipe` predicts OG/FG/ABV and IBU
+// is written for (`batch_bbl`). Totals and packs retain their original amount
+// and volume alongside the rate. `get_recipe` predicts OG/FG/ABV and IBU
 // here in TypeScript (lib/recipe-gravity.ts, lib/recipe-ibu.ts) — the schema
 // stores assumptions, never results.
 // `get_recipe_outcomes` measures each brewed batch the same way, on read: a
@@ -17,17 +17,20 @@
 import { z } from "zod";
 import { numberedHistorySchema, readHistory, type HistoryRow } from "./history";
 import type { BatchAddition } from "@/lib/mgr/cellar-addition-view";
+import type { BatchTransfer } from "@/lib/mgr/cellar-transfer-view";
 import type { LoggedReading, VesselReading } from "@/lib/mgr/vessel-detail-view";
 import { currentBrewRecords, type BatchLossHistory } from "@/lib/mgr/brew-day-view";
 import { INGREDIENT_STAGES, scheduleDays, timedInDays, timingLimitMinutes } from "@/lib/mgr/recipe-process-view";
 import { gristKey, type RecipeOutcome } from "@/lib/mgr/recipe-view";
+import { perBblForPacks } from "@/lib/mgr/pack-qty";
+import { MATERIAL_QTY_MAX, fromTicks, toTicks } from "@/lib/mgr/quantity-input";
 import type { BatchMeasurement } from "@/lib/mgr/recipe-assumptions";
 import { saccharificationRest, type MashStep } from "@/lib/mgr/recipe-schedule";
 import { shiftDays } from "@/lib/mgr/release-view";
 import { fermentationReadingInput, fermentationReadingOfflinePolicy, MASH_PH_BOUNDS, READING_BOUNDS, readingReplacementInput } from "@/lib/composer/offline-policy";
 import { isoDate, breweryToday, completeRows, defineCommand, defineQuery, inChunks, PAGE_SIZE, unwrap, rows, CommandError, type Ctx, latestOf } from "./registry";
 import { batchPackagingSummary, brandNames } from "./packaging";
-import { kettlePointsPerBbl, measuredGravity, potentialPointsPerBbl, recipeGravity, type RecipeGravityIngredient } from "@/lib/recipe-gravity";
+import { kettlePointsPerBbl, measuredGravity, potentialPointsPerBbl, recipeGravity, recipeGravityWithBoil, type RecipeGravityIngredient } from "@/lib/recipe-gravity";
 import { recipeIbu, type IbuLine } from "@/lib/recipe-ibu";
 import { escapeRegex, quotedRegex } from "@/lib/escape-regex";
 import { recipeDescription, recipeTitle, type TitledRecipe } from "@/lib/mgr/labels";
@@ -49,7 +52,7 @@ const processInput = z.object({
   preBoilBbl: z.number().positive().optional(), whirlpoolMinutes: z.number().int().nonnegative().optional(), whirlpoolTempF: processTempF.optional(),
   whirlpoolRestMinutes: z.number().int().nonnegative().optional(), knockoutTempF: processTempF.optional(),
   // Each version carries its own: one saved without a batch size has none, whatever the version before it had.
-  batchBbl: bbl.optional().describe("The batch size this version is written for, in bbl; ingredient amounts stay per barrel"),
+  batchBbl: bbl.optional().describe("The batch size this version is written for, in bbl"),
 });
 const waterInput = z.object({
   targetProfileId: z.string().uuid().optional(), sourceProfileId: z.string().uuid().optional(),
@@ -133,6 +136,10 @@ defineCommand({
     ingredients: z.array(z.object({
       materialId: z.string().uuid(),
       perBblQty: z.number().positive(),
+      basis: z.object({
+        qty: z.number().positive().max(MATERIAL_QTY_MAX).describe("Original batch total in base units, up to four decimals"),
+        bbl: bbl.describe("Barrels at which this total was entered, up to three decimals"),
+      }).optional().describe("Exact scaling basis for a total or pack count; qty divided by bbl must match perBblQty to six places"),
       stage: z.enum(INGREDIENT_STAGES),
       timingMinutes: z.number().int().nonnegative().optional(),
     })).min(1),
@@ -142,6 +149,16 @@ defineCommand({
     // or one day; fermentation and dry hop are whole days (#1478). The editor enforces the same timingLimitMinutes.
     const limits = { boilMinutes: v.boilMinutes, fermentationDays: scheduleDays(v.fermentationSchedule) };
     v.ingredients.forEach((line, index) => {
+      if (line.basis) {
+        const { qty, bbl } = line.basis;
+        if (fromTicks(toTicks(qty)) !== qty) {
+          issue.addIssue({ code: "custom", path: ["ingredients", index, "basis", "qty"], message: "Enter a batch total with at most four decimal places." });
+        } else if (Math.round(bbl * 1000) / 1000 !== bbl) {
+          issue.addIssue({ code: "custom", path: ["ingredients", index, "basis", "bbl"], message: "Enter a basis volume with at most three decimal places." });
+        } else if (bbl > 0 && perBblForPacks(qty, 1, bbl) !== line.perBblQty) {
+          issue.addIssue({ code: "custom", path: ["ingredients", index, "perBblQty"], message: "Quantity per barrel must equal the batch total divided by its volume, rounded to six decimal places." });
+        }
+      }
       if (line.timingMinutes === undefined) return;
       const max = timingLimitMinutes(line.stage, limits);
       if (line.timingMinutes > max || (timedInDays(line.stage) && line.timingMinutes % 1440 !== 0)) {
@@ -163,7 +180,7 @@ defineCommand({
     p_brewhouse_efficiency: i.brewhouseEfficiency ?? null, p_yeast_attenuation: i.yeastAttenuation ?? null,
     p_boil_minutes: i.boilMinutes ?? null, p_target_ibu: i.targetIbu ?? null, p_note: i.note ?? null,
     p_ingredients: i.ingredients.map((l) => ({
-      material_id: l.materialId, per_bbl_qty: l.perBblQty, stage: l.stage, timing_minutes: l.timingMinutes ?? null,
+      material_id: l.materialId, per_bbl_qty: l.perBblQty, basis: l.basis, stage: l.stage, timing_minutes: l.timingMinutes ?? null,
     })),
     p_request_id: execution.requestId,
     p_expected_version: i.expectedVersion,
@@ -171,11 +188,11 @@ defineCommand({
 });
 
 // A post-knockout addition (dry hop, fruit, adjunct) against an open
-// occupancy: one RPC writes the batch_additions row and its consumption
-// movement. Not record_movement (finished goods) and not brew day (knockout).
+// occupancy: one RPC writes a batch_additions row and a consumption movement
+// for each bin the material comes from. Not record_movement (finished goods) and not brew day (knockout).
 defineCommand({
   name: "record_batch_addition",
-  description: "Add a post-knockout material (dry hop, fruit, adjunct) to an open occupancy: one batch_additions row plus its consumption movement from the bin holding the most of it; lot required when the material is lot-tracked. addedOn is the brewery-local day it went in (today or left out: timed now; an earlier day: dated that day); the stock movement keeps the moment it was recorded",
+  description: "Add a post-knockout material (dry hop, fruit, adjunct) to an open occupancy: a batch_additions row and its consumption movement for each bin it is taken from, the fullest bin first, and the first row returned; refused when the bins together hold less than qty; lot required when the material is lot-tracked. addedOn is the brewery-local day it went in (today or left out: timed now; an earlier day: dated that day); the stock movement keeps the moment it was recorded",
   compensation: "Cannot be undone; no command corrects a batch addition.",
   input: z.object({
     occupancyId: z.string().uuid(), materialId: z.string().uuid(), stage: z.enum(INGREDIENT_STAGES),
@@ -205,6 +222,32 @@ defineQuery({
       id, added_on: breweryDate(breweries.timezone, new Date(at)), stage, vessel_name: tank?.vessels.name ?? null,
       material_name: used.materials.name, unit: used.materials.base_uom, lot_code: used.material_lots?.lot_code ?? null, qty: -used.qty,
     }));
+  },
+});
+
+const TRANSFER_SIDE = "batch_id, vessels(name), batches(batch_no, intended_brand_id)";
+
+// The batch page's Transfers list. A blend belongs to both batches, so either side of the move is enough.
+defineQuery({
+  name: "list_batch_transfers",
+  description: "Every tank transfer of one batch, newest first: between its own tanks, into another batch (a split or a blend) and in from another batch. moved_on is the brewery's day, bbl the barrels that arrived, and from and to each give vessel_name, batch_id, batch_no and brand_name. Transfer losses are in get_brew_day's lossHistory",
+  input: z.object({ batchId: z.string().uuid() }), roles: ["admin", "brewer"],
+  handler: async (ctx, i): Promise<BatchTransfer[]> => {
+    const stays = await completeRows("Tank stays", start => ctx.db.from("vessel_occupancies").select("id", { count: "exact" })
+      .eq("brewery_id", ctx.breweryId).eq("batch_id", i.batchId).order("id").range(start, start + PAGE_SIZE - 1));
+    const movesBy = (side: "from_occupancy_id" | "to_occupancy_id") => inChunks(stays.map(stay => stay.id), chunk => completeRows("Transfers", start => ctx.db.from("transfers")
+      .select(`id, at, bbl, breweries(timezone), from:vessel_occupancies!transfers_from_occupancy_id_brewery_id_fkey(${TRANSFER_SIDE}), to:vessel_occupancies!transfers_to_occupancy_id_brewery_id_fkey(${TRANSFER_SIDE})`, { count: "exact" })
+      .eq("brewery_id", ctx.breweryId).in(side, chunk).order("id").range(start, start + PAGE_SIZE - 1)));
+    const [out, into] = await Promise.all([movesBy("from_occupancy_id"), movesBy("to_occupancy_id")]);
+    // A move between two of the batch's own tanks is in both reads.
+    const moves = [...new Map([...out, ...into].map(move => [move.id, move])).values()]
+      .sort((a, b) => Date.parse(b.at) - Date.parse(a.at) || a.id.localeCompare(b.id));
+    const brands = await brandNames(ctx, moves.flatMap(move => [move.from.batches.intended_brand_id, move.to.batches.intended_brand_id]));
+    const side = (stay: (typeof moves)[number]["from"]) => ({
+      vessel_name: stay.vessels.name, batch_id: stay.batch_id, batch_no: stay.batches.batch_no,
+      brand_name: brands.get(stay.batches.intended_brand_id ?? "") ?? null,
+    });
+    return moves.map(move => ({ id: move.id, moved_on: breweryDate(move.breweries.timezone, new Date(move.at)), bbl: num(move.bbl), from: side(move.from), to: side(move.to) }));
   },
 });
 
@@ -268,7 +311,7 @@ const RECIPE_COLUMNS = "id, name, brand_id, note, created_at, base_recipe_id, br
 type RecipeRow = TitledRecipe & { id: string; brand_id: string | null; note: string | null; created_at: string; base_recipe_id: string | null };
 const titled = <T extends TitledRecipe>(r: T) => ({ ...r, title: recipeTitle(r), description: recipeDescription(r) });
 
-type ListedRecipe = RecipeRow & { latest: { id: string; version: number }[] };
+type ListedRecipe = RecipeRow & { latest: { id: string; version: number; batch_bbl: number | null }[] };
 
 /** Recipes whose name, or whose brand's name or alias, matches `regex` (case-insensitive): what the title and
  *  description show. Postgres filters both reads; the brand one embeds the brand !inner, so only recipes whose
@@ -282,7 +325,7 @@ export async function recipesMatching(ctx: Ctx, regex?: string, limit?: number, 
   function read(byBrand: boolean) {
     const columns = byBrand ? "id, name, brand_id, note, created_at, base_recipe_id, brand:brands!inner(name, alias)" : RECIPE_COLUMNS;
     function query() {
-      const select = limit ? columns : `${columns}, latest:recipe_versions(id, version)`;
+      const select = limit ? columns : `${columns}, latest:recipe_versions(id, version, batch_bbl)`;
       const all = ctx.db.from("recipes").select(select, { count: limit ? undefined : "exact" }).eq("brewery_id", ctx.breweryId);
       const q = bases ? all.is("base_recipe_id", null) : all;
       if (!regex) return q;
@@ -300,10 +343,10 @@ export async function recipesMatching(ctx: Ctx, regex?: string, limit?: number, 
   return [...new Map([...byName, ...byBrand].map((r) => [r.id, r])).values()];
 }
 
-// Each recipe carries its latest version (id and number): schedule_batch names
+// Each recipe carries its latest version (id, number and batch size): schedule_batch names
 // a *version*, so the batch picker needs it without a get_recipe per recipe.
 defineQuery({
-  name: "list_recipes", description: "Recipes with their title (the brand's name and alias when the recipe brews one, else its own name) and description (its own name when it adds to a brand title, else null), alphabetical by title unless sorted newest first, with the brand each one brews, the recipe it starts from (base_recipe_id), when it was added (created_at) and its latest version; optionally only those whose name or brand's name or alias contains q, or only those that start from no base",
+  name: "list_recipes", description: "Recipes with their title (the brand's name and alias when the recipe brews one, else its own name) and description (its own name when it adds to a brand title, else null), alphabetical by title unless sorted newest first, with the brand each one brews, the recipe it starts from (base_recipe_id), when it was added (created_at), its latest version and that version's batch_bbl (null without a batch size); optionally only those whose name or brand's name or alias contains q, or only those that start from no base",
   input: z.object({
     q: z.string().trim().max(100).optional().describe("Only recipes whose name, or whose brand's name or alias, contains this text"),
     sort: z.enum(["name", "newest"]).optional().describe("newest: most recently added first; default name, which is the title"),
@@ -313,7 +356,7 @@ defineQuery({
     const found = await recipesMatching(ctx, i.q ? escapeRegex(i.q) : undefined, undefined, i.bases);
     // The title orders the list, or breaks ties in newest. It is worked out here, so the sort is too.
     return found.map(({ latest, ...recipe }) => ({
-      ...titled(recipe), latest_version_id: latest[0]?.id ?? null, latest_version: latest[0]?.version ?? null,
+      ...titled(recipe), latest_version_id: latest[0]?.id ?? null, latest_version: latest[0]?.version ?? null, batch_bbl: latest[0]?.batch_bbl ?? null,
     })).sort((a, b) => (i.sort === "newest" ? b.created_at.localeCompare(a.created_at) : 0) || a.title.localeCompare(b.title));
   },
 });
@@ -379,14 +422,14 @@ defineQuery({
 
     const [ingredients, waterAdditions] = await Promise.all([
       completeRows("Recipe ingredients", start => ctx.db.from("recipe_ingredients")
-        .select("id, material_id, per_bbl_qty, stage, timing_minutes, sort, extract_snapshot, alpha_snapshot, materials(base_uom, name, category)", { count: "exact" })
+        .select("id, material_id, per_bbl_qty, basis, stage, timing_minutes, sort, extract_snapshot, alpha_snapshot, materials(base_uom, name, category)", { count: "exact" })
         .eq("recipe_version_id", version.id).order("sort").order("id").range(start, start + PAGE_SIZE - 1)).then(r => r.sort(byBrewingOrder)),
       completeRows("Recipe water additions", start => ctx.db.from("recipe_water_additions")
         .select("material_id, qty, unit, stage", { count: "exact" })
         .eq("recipe_version_id", version.id).order("sort").order("id").range(start, start + PAGE_SIZE - 1)),
     ]);
 
-    const predicted = recipeGravity({
+    const { predicted, boilPlato } = recipeGravityWithBoil({
       brewhouseEfficiency: num(version.brewhouse_efficiency),
       yeastAttenuation: num(version.yeast_attenuation),
       ingredients: gravityLines(ingredients),
@@ -394,7 +437,7 @@ defineQuery({
     return {
       recipe, ...lineage, version, versions, ingredients, waterAdditions,
       ...(predicted ?? { ogPlato: null, fgPlato: null, abv: null }),
-      ibu: recipeIbu({ ogPlato: predicted?.ogPlato ?? null, lines: ibuLines(ingredients) }),
+      ibu: recipeIbu({ ogPlato: boilPlato, lines: ibuLines(ingredients) }),
     };
   },
 });
@@ -459,11 +502,10 @@ async function transferStarts(ctx: Ctx, batchIds: string[]) {
 const brewedBatches = <Columns extends string>(ctx: Ctx, columns: Columns) => ctx.db.from("batches").select(columns, { count: "exact" })
   .eq("brewery_id", ctx.breweryId).not("brewed_on", "is", null)
   .order("brewed_on", { ascending: false }).order("batch_no", { ascending: false }).order("id");
-/** The lines of these copies that recipe-gravity counts, whole: every mash line, and every boil line with an extract
- *  potential (a kettle sugar). The grain bill (gristKey) is the mash lines among them. */
+/** Load every mash line, plus boil and whirlpool lines with extract. Only mash lines define the grain bill. */
 const extractLinesOf = (ctx: Ctx, copies: string[]) => inChunks(copies, chunk => completeRows("Recipe extract lines", start => ctx.db.from("recipe_ingredients")
   .select("recipe_version_id, material_id, per_bbl_qty, extract_snapshot, stage, materials(base_uom)", { count: "exact" })
-  .eq("brewery_id", ctx.breweryId).or("stage.eq.mash,and(stage.eq.boil,extract_snapshot.not.is.null)").in("recipe_version_id", chunk)
+  .eq("brewery_id", ctx.breweryId).or("stage.eq.mash,and(stage.in.(boil,whirlpool),extract_snapshot.not.is.null)").in("recipe_version_id", chunk)
   .order("id").range(start, start + PAGE_SIZE - 1)));
 /** Every gravity reading of these batches, in the order taken. */
 const gravityReadingsOf = (ctx: Ctx, batchIds: string[]) => inChunks(batchIds, chunk => completeRows("Fermentation readings", start => ctx.db.from("fermentation_readings")
@@ -789,7 +831,7 @@ defineCommand({
 // Prep is a draft: a full replace of the batch's pulls and planned tank, read
 // back by get_brew_day_plan. record_brew_day still does the consuming.
 defineCommand({
-  name: "save_batch_pulls", description: "Prep saves the lots and amounts pulled for a planned batch and its planned tank; moves no stock",
+  name: "save_batch_pulls", description: "Prep saves the lots and amounts pulled for a planned batch and its planned tank; moves no stock. One recipe line may have several pulls, each from its own lot and bin",
   compensation: "Reverse with save_batch_pulls and the previous pulls before brew day.",
   input: z.object({ batchId: z.string().uuid(), vesselId: z.string().uuid().nullable(), lines: z.array(brewPull) }),
   roles: ["admin", "brewer"],
@@ -802,12 +844,18 @@ defineCommand({
   name: "correct_brew_record", description: "Reconcile pending ingredients or correct a brew turn using linked material compensation and replacement actuals, even after packaging or completion. Volume changes require an open occupancy with sufficient volume and unfiled books.",
   compensation: "Reverse by correcting the latest revision again with correct_brew_record.",
   input: z.object({ recordId: z.string().uuid().describe("The brew record to correct"), reason: z.string().trim().min(1).describe("Why the brew record is corrected"), initialBbl: z.number().positive().multipleOf(0.001),
-    actuals: z.array(brewActual), process: brewProcess.default({}), confirmEmpty: z.boolean().default(false) }),
+    actuals: z.array(brewActual),
+    process: brewProcess.optional().describe("The turn's process readings. Leave it out to keep the recorded ones. When sent it replaces all of them, so {} clears them"),
+    confirmEmpty: z.boolean().default(false) }),
   roles: ["admin", "brewer"],
-  handler: (ctx, i, execution) => unwrap(ctx.db.rpc("correct_brew_record", {
-    p_brewery: ctx.breweryId, p_record: i.recordId, p_reason: i.reason, p_initial_bbl: i.initialBbl,
-    p_actuals: brewActualRows(i.actuals), p_process: i.process, p_confirm_empty: i.confirmEmpty, p_request_id: execution.requestId,
-  })),
+  handler: async (ctx, i, execution) => {
+    // A brew record is never edited, so this read cannot change between a request and its retry.
+    const process = i.process ?? (await unwrap(ctx.db.from("brew_records").select("process").eq("brewery_id", ctx.breweryId).eq("id", i.recordId).maybeSingle()))?.process ?? {};
+    return unwrap(ctx.db.rpc("correct_brew_record", {
+      p_brewery: ctx.breweryId, p_record: i.recordId, p_reason: i.reason, p_initial_bbl: i.initialBbl,
+      p_actuals: brewActualRows(i.actuals), p_process: process, p_confirm_empty: i.confirmEmpty, p_request_id: execution.requestId,
+    }));
+  },
 });
 
 // Imported history (docs/plans/readings-on-batch.md): brew and close a planned
@@ -837,12 +885,12 @@ defineCommand({
 });
 
 defineCommand({
-  name: "reschedule_batch", description: "Reschedule an unstarted batch plan; retains history and refuses recorded physical work",
-  compensation: "Reverse with reschedule_batch and the previous date.",
-  input: z.object({ batchId: z.string().uuid(), plannedOn: isoDate }),
+  name: "reschedule_batch", description: "Change an unstarted batch plan's date and, with plannedBbl, its planned barrels; retains history and refuses recorded physical work. The barrels cannot change while the batch has a release that is not withdrawn, and cannot be lowered below what is already confirmed on the batch",
+  compensation: "Reverse with reschedule_batch and the previous date and barrels.",
+  input: z.object({ batchId: z.string().uuid(), plannedOn: isoDate, plannedBbl: bbl.optional().describe("The batch's new planned barrels; leave it out to keep them") }),
   roles: ["admin", "brewer"],
   handler: (ctx, i, execution) => unwrap(ctx.db.rpc("reschedule_batch", {
-    p_brewery: ctx.breweryId, p_batch: i.batchId, p_planned_on: i.plannedOn, p_request_id: execution.requestId,
+    p_brewery: ctx.breweryId, p_batch: i.batchId, p_planned_on: i.plannedOn, p_planned_bbl: i.plannedBbl, p_request_id: execution.requestId,
   })),
 });
 
@@ -858,9 +906,10 @@ defineCommand({
   })),
 });
 
-// The recipe of a batch that started from a transfer (a split). A brewed batch keeps the recipe its brew record froze.
+// The recipe of a planned batch, or of one that started from a transfer (a split). A brewed batch keeps the recipe its
+// brew record froze.
 defineCommand({
-  name: "set_batch_recipe", description: "Set the recipe version of a batch that started from a transfer and has no brew record, such as a split given the base recipe. Refused for a brewed, planned, completed or cancelled batch",
+  name: "set_batch_recipe", description: "Set the recipe version of a planned batch, or of a batch that started from a transfer, such as a split given the base recipe. A planned batch takes the latest version of that recipe, even when an older one is named. It cannot take a recipe that starts from a base, and a changed recipe drops its saved Prep pulls. Refused for a brewed, completed or cancelled batch",
   compensation: "Reverse with set_batch_recipe and the previous recipe version; a batch that had none cannot be cleared.",
   input: z.object({ batchId: z.string().uuid(), recipeVersionId: z.string().uuid() }),
   roles: ["admin", "brewer"],
@@ -1185,7 +1234,7 @@ defineCommand({
 // occupancy takes none at all, and neither does a live closed batch.
 defineCommand({
   name: "record_fermentation_reading",
-  description: "Log one timestamped fermentation reading against an open occupancy, a brewed batch, or both (the occupancy must hold the batch); this is the only current operation eligible for exact offline replay",
+  description: "Log one timestamped fermentation reading against an open occupancy, a brewed batch, or both (the occupancy must hold the batch); at cannot be in the future or, on an occupancy, before the day it took the beer; this is the only current operation eligible for exact offline replay",
   compensation: "Correct or void it with void_fermentation_reading; both keep the original in the log.",
   input: fermentationReadingInput,
   roles: [...fermentationReadingOfflinePolicy.roles],

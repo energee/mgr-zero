@@ -170,6 +170,8 @@ describe("receive_stock_transfer", () => {
     const lines = await read();
     expect(lines.every(line => line.qty_received === undefined)).toBe(true);
     await runCommand("record_stock_transfer_pick", { transferId, picks: lines.map(line => ({ lineId: line.id, qty: Number(line.qty) })) }, ctx);
+    const routes = await runCommand("list_routes", {}, ctx) as { unassigned: { id: string; detail: string }[] };
+    expect(routes.unassigned.find(doc => doc.id === transferId)?.detail).toContain("3 empty kegs · 5 lb Malt");
     const receipt = [8, 4, 0, 2.5, 1];
     await runCommand("receive_stock_transfer", { transferId, lines: lines.map((line, index) => ({ lineId: line.id, qty: receipt[index] })) }, ctx);
 

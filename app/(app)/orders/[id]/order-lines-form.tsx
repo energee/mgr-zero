@@ -1,6 +1,7 @@
 // app/(app)/orders/[id]/order-lines-form.tsx — the Order page with its lines
 // changed in place (#1503). Ordered is the shared number field, ✕ removes a
-// line, and Add line appends one that picks its SKU. Once anything differs from
+// line, and Add line appends one that picks its SKU and shows its price and
+// stock in New order's words (#2875). Once anything differs from
 // the order, a required Reason (one of ORDER_CHANGE_REASONS: the order is
 // confirmed or picked) with its Note, Save lines (adjust_order_lines with every
 // kept and added line) and Discard changes appear: Reason and Note under the
@@ -20,12 +21,16 @@ import { useRouter } from "next/navigation";
 import { z } from "zod";
 import { Button } from "@/components/ui/button";
 import { CommandFormMessage } from "@/components/mgr/command-form";
+import { QueryFeedback } from "@/components/mgr/query-feedback";
+import { useCommandQuery } from "@/components/mgr/query-provider";
 import { SaveBar } from "@/components/mgr/views/brew-prep";
 import { OrderView } from "@/components/mgr/views/order";
 import { useCommandContext } from "@/lib/brewery-provider";
 import { useCommandAction } from "@/lib/commands/use-command-form";
 import { linesBasis, orderLinesDraftKey, readLinesDraft, writeLinesDraft, type LineEdits, type SavedLine } from "@/lib/mgr/order-lines-draft";
-import { orderQtyError } from "@/lib/order-form-rules";
+import { itemsEstimate, orderLineDetail } from "@/lib/mgr/new-order-view";
+import { orderQtyError, type SkuOption } from "@/lib/order-form-rules";
+import { previewOrderLines } from "@/lib/mgr/order-view";
 import { AtpWarnings, atpWarnings, type AtpWarning } from "./atp-warnings";
 
 /** The order as saved: no quantity changed, no line added or removed, no reason. */
@@ -67,7 +72,13 @@ export function useLineQuantities(orderId: string, lines: SavedLine[], { onSaved
   const qtyErrors = Object.fromEntries([...kept.map((l) => l.id), ...added.map((l) => l.key)]
     .flatMap((key) => { const error = orderQtyError(qtys[key] ?? ""); return error ? [[key, error]] : []; }));
   const qtyInvalid = Object.keys(qtyErrors).length > 0;
+  const trimmedReason = reason.trim();
+  let missingReason: string | undefined;
+  if (coded && !reasonCode) missingReason = "Choose a reason";
+  else if (coded && reasonCode === "other" && !trimmedReason) missingReason = "Add a note for Other";
+  else if (!coded && !trimmedReason) missingReason = "Reason required";
   return {
+    reasonError: action.error === missingReason ? missingReason : undefined,
     action, qtys, qtyErrors, qtyInvalid, reason, reasonCode, changed, added, removed, setEdits,
     setReason: (value: string) => change({ reason: value }),
     setReasonCode: (value: string) => change({ reasonCode: value }),
@@ -85,10 +96,11 @@ export function useLineQuantities(orderId: string, lines: SavedLine[], { onSaved
       if (event.target !== event.currentTarget) return;
       event.preventDefault();
       if (!changed || action.busy || qtyInvalid) return;
-      const trimmedReason = reason.trim();
-      if (coded && !reasonCode) { action.setError("Choose a reason"); return; }
-      if (coded && reasonCode === "other" && !trimmedReason) { action.setError("Add a note for Other"); return; }
-      if (!coded && !trimmedReason) { action.setError("Reason required"); return; }
+      if (missingReason) {
+        action.setError(missingReason);
+        event.currentTarget.querySelector<HTMLElement>(coded && !reasonCode ? "#line-change-code" : "#line-change-reason")?.focus();
+        return;
+      }
       if (added.some((l) => !skus.some((sku) => sku.id === l.skuId))) { action.setError("Choose a SKU for each added line, or remove it."); return; }
       // A blank quantity is held above with its line's correction, never dropped:
       // adjust_order_lines replaces every line, so dropping it would remove the SKU (#433).
@@ -103,8 +115,8 @@ export function useLineQuantities(orderId: string, lines: SavedLine[], { onSaved
 /** The save error, then Save lines (the form's submit; held while a quantity is wrong) and Discard changes. */
 export function SaveLinesActions({ edit }: { edit: ReturnType<typeof useLineQuantities> }) {
   return <>
-    <CommandFormMessage error={edit.action.error} />
-    <div className="grid grid-cols-2 gap-2 md:flex md:justify-end">
+    {!edit.reasonError && <CommandFormMessage error={edit.action.error} />}
+    <div className="grid grid-cols-2 gap-2 md:flex md:justify-end print:hidden">
       <Button type="submit" disabled={edit.action.busy || edit.qtyInvalid}>{edit.action.busy ? "Saving…" : "Save lines"}</Button>
       <Button type="button" variant="outline" disabled={edit.action.busy} onClick={edit.discard}>Discard changes</Button>
     </div>
@@ -117,8 +129,8 @@ type FormProps = {
   lines: SavedLine[];
   /** False for a role or status adjust_order_lines refuses: the page then reads as before. */
   editable: boolean;
-  /** list_skus as picker options, for an added line and the warnings' names. */
-  skus: { id: string; label: string }[];
+  /** list_skus as picker options, for an added line, its price and the warnings' names. */
+  skus: SkuOption[];
 } & ViewProps;
 
 // What became of the kept changes, said in the save bar.
@@ -168,12 +180,21 @@ export function OrderLinesEditor({ orderId, lines, editable, skus, warnings, onS
   const [pickupOn, setPickupOn] = useState(pickup?.value ?? false);
   const router = useRouter();
   const reorder = useCommandAction();
-  const shown = { ...model, lines: model.lines.filter((l) => !edit.removed.includes(l.key)) };
-  const lineActions = !edit.changed && warnings.length > 0
-    ? <AtpWarnings warnings={warnings} skuNames={new Map(skus.map((sku) => [sku.id, sku.label]))} saved="Lines saved." />
-    : undefined;
-  // noValidate: onSubmit asks for what is missing, in the bar. The browser's own prompt would scroll to the hidden
-  // select behind Reason and shift the whole page.
+  const shown = edit.changed ? previewOrderLines(model, edit) : model;
+  // Stock only informs the seller: read once a line is added, so opening the order never waits for it.
+  const adding = edit.added.length > 0;
+  const stock = useCommandQuery<{ sku_id: string; qty: number }[]>("get_atp", {}, adding);
+  const added = edit.added.map((line) => {
+    // Blank for a beer the order already holds, even one taken off here: it would be saved at its earlier price, not
+    // today's, and the stock count already leaves out what it reserved.
+    const sku = lines.some((saved) => saved.sku_id === line.skuId) ? undefined : skus.find((option) => option.id === line.skuId);
+    return { ...line, detail: sku && orderLineDetail(sku.id, sku.unitPriceCents, stock.data),
+      amount: sku && itemsEstimate([{ skuId: sku.id, qty: edit.qtys[line.key] ?? "", whole: sku.whole, unitPriceCents: sku.unitPriceCents }]) };
+  });
+  let lineActions;
+  if (adding) lineActions = <QueryFeedback timeZone={model.timeZone} showCheckedAt={false} error={stock.error} paused={stock.isPaused} updatedAt={stock.dataUpdatedAt} retry={() => void stock.refetch()} />;
+  else if (!edit.changed && warnings.length > 0) lineActions = <AtpWarnings warnings={warnings} skuNames={new Map(skus.map((sku) => [sku.id, sku.label]))} saved="Lines saved." />;
+  // Native validation would scroll to the hidden select instead of the visible Reason trigger.
   return <form className="contents" noValidate onSubmit={edit.onSubmit}>
     <OrderView {...view} model={shown} quantities={edit.qtys} quantityErrors={edit.qtyErrors} onQuantity={editable ? edit.setQty : undefined}
       pickup={pickup ? { value: pickupOn, busy: pickupAction.busy, error: pickupAction.error,
@@ -182,8 +203,8 @@ export function OrderLinesEditor({ orderId, lines, editable, skus, warnings, onS
         const result = z.object({ order_id: z.string().uuid() }).parse(data);
         router.push(`/orders/${result.order_id}/edit`);
       })}
-      lineEdit={editable ? { skus, added: edit.added, onAdd: edit.addLine, onSku: edit.setSku, onRemove: edit.removeLine } : undefined}
-      reason={edit.reason} onReason={edit.changed ? edit.setReason : undefined}
+      lineEdit={editable ? { skus, added, onAdd: edit.addLine, onSku: edit.setSku, onRemove: edit.removeLine } : undefined}
+      reason={edit.reason} reasonError={edit.reasonError} onReason={edit.changed ? edit.setReason : undefined}
       reasonCode={edit.reasonCode} onReasonCode={edit.changed ? edit.setReasonCode : undefined} lineActions={lineActions} />
     <CommandFormMessage error={reorder.error} />
     {edit.changed || notice ? <SaveBar>

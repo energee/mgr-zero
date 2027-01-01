@@ -11,7 +11,8 @@ import { batchesFromQuery, type BatchListRow } from "@/lib/mgr/batches-view";
 import { brewedAsPlanned, brewPlanActuals, canRecordBrewDay, currentBrewRecords, type BrewMaterialSource, type BrewPlan, type BrewRecordView } from "@/lib/mgr/brew-day-view";
 import type { RecipeOutcome } from "@/lib/mgr/recipe-view";
 import { batchLabel } from "@/lib/mgr/doc-no";
-import { splitRecipe, type SplitRecipeChoice } from "@/lib/mgr/cellar-transfer-view";
+import { splitRecipe, type BatchTransfer, type SplitRecipeChoice } from "@/lib/mgr/cellar-transfer-view";
+import { BatchTransfers } from "@/components/mgr/views/batch-transfers";
 import { BrewDayView } from "@/components/mgr/views/brew-day";
 
 type Transfer = {
@@ -313,8 +314,9 @@ describe("a split batch on its own pages", () => {
   });
 
   it("refuses a brew turn, and has no brew record to correct", async () => {
+    const today = sql(`select private.brewery_today('${breweryId}')`, true)[0];
     const turn = (vesselId: string) => runCommand("record_brew_day", { actuals: [], confirmEmpty: true,
-      batchId: split.batchId, vesselId, initialBbl: 5, brewedOn: new Date().toISOString().slice(0, 10) }, ctx);
+      batchId: split.batchId, vesselId, initialBbl: 5, brewedOn: today }, ctx);
     await expect(turn(split.vesselId)).rejects.toThrow("a cellar transfer already depends on this batch");
     await expect(turn((await tank()).id)).rejects.toThrow("brew turn must use the batch existing open tank");
     await expect(runCommand("correct_brew_record", { recordId: crypto.randomUUID(), reason: "None", initialBbl: 5, actuals: [], confirmEmpty: true }, ctx))
@@ -522,5 +524,48 @@ describe("backdated transfers and split_batch", () => {
     const { brandId } = await seedCatalog(breweryId, { product: `Brand ${crypto.randomUUID()}`, sku: `Case ${crypto.randomUUID()}`, bblPerUnit: 0.01 });
     await expect(split(source.occupancyId, occupied.vesselId, brandId)).rejects.toThrow("another batch can only start in an empty vessel");
     expect(sql(`select count(*) from batches where intended_brand_id='${brandId}'`, true)).toEqual(["0"]);
+  });
+});
+
+describe("list_batch_transfers (#2728)", () => {
+  const list = (batchId: string, actor = ctx) => runCommand("list_batch_transfers", { batchId }, actor) as Promise<BatchTransfer[]>;
+
+  it("returns a move to both batches it joins, and once when both tanks held one batch", async () => {
+    const source = await brew(20);
+    const [bright, splitTank] = [await tank(), await tank()];
+    const own = await transfer(source.occupancyId, bright.id, 20);
+    const target = await plan();
+    const split = await transfer(own.to_occupancy.id, splitTank.id, 8, target.batchId);
+    const blend = await brew(10);
+    const into = await transfer(own.to_occupancy.id, blend.vesselId, 5);
+
+    const listed = await list(source.batchId);
+    expect(listed.map(move => [move.id, move.bbl, move.from.batch_id, move.to.batch_id])).toEqual([
+      [into.transfer.id, 5, source.batchId, blend.batchId],
+      [split.transfer.id, 8, source.batchId, target.batchId],
+      [own.transfer.id, 20, source.batchId, source.batchId],
+    ]);
+    expect(listed[0].moved_on).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    expect(await list(target.batchId)).toEqual([listed[1]]);
+    expect(await list(blend.batchId)).toEqual([listed[0]]);
+
+    // The page: the other batch is named and linked, the batch's own tanks are not.
+    const { data: names } = await admin.from("batches").select("id, batch_no, brands(name)").in("id", [target.batchId, source.batchId]).throwOnError();
+    const label = (id: string) => { const row = names!.find(batch => batch.id === id)!; return batchLabel(row.batch_no, row.brands!.name); };
+    const html = renderToStaticMarkup(createElement(BatchTransfers, { batchId: source.batchId, transfers: listed }));
+    expect(html).toContain(`href="/batches/${target.batchId}"`);
+    expect(html).toContain(label(target.batchId));
+    expect(html).toContain("8 bbl");
+    expect(html).not.toContain(label(source.batchId));
+    expect(renderToStaticMarkup(createElement(BatchTransfers, { batchId: source.batchId, transfers: [] }))).toBe("");
+  });
+
+  it("refuses Sales, and returns nothing for another brewery's batch", async () => {
+    const source = await brew(10);
+    await transfer(source.occupancyId, (await tank()).id, 10);
+    const sales = await makeStaffCtx(breweryId, "sales");
+    await expect(list(source.batchId, sales)).rejects.toMatchObject({ code: "permission_denied" });
+    const stranger = await makeStaffCtx((await makeBrewery()).id, "brewer");
+    expect(await list(source.batchId, stranger)).toEqual([]);
   });
 });

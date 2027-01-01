@@ -14,6 +14,9 @@ export class CommandResponseError extends Error {
   constructor(message: string, readonly status: number, readonly code?: string, readonly issues?: InputIssue[], readonly outcomeUnknown?: true) { super(message); }
 }
 
+/** No usable answer came back. A write may still have been saved, so this never says that it failed. */
+const NO_ANSWER = "MGR did not answer. Check your connection, then try again.";
+
 export type CommandFailureDetail = {
   message: string;
   kind: "definitive" | "unknown";
@@ -49,7 +52,9 @@ export async function command(breweryId: string, name: string, input: unknown, r
     body: JSON.stringify({ breweryId, name, input, requestId, ...(expectedContext ? { expectedContext } : {}), ...provenance }),
   }).catch(error => {
     if (!signal) notifyDataChanged(breweryId);
-    throw error;
+    if (signal?.aborted) throw error; // The caller stopped the request, so nobody waits for a message.
+    // The browser's own text, such as "Failed to fetch", is for programmers.
+    throw new Error(NO_ANSWER, { cause: error });
   });
   const json = await res.json().catch(() => null) as { ok?: boolean; data?: unknown; requestId?: string; correlationId?: string; error?: Partial<PublicError> } | null;
   // Successful query envelopes omit requestId. Unknown outcomes may have
@@ -66,7 +71,7 @@ export async function command(breweryId: string, name: string, input: unknown, r
     location.assign(signIn.href);
     throw new CommandResponseError("session expired", 401);
   }
-  if (typeof json?.ok !== "boolean" || json.ok && !validStatus) throw new Error(`malformed response (${res.status})`);
+  if (typeof json?.ok !== "boolean" || json.ok && !validStatus) throw new Error(`${NO_ANSWER} (${res.status})`);
   if (!json.ok) throw new CommandResponseError(withReference(json.error?.message ?? `request failed (${res.status})`, res.status, json.correlationId), res.status, json.error?.code, json.error?.issues, json.error?.outcomeUnknown);
   return json.data;
 }

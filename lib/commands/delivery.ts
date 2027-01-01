@@ -8,6 +8,8 @@ import { lineLabel, type BrandedSku } from "@/lib/mgr/brand-lines";
 import { z } from "zod";
 import { docNo, trfNo } from "@/lib/mgr/doc-no";
 import { fromTicks, toTicks } from "@/lib/mgr/quantity-input";
+import { outputWords, packageUnit, type PackagedOutput } from "@/lib/mgr/packaging-runs-view";
+import { shipToAddress, type ShipToAddressParts } from "@/lib/mgr/ship-to-view";
 import { hasAnyRole } from "@/lib/mgr/roles";
 import { ROUTE_STATUSES } from "@/lib/mgr/routes-view";
 import type { TeamMember } from "./invites";
@@ -41,26 +43,68 @@ defineCommand({
   })),
 });
 
-type ShipmentRow = { id: string; invoice_timing: "now" | "on_delivery"; orders: { order_no: number | null; customers: { id: string; name: string } | null; ship_tos: { label: string } | null; order_lines?: { id: string }[] } | null };
+type ShipmentRow = { id: string; invoice_timing: "now" | "on_delivery"; orders: {
+  id: string; order_no: number | null; note: string | null; customers: { id: string; name: string } | null;
+  ship_tos: (ShipToAddressParts & { label: string }) | null;
+} };
 type TransferRow = { id: string; transfer_no: number | null; to_location: { name: string } | null };
 type RouteRow = { id: string; name: string | null; delivery_date: string; driver_user_id: string | null; vehicle: string | null; note: string | null; departed_at: string | null; returned_at: string | null };
 export type DeliveryRow = { id: string; route_id: string; stop_no: number; outcome?: DeliveryOutcome | null; outstanding_qty?: number; needs_credit?: boolean; invoice_timing: "now" | "on_delivery" | null; delivered_at: string | null; shipment_id: string | null; stock_transfer_id: string | null; customer_id?: string | null };
 /** A document a stop can deliver, with its one line of copy: "ORD-0012 · Ridgeline · Dock" / "TRF-0003 · Storage".
  *  not_invoiced: an On delivery shipment that shipped something, whose invoice confirm_delivery raises at its stop. */
-export type StopDoc = { id: string; label: string; kind: "shipment" | "transfer"; not_invoiced?: boolean };
+export type StopDoc = { id: string; label: string; detail: string; kind: "shipment" | "transfer"; not_invoiced?: boolean };
 
 /** A stop with the document it delivers embedded, so its label never depends on a brewery-wide read. */
 type StopRow = DeliveryRow & { shipments: ShipmentRow | null; stock_transfers: TransferRow | null };
 // Inner-joined (every shipment has one order) so the unrouted read can filter on orders.pickup and orders.kind.
-const ORDER_LABEL = "order_no, customers(id, name), ship_tos(label)";
-const SHIPMENT_LABEL = `orders!inner(${ORDER_LABEL})`;
+const SHIPMENT_LABEL = "orders!inner(id, order_no, note, customers(id, name), ship_tos(label, address1, address2, city, country))";
 const TRANSFER_LABEL = "transfer_no, to_location:locations!stock_transfers_to_location_id_brewery_id_fkey(name)";
 
-const shipmentDoc = (s: ShipmentRow): StopDoc => ({ id: s.id, kind: "shipment", label: [docNo("ORD", s.orders?.order_no ?? null, "Order"), s.orders?.customers?.name, s.orders?.ship_tos?.label].filter(Boolean).join(" · ") });
-const transferDoc = (t: TransferRow): StopDoc => ({ id: t.id, kind: "transfer", label: [trfNo(t.transfer_no), t.to_location?.name].filter(Boolean).join(" · ") });
+type LoadLine = {
+  qty: number | null;
+  skus: { formats: Parameters<typeof packageUnit>[0] } | null;
+  keg_pool_id?: string | null;
+  materials?: { name: string; base_uom: string } | null;
+};
+
+function stopLoad(lines: LoadLine[] = []) {
+  const counts = new Map<PackagedOutput["unit"], number>();
+  const materials: string[] = [];
+  let emptyKegs = 0;
+  for (const line of lines) {
+    if (line.materials) {
+      materials.push(`${line.qty} ${line.materials.base_uom} ${line.materials.name}`);
+      continue;
+    }
+    if (line.keg_pool_id) {
+      emptyKegs += Number(line.qty);
+      continue;
+    }
+    const unit = packageUnit(line.skus?.formats ?? null);
+    counts.set(unit, (counts.get(unit) ?? 0) + toTicks(Number(line.qty)));
+  }
+  const packages = outputWords(Array.from(counts, ([unit, ticks]) => ({ unit, qty: fromTicks(ticks) })));
+  const empties = emptyKegs ? `${emptyKegs} empty ${emptyKegs === 1 ? "keg" : "kegs"}` : undefined;
+  return [packages, empties, ...materials].filter(Boolean).join(" · ");
+}
+
+function shipmentDoc({ id, orders, invoice_timing }: ShipmentRow, lines?: LoadLine[]): StopDoc {
+  const destination = orders.ship_tos;
+  const address = destination ? shipToAddress({ ...destination, address1: destination.address1 || "No address" }) : "No address";
+  return {
+    id, kind: "shipment",
+    label: [docNo("ORD", orders.order_no, "Order"), orders.customers?.name, destination?.label].filter(Boolean).join(" · "),
+    detail: [address, stopLoad(lines), orders.note?.trim()].filter(Boolean).join(" · "),
+    not_invoiced: invoice_timing === "on_delivery" && !!lines?.length,
+  };
+}
+
+function transferDoc(t: TransferRow, lines?: LoadLine[]): StopDoc {
+  return { id: t.id, kind: "transfer", label: [trfNo(t.transfer_no), t.to_location?.name].filter(Boolean).join(" · "), detail: stopLoad(lines) };
+}
 
 defineQuery({
-  name: "list_routes", description: "Delivery routes (one route by id, one day, or by status: open, the default, is every route not yet returned; returned is every returned route, newest first) with their stops and their driver's roster email (null when no driver is assigned or the driver has left the team); whether any route has been returned; the shipped wholesale orders and picked transfers on no route (not_invoiced marks an order that is invoiced on delivery); and the members who may drive, with their emails",
+  name: "list_routes", description: "Delivery routes (one route by id, one day, or by status: open, the default, is every route not yet returned; returned is every returned route, newest first) with their stops and their driver's roster email (null when no driver is assigned or the driver has left the team); whether any route has been returned; the shipped wholesale orders and picked transfers on no route (not_invoiced marks an order that is invoiced on delivery); detail on unassigned documents and open stops gives shipped or picked quantities and any order address and note; and the members who may drive, with their emails",
   roles: [...READ],
   input: z.object({ id: z.string().uuid().optional().describe("Only this route"), date: isoDate.optional().describe("Only routes running on this day"), status: z.enum(ROUTE_STATUSES).optional().describe("open, the default, is every route not yet returned; returned is every returned route") }),
   handler: async (ctx, i) => {
@@ -79,8 +123,7 @@ defineQuery({
     // Nor does a taproom_transfer order: Complete transfer already put its beer in the taproom.
     const [routes, shipments, transfers, team, today, returnedRoutes] = await Promise.all([
       completeRows<RouteRow>("Routes", start => q.range(start, start + PAGE_SIZE - 1)),
-      completeRows("Unrouted shipments", (start) => ctx.db.from("shipments").select(`id, invoice_timing, orders!inner(${ORDER_LABEL}, order_lines(id)), deliveries(id)`, { count: "exact" })
-        .gt("orders.order_lines.qty_shipped", 0).limit(1, { referencedTable: "orders.order_lines" }) // One line that shipped says an invoice is owed.
+      completeRows("Unrouted shipments", (start) => ctx.db.from("shipments").select(`id, invoice_timing, ${SHIPMENT_LABEL}, deliveries(id)`, { count: "exact" })
         .eq("brewery_id", ctx.breweryId).is("deliveries", null).eq("orders.pickup", false).eq("orders.kind", "wholesale").order("id").range(start, start + PAGE_SIZE - 1)) as unknown as Promise<ShipmentRow[]>,
       completeRows("Unrouted transfers", (start) => ctx.db.from("stock_transfers").select(`id, ${TRANSFER_LABEL}, deliveries(id)`, { count: "exact" })
         .eq("brewery_id", ctx.breweryId).in("status", ["picked", "in_transit"]).is("deliveries", null).order("id").range(start, start + PAGE_SIZE - 1)) as unknown as Promise<TransferRow[]>,
@@ -98,6 +141,27 @@ defineQuery({
     inChunks(routeIds, (chunk) => completeRows("Route returns", (start) => ctx.db.from("refused_delivery_returns")
       .select("delivery_id, outstanding_qty, needs_credit", { count: "exact" }).eq("brewery_id", ctx.breweryId).in("route_id", chunk).gt("outstanding_qty", 0)
       .order("order_line_id").range(start, start + PAGE_SIZE - 1)))]);
+    // Only waiting documents and open stops need loads. Page the actual shipped or picked
+    // lines separately: a nested PostgREST result can silently truncate a large load.
+    const orderIds = shipments.map(s => s.orders.id);
+    const transferIds = transfers.map(t => t.id);
+    for (const stop of deliveries) {
+      if (stop.delivered_at) continue;
+      if (stop.shipments) orderIds.push(stop.shipments.orders.id);
+      if (stop.stock_transfers) transferIds.push(stop.stock_transfers.id);
+    }
+    const [shipped, picked] = await Promise.all([
+      inChunks(orderIds, ids => completeRows("Shipped route lines", start => ctx.db.from("order_lines")
+        .select("order_id, qty:qty_shipped, skus(formats(package_type, units_per_case))", { count: "exact" })
+        .eq("brewery_id", ctx.breweryId).in("order_id", ids).gt("qty_shipped", 0).order("id").range(start, start + PAGE_SIZE - 1))),
+      inChunks(transferIds, ids => completeRows("Picked route lines", start => ctx.db.from("stock_transfer_lines")
+        .select("transfer_id, qty:qty_picked, skus(formats(package_type, units_per_case)), keg_pool_id, materials(name, base_uom)", { count: "exact" })
+        .eq("brewery_id", ctx.breweryId).in("transfer_id", ids).gt("qty_picked", 0).order("id").range(start, start + PAGE_SIZE - 1))),
+    ]);
+    const byOrder = Map.groupBy(shipped, line => line.order_id);
+    const byTransfer = Map.groupBy(picked, line => line.transfer_id);
+    const shipment = (s: ShipmentRow) => shipmentDoc(s, byOrder.get(s.orders.id));
+    const transfer = (t: TransferRow) => transferDoc(t, byTransfer.get(t.id));
     const outstandingByStop = new Map<string | null, number>();
     const creditByStop = new Map(outstanding.map(r => [r.delivery_id, r.needs_credit]));
     for (const r of outstanding) outstandingByStop.set(r.delivery_id, fromTicks(toTicks(outstandingByStop.get(r.delivery_id) ?? 0) + toTicks(Number(r.outstanding_qty))));
@@ -108,12 +172,15 @@ defineQuery({
       routes: routes.map((r) => ({
         ...r,
         driver_email: r.driver_user_id ? emails.get(r.driver_user_id) ?? null : null,
-        stops: (stopsByRoute.get(r.id) ?? []).map(({ shipments: sh, stock_transfers: tr, ...d }) => ({
-          ...d, outstanding_qty: outstandingByStop.get(d.id) ?? 0, needs_credit: creditByStop.get(d.id) ?? false, invoice_timing: sh?.invoice_timing ?? null, customer_id: sh?.orders?.customers?.id ?? null, label: sh ? shipmentDoc(sh).label : tr ? transferDoc(tr).label : "Stop",
-        })),
+        stops: (stopsByRoute.get(r.id) ?? []).map(({ shipments: sh, stock_transfers: tr, ...d }) => {
+          const doc = sh ? shipment(sh) : tr ? transfer(tr) : null;
+          return { ...d, outstanding_qty: outstandingByStop.get(d.id) ?? 0, needs_credit: creditByStop.get(d.id) ?? false,
+            invoice_timing: sh?.invoice_timing ?? null, customer_id: sh?.orders.customers?.id ?? null,
+            label: doc?.label ?? "Stop", detail: d.delivered_at ? undefined : doc?.detail };
+        }),
       })),
       anyReturned: returnedRoutes.length > 0,
-      unassigned: [...shipments.map(s => ({ ...shipmentDoc(s), not_invoiced: s.invoice_timing === "on_delivery" && !!s.orders?.order_lines?.length })), ...transfers.map(transferDoc)],
+      unassigned: [...shipments.map(shipment), ...transfers.map(transfer)],
       drivers: team.filter((m) => hasAnyRole(m.roles, ROLES))
         .map((m) => ({ user_id: m.userId, email: m.email, roles: m.roles })),
       today,
@@ -193,7 +260,7 @@ defineCommand({
 });
 
 defineCommand({
-  name: "check_in_refused_return", description: "Physically check in refused beer that needs no credit: on-delivery shipments or voided, deleted or written-off invoices. Live invoices billed at ship require Return and credit. Full returnable kegs also post Returned shells; damaged quantities post loss",
+  name: "check_in_refused_return", description: "Physically check in refused beer that needs no credit: on-delivery shipments or voided, deleted or written-off invoices. Live invoices billed at ship require Return and credit. Full returnable kegs post Returned shells up to the customer's recorded holding for that pool and size, without blocking beer check-in; damaged quantities post loss",
   compensation: "Cannot be undone; no command reverses a refused-beer check-in.",
   roles: [...ROLES],
   input: z.object({ deliveryId: z.string().uuid().describe("The delivery stop the refused beer came back from"), locationId: z.string().uuid(), lines: z.array(z.object({

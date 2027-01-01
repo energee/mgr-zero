@@ -1,9 +1,9 @@
 import { beforeEach, expect, it, vi } from "vitest";
 
-const state = vi.hoisted(() => ({ calls: [] as [string, Record<string, unknown>][] }));
+const state = vi.hoisted(() => ({ role: "warehouse", calls: [] as [string, Record<string, unknown>][] }));
 vi.mock("@/lib/commands/all", () => ({}));
-vi.mock("@/lib/brewery", () => ({ getActiveBrewery: async () => ({ id: "brewery", roles: ["warehouse"], timeZone: "UTC" }) }));
-vi.mock("@/lib/commands/context", () => ({ buildContext: async () => ({ roles: ["warehouse"] }) }));
+vi.mock("@/lib/brewery", () => ({ getActiveBrewery: async () => ({ id: "brewery", roles: [state.role], timeZone: "UTC" }) }));
+vi.mock("@/lib/commands/context", () => ({ buildContext: async () => ({ roles: [state.role] }) }));
 vi.mock("@/lib/portal", () => ({ getPortalContext: async () => ({ customer: { breweryName: "Brewery" }, ctx: { roles: ["customer"] } }) }));
 vi.mock("@/lib/commands/registry", () => ({ runCommand: query, canRun: () => false }));
 vi.mock("@/lib/mgr/page-query", () => ({ runPageQuery: query, optionalPageQuery: query, requirePagePermission: vi.fn() }));
@@ -13,8 +13,14 @@ vi.mock("@/lib/qbo", () => ({ isQboConfigured: () => false }));
 function query(name: string, input: Record<string, unknown>) {
   state.calls.push([name, input]);
   switch (name) {
+    case "get_qbo_connection":
+    case "get_qbo_sync_status": return null;
+    case "list_invoices": {
+      const row = { ...invoiceFailedAls.invoice, qbo_sync_status: "pending", local_paid_cents: 750, local_credit_cents: 0, total_cents: 5000 };
+      const first = input.page === 1 || input.page === undefined;
+      return { rows: first ? [row] : [], nextCursor: null, total: 200 };
+    }
     case "list_orders":
-    case "list_invoices":
     case "list_batch_history":
     case "list_packaging_history":
     case "portal_orders":
@@ -50,7 +56,9 @@ import PackagingPage from "@/app/(app)/packaging/page";
 import PortalOrdersPage from "@/app/(portal)/portal/orders/page";
 import PortalInvoicesPage from "@/app/(portal)/portal/invoices/page";
 
-beforeEach(() => { state.calls = []; });
+import { invoiceFailedAls } from "./fixtures/invoice";
+
+beforeEach(() => { state.calls = []; state.role = "warehouse"; });
 
 it("passes the staff Orders page and size to its cached query while retaining filters in navigation", async () => {
   const route = await OrdersPage({ searchParams: Promise.resolve({ page: "3", limit: "25", status: "picked", customerId: "buyer" }) });
@@ -61,10 +69,18 @@ it("passes the staff Orders page and size to its cached query while retaining fi
   expect(Object.fromEntries(resized.searchParams)).toEqual({ page: "1", limit: "10", status: "picked", customerId: "buyer" });
 });
 
+it.each(["1", "3"])("shows Sales the full balance even on invoice page %s", async page => {
+  state.role = "sales";
+  const view = await InvoicesPage({ searchParams: Promise.resolve({ page, status: "unpaid" }) });
+  expect(view.props.owed).toEqual({ cents: 4250, invoices: 1 });
+  expect(state.calls.filter(([name]) => name === "list_invoices")).toHaveLength(page === "1" ? 1 : 2);
+});
+
 it("keeps invoice customer and unpaid filters in numbered navigation", async () => {
   const customerId = "00000000-0000-4000-8000-000000000001";
   const view = await InvoicesPage({ searchParams: Promise.resolve({ page: "3", limit: "25", status: "unpaid", customerId }) });
   expect(state.calls).toContainEqual(["list_invoices", { page: 3, limit: 25, status: "unpaid", customerId }]);
+  expect(view.props.owed).toBeUndefined();
   expect(view.props.pagination).toMatchObject({ currentPage: 3, limit: 25 });
   const resized = new URL(view.props.pagination.sizeHrefs["100"], "https://mgr.test");
   expect(Object.fromEntries(resized.searchParams)).toEqual({ page: "1", limit: "100", status: "unpaid", customerId });
