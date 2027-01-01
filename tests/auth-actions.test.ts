@@ -1,3 +1,6 @@
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { LoginForm } from "@/components/login-form";
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type * as Registry from "@/lib/commands/registry";
 
@@ -55,18 +58,26 @@ describe("passwordless sign-in", () => {
   }
 
   it("replaces each result for link → wrong password → link at the same destination (#2916)", async () => {
-    const form = linkForm();
+    const html = renderToStaticMarkup(createElement(LoginForm));
+    const button = html.match(/<button[^>]*>Email me a link<\/button>/)?.[0];
+    const name = button?.match(/\bname="([^"]+)"/)?.[1];
+    const value = button?.match(/\bvalue="([^"]+)"/)?.[1];
+    if (!name || !value) throw new Error("Email me a link has no submitter name or value");
+
+    const form = new FormData();
+    form.set("email", email);
     form.set("next", "/settings/team?tab=invites");
+    form.set(name, value);
     const sent = await login({ error: "Expired link" }, form);
     expect(sent).toEqual({ email, sent: true });
 
-    form.delete("signInMethod");
+    form.delete(name);
     form.set("password", "wrong");
     auth.signInWithPassword.mockResolvedValueOnce({ error: { status: 400 } });
     const failed = await login(sent, form);
     expect(failed).toEqual({ email, error: "Incorrect email or password." });
 
-    form.set("signInMethod", "link");
+    form.set(name, value);
     expect(await login(failed, form)).toEqual(sent);
     expect(auth.signInWithOtp).toHaveBeenLastCalledWith({
       email,
