@@ -74,7 +74,7 @@ const receive = (state: string) => ReceiveForm({
 const returned = () => CreditMemoForm({
   invoiceId: "invoice", invoiceNo: 35, shipmentId: "shipment", locations, bins,
   lines: [{ id: "line", kind: "sku", skuId: "case", label: "Night Ferry case", qty: 5, qtyReturnable: 3, unitPriceCents: 4000 }],
-  sources: [{ id: "shipped", sku_id: "case", qty: -5, returnable: 3, package_type: "can", lot_id: null, location_id: "warehouse", lots: null, bins: null }],
+  sources: [{ id: "shipped", sku_id: "case", qty: -5, qty_returnable: 3, package_type: "can", lot_id: null, location_id: "warehouse", lots: null, bins: null }],
 });
 const repack = () => RepackForm({ locations, bins, parents: [{ id: "case", label: "Night Ferry case", unit: "case", bblPerUnit: 0.1, child: { skuId: "can", unit: "can", quantity: 24 } }], formatsHref: null });
 const addition = () => CellarAdditionForm({ occupancies: cellarAdditionCitra.occupancies, materials: cellarAdditionCitra.materials, lotsByMaterial: cellarAdditionCitra.lotsByMaterial, today: "2026-09-08" });
@@ -105,7 +105,7 @@ async function ready(draw: () => ReactNode, fills: ((view: View) => unknown)[]) 
 beforeEach(() => { harness.slots = []; harness.sent = []; harness.inputs = []; });
 
 it.each(["1", "", "0", "3"])("ignores a hidden split quantity %j when a refresh leaves only one return source", async hidden => {
-  const source = (id: string, qty: number): ReturnSource => ({ id, sku_id: "case", qty: -qty, returnable: qty, package_type: "can", lot_id: null, location_id: "warehouse", lots: null, bins: null });
+  const source = (id: string, qty: number): ReturnSource => ({ id, sku_id: "case", qty: -qty, qty_returnable: qty, package_type: "can", lot_id: null, location_id: "warehouse", lots: null, bins: null });
   let sources = [source("a", 1), source("b", 3)];
   function draw() {
     harness.next = 0;
@@ -123,7 +123,7 @@ it.each(["1", "", "0", "3"])("ignores a hidden split quantity %j when a refresh 
   form.props.children.props.sources.props.onQuantity("a", "1");
   form = draw();
   form.props.children.props.sources.props.onQuantity("b", hidden);
-  sources = [{ ...sources[1], returnable: 2 }];
+  sources = [{ ...sources[1], qty_returnable: 2 }];
   form = draw();
   expect(form.props.children.props.blockedReason).toBeNull();
   form.props.onSubmit(submitEvent);
@@ -133,7 +133,7 @@ it.each(["1", "", "0", "3"])("ignores a hidden split quantity %j when a refresh 
 });
 
 it("keeps visible multi-source edits when refreshed return allowances change", async () => {
-  const source = (id: string): ReturnSource => ({ id, sku_id: "case", qty: -3, returnable: 3, package_type: "can", lot_id: null, location_id: "warehouse", lots: null, bins: null });
+  const source = (id: string): ReturnSource => ({ id, sku_id: "case", qty: -3, qty_returnable: 3, package_type: "can", lot_id: null, location_id: "warehouse", lots: null, bins: null });
   let sources = [source("a"), source("b")];
   function draw() {
     harness.next = 0;
@@ -151,7 +151,7 @@ it("keeps visible multi-source edits when refreshed return allowances change", a
   form.props.children.props.sources.props.onQuantity("a", "1");
   form = draw();
   form.props.children.props.sources.props.onQuantity("b", "2");
-  sources = sources.map(s => ({ ...s, returnable: 2 }));
+  sources = sources.map(s => ({ ...s, qty_returnable: 2 }));
   form = draw();
   expect(form.props.children.props.blockedReason).toBeNull();
   form.props.onSubmit(submitEvent);

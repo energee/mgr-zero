@@ -235,8 +235,8 @@ a gap to close, not a convention to trust.
      one table grant, so there is no customer SELECT policy on `breweries`,
      `invoices`, `order_events`, `shipments`, `deliveries` (#754), `orders`,
      `order_lines`, `order_deposit_lines`, `skus` (#788), `customers`, `brands`,
-     `formats` or `channel_prices` (#793). Buyers read the `portal_*` projections,
-     which omit QuickBooks bookkeeping, write-off attribution, event payloads, staff
+     `formats`, `channel_prices` (#793) or `invoice_questions` (#2865). Buyers read the
+     `portal_*` projections, which omit QuickBooks bookkeeping, write-off attribution, event payloads, staff
      ids, `ttb_registry_no` and `settings`. Deliveries have no portal projection.
      `sku_prices` returns no customer rows, because it is `security_invoker` over
      `skus`. Membership discovery uses `portal_customers` too, not a base-table embed.
@@ -421,7 +421,11 @@ first.
 
 A function that cannot lock beers and packages in that order first takes the
 brewery `for share`, which waits for a portal order being placed. Matching
-Square sales and raising an order line do this.
+Square sales and raising an order line do this. So does `update_sku`: it locks
+the brand before the SKU so concurrent package edits cannot exceed the brand's
+total share limit (#2927).
+Ask MGR stock approvals also take this lock: they must lock a case before
+reading its component packs, even when checkout locks the packs first (#2929).
 
 *Enforced by:* `tests/return-ship-deadlock.test.ts` for a return against a
 shipment, `tests/portal-submit-locks.test.ts` for placing a portal order, and

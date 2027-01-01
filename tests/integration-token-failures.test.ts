@@ -7,7 +7,7 @@ import { advanceSquareCatalogSync, advanceSquareSalesSync, claimQboOAuth, claimS
 const query = { select: vi.fn().mockReturnThis(), eq: vi.fn().mockReturnThis(), maybeSingle: visible };
 const ctx: Ctx = { breweryId: crypto.randomUUID(), userId: crypto.randomUUID(), roles: ["admin"], customerId: crypto.randomUUID(), db: { from: () => query } as unknown as Ctx["db"] };
 const catalog: SquareCatalogSyncStart = { actorId: ctx.userId, connectionId: crypto.randomUUID(), merchantId: "seller", credentialVersion: 1, catalogGeneration: 1, requestId: crypto.randomUUID() };
-const sales: SquareSalesSyncStart = { ...catalog, startsAt: "2026-01-01", endsAt: "2026-01-02", locationsCaptured: true, locationIds: [], locationOffset: 0, cursor: null, pages: 0 };
+const sales: SquareSalesSyncStart = { ...catalog, startsAt: "2026-01-01", endsAt: "2026-01-02", resumeFrom: null, locationsCaptured: true, locationIds: [], locationOffset: 0, cursor: null, pages: 0 };
 function answer(data: unknown, error: unknown = null) {
   const response = { data, error };
   rpc.mockReturnValue(Object.assign(Promise.resolve(response), { maybeSingle: async () => response }));

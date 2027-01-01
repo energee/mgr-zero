@@ -5,6 +5,7 @@ import { E } from "@/components/mgr/e";
 import { IrreversibleSubmit } from "@/components/mgr/irreversible-submit";
 import { toTicks } from "@/lib/mgr/quantity-input";
 import { submitReason } from "@/lib/mgr/submit-reason";
+import { returnQuantityError } from "@/lib/mgr/return-credit-view";
 
 export type RefusedReturnModel = {
   backHref?: string; title: string; locationId: string;
@@ -83,6 +84,7 @@ export function RefusedReturnFormView({ model, busy, blocked = false, error, onS
 }) {
   const [locationId, setLocationId] = useState(model.locationId);
   const [entries, setEntries] = useState<Record<string, RefusedReturnEntry>>(() => defaultRefusedEntries(model, model.locationId));
+  const [touched, setTouched] = useState<ReadonlySet<string>>(() => new Set());
   const reason = refusedReturnReason(model, locationId, entries);
   const invalid = refusedReturnOverage(model, entries);
   const disabled = busy || blocked;
@@ -102,9 +104,17 @@ export function RefusedReturnFormView({ model, busy, blocked = false, error, onS
       {E.ttl(l.name)}{E.fld("Outstanding refused", String(l.outstanding))}
       {l.sources.map((s) => {
         const entry = entries[s.id] ?? { qty: 0, binId: "", damaged: false };
+        const maxReturning = Math.min(s.returnable, l.outstanding);
+        const step = s.packageType === "keg" ? "1" : "0.01";
         return <Fragment key={s.id}>
           {E.fld("Shipped source", s.label)}
-          {E.edit("Received quantity", String(entry.qty), "number", undefined, { min: 0, max: Math.min(s.returnable, l.outstanding), step: s.packageType === "keg" ? 1 : 0.01, onChange: (value) => setEntries({ ...entries, [s.id]: { ...entry, qty: Number(value) } }) })}
+          {E.edit("Received quantity", String(entry.qty), "number", undefined, {
+            id: `refused-source-${s.id}`, min: 0, max: maxReturning, step,
+            error: !onSubmit || touched.has(s.id) || entry.qty > maxReturning
+              ? returnQuantityError(String(entry.qty), { maxReturning, step }) : undefined,
+            onBlur: () => setTouched(previous => previous.has(s.id) ? previous : new Set(previous).add(s.id)),
+            onChange: (value) => setEntries({ ...entries, [s.id]: { ...entry, qty: Number(value) } }),
+          })}
           {E.pick("Destination bin", entry.binId, model.bins.filter((b) => b.locationId === locationId), { onChange: (value) => setEntries({ ...entries, [s.id]: { ...entry, binId: value } }) })}
           {E.row("Damaged", "Post received quantity as loss", E.sw(entry.damaged, `Damaged ${s.label}`, (value) => setEntries({ ...entries, [s.id]: { ...entry, damaged: value } })))}
         </Fragment>;

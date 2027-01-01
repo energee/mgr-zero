@@ -32,6 +32,14 @@ describe("physical refused-beer check-in", () => {
     expect(refusedReturnOverage(kegs, { first: receipt(0.5) })).toContain("whole kegs");
   });
 
+  it("marks a fractional keg at its received source field, not just the submit status", () => {
+    const kegs: RefusedReturnModel = { ...model, lines: [{ id: "keg", name: "Keg", outstanding: 0.5, sources: [{ id: "source", label: "First lot", returnable: 1, packageType: "keg" }] }] };
+    const page = renderToStaticMarkup(createElement(RefusedReturnFormView, { model: kegs }));
+    expect(page).toContain('aria-invalid="true"');
+    expect(page).toContain("Enter a whole number of kegs from 0 to 0.5.");
+    expect(page).toContain('id="refused-source-source-error"');
+  });
+
   it("keeps a heading and the way back when nothing is left to check in, or the beer was invoiced at ship", () => {
     for (const invoiceNow of [false, true]) {
       const page = renderToStaticMarkup(createElement(RefusedReturnStatusView, { invoiceNow, backHref: "/work/deliveries/stop" }));

@@ -4,7 +4,7 @@ import { useId, useState } from "react";
 import { E } from "@/components/mgr/e";
 import { CommandFormMessage } from "@/components/mgr/command-form";
 import { Button } from "@/components/ui/button";
-import type { ReportingBasisCorrection } from "@/lib/commands/compliance";
+import type { BasisHistoryRow } from "@/lib/mgr/settings-view";
 import { formatDate, formatDateTime } from "@/lib/date-format";
 import { FieldGroup } from "@/components/ui/field";
 import { submitReason } from "@/lib/mgr/submit-reason";
@@ -21,7 +21,7 @@ export function reportingBasisReason(basis: string | null, date: string, reason:
 
 export function ReportingBasisView({ basis, history, timeZone, busy = false, error = null, locked = false, onCorrect, onRetry }: {
   basis: string | null;
-  history: ReportingBasisCorrection[];
+  history: BasisHistoryRow[];
   timeZone: string;
   busy?: boolean;
   error?: string | null;
@@ -55,7 +55,7 @@ export function ReportingBasisView({ basis, history, timeZone, busy = false, err
     {history.length ? history.map(row => <div key={row.id} className="mt-3 rounded-lg border p-3 text-sm">
       <p className="font-medium">{row.old_basis ? formatDate(row.old_basis) : "Not set"} to {row.new_basis ? formatDate(row.new_basis) : "Not set"}</p>
       <p>{row.reason}</p>
-      <p className="break-words text-muted-foreground"><time dateTime={row.corrected_at}>{formatDateTime(row.corrected_at, timeZone)}</time> · Actor {row.corrected_by}</p>
+      <p className="break-words text-muted-foreground"><time dateTime={row.corrected_at}>{formatDateTime(row.corrected_at, timeZone)}</time> · {row.actor}</p>
     </div>) : E.info("No reporting basis corrections recorded.")}
   </section>;
 }
