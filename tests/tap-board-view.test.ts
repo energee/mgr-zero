@@ -12,7 +12,7 @@ import { tapBoard, tapBoardSkus, kickKeg, swapKeg } from "./fixtures/taproom";
 import { helpTexts } from "./help-texts";
 
 // Runs the live tap board's own submit without a DOM: while `active`, its state lives in `values`.
-const live = vi.hoisted(() => ({ active: false, cursor: 0, values: [] as unknown[], run: vi.fn(), load: vi.fn(), warning: vi.fn() }));
+const live = vi.hoisted(() => ({ active: false, cursor: 0, values: [] as unknown[], effect: vi.fn(), run: vi.fn(), load: vi.fn(), warning: vi.fn() }));
 vi.mock("sonner", () => ({ toast: { warning: live.warning } }));
 vi.mock("react", async original => {
   const react = await original<typeof React>();
@@ -25,7 +25,7 @@ vi.mock("react", async original => {
     useState: (initial: unknown) => live.active ? slot(initial) : react.useState(initial),
     useRef: (initial: unknown) => live.active ? slot({ current: initial })[0] : react.useRef(initial),
     useCallback: (callback: () => void, inputs: unknown[]) => live.active ? callback : react.useCallback(callback, inputs),
-    useEffect: (effect: () => void, inputs?: unknown[]) => { if (!live.active) react.useEffect(effect, inputs); },
+    useEffect: (effect: React.EffectCallback, inputs?: unknown[]) => { if (live.active) live.effect(effect); else react.useEffect(effect, inputs); },
   };
 });
 vi.mock("../lib/commands/use-command-form", async original => ({
@@ -185,7 +185,18 @@ it("refreshes picker stock and an outgoing beer together with polled tiles", asy
     name === "list_open_taps" ? [incoming] :
     name === "get_beer_overview" ? { taproomStock: [{ skuId: "new-beer", qty: 3 }] } : [],
   ));
-  await drawBoard().props.onReload!();
+  vi.useFakeTimers();
+  vi.stubGlobal("window", globalThis);
+  vi.stubGlobal("document", new EventTarget());
+  try {
+    drawBoard();
+    const stopPolling = live.effect.mock.lastCall![0]();
+    await vi.advanceTimersByTimeAsync(30_000);
+    stopPolling();
+  } finally {
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+  }
   expect(drawBoard().props.state.snapshot.open).toEqual([incoming]);
   expect(drawBoard().props.skus).toEqual([{ id: "new-beer", name: "New beer", nominalBbl: incoming.nominal_bbl, active: false, here: 3 }]);
   drawBoard().props.onOpen!("swap", incoming);
