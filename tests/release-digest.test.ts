@@ -7,10 +7,11 @@ import { createClient } from "@supabase/supabase-js";
 import type { Database } from "@/lib/supabase/database";
 import { queueReleaseDigests } from "@/lib/email/digest";
 import { buildReleaseDigests, type DigestRow } from "../lib/mgr/release-digest";
+import { fitSuggestions, type ShopCatalogItem } from "../lib/mgr/shop-view";
 
 const row = (over: Partial<DigestRow> = {}): DigestRow => ({
   brewery_id: "b1", brewery_name: "Demo Brewing", customer_id: "c1", customer_name: "Demo Bar", user_id: "u1", digest_week: "2026-11-23", today: "2026-11-23", lift_days: 14,
-  brand: "Animal #34", package: "Sixtel", release_id: "r1", sku_id: "s1", ships_from: "2026-12-16", orders_close_on: "2026-12-09",
+  brand: "Animal #34", package: "Sixtel", release_id: "r1", batch_id: "batch-1", sku_id: "s1", ships_from: "2026-12-16", orders_close_on: "2026-12-09",
   new_this_week: true, badge: "in", bbl_per_unit: 0.1, limit_left_bbl: null, limit_lifts_on: null, suggested_qty: null, ...over,
 });
 
@@ -31,8 +32,20 @@ describe("release digest", () => {
       "  Your usual: 4 × Sixtel, 10 × Case",
       "  You can order 2.3 bbl more of this batch until Dec 2.",
       "",
-      "Review and submit: https://mgr.test/portal/pre-order?suggested=1",
+      "Pre-order may round quantities up to full pallet layers and adjust them based on current availability and what’s in your cart.",
+      "Review suggested order: https://mgr.test/portal/pre-order?suggested=1",
     ].join("\n"));
+  });
+
+  it.each([
+    row(),
+    row({ suggested_qty: 4, limit_left_bbl: 0, limit_lifts_on: "2026-12-02" }),
+    row({ new_this_week: false, ships_from: "2026-12-02", suggested_qty: 10 }),
+  ])("uses a neutral link when no quantities are shown (suggested: $suggested_qty)", (beer) => {
+    const [digest] = buildReleaseDigests([beer], "https://mgr.test");
+    expect(digest.text).not.toContain("Your usual");
+    expect(digest.text).not.toContain("pallet layers");
+    expect(digest.text).toContain("View pre-orders: https://mgr.test/portal/pre-order?suggested=1");
   });
 
   it("holds the usual quantities to the buyer's limit on the batch", () => {
@@ -42,6 +55,61 @@ describe("release digest", () => {
     ], "https://mgr.test");
     // 2.2 bbl: four half-barrel units, then two 0.1 bbl cases from what is left.
     expect(digest.text).toContain("Your usual: 4 × Sixtel, 2 × Case");
+  });
+
+  it("shares the limit between a batch's two ship dates, and keeps two batches on one date apart", () => {
+    const capped = { bbl_per_unit: 0.5, limit_left_bbl: 2, limit_lifts_on: "2026-12-02" };
+    const [slipped] = buildReleaseDigests([
+      row({ ...capped, suggested_qty: 3 }),
+      row({ ...capped, package: "Case", release_id: "r2", sku_id: "s2", bbl_per_unit: 0.1, suggested_qty: 20, ships_from: "2026-12-23" }),
+    ], "https://mgr.test");
+    // 2 bbl: three half-barrel units on the first date leave five 0.1 bbl cases for the second.
+    expect(slipped.text.match(/Your usual: .*/g)).toEqual(["Your usual: 3 × Sixtel", "Your usual: 5 × Case"]);
+    const [brews] = buildReleaseDigests([row(capped), row({ ...capped, release_id: "r2", batch_id: "batch-2", limit_left_bbl: 1 })], "https://mgr.test");
+    expect(brews.text.match(/You can order .*? bbl/g)).toEqual(["You can order 2 bbl", "You can order 1 bbl"]);
+  });
+
+  describe("against Pre-order, which suggests from the same rows", () => {
+    const keg = { package: "Keg", release_id: "r1", sku_id: "s1", bbl_per_unit: 0.5, limit_left_bbl: 2, limit_lifts_on: "2026-12-02" };
+    const cases = { ...keg, package: "Case", release_id: "r2", sku_id: "s2", bbl_per_unit: 0.1, suggested_qty: 20, ships_from: "2026-12-23" };
+    const usual = (rows: DigestRow[]) => buildReleaseDigests(rows, "https://mgr.test")[0].text.match(/(?<=Your usual: ).*/g) ?? [];
+    /** What Pre-order fills in from the same releases when each ship date's suggestion is accepted in turn, worded as the email words it. */
+    const page = (rows: DigestRow[]) => {
+      const catalog = rows.map((r): ShopCatalogItem => ({ skuId: r.sku_id, name: r.package, product: r.brand, unitPriceCents: 100, badge: null, qty: 0,
+        releases: [{ releaseId: r.release_id, shipsFrom: r.ships_from, ordersCloseOn: null, badge: "in", fromBatch: true, batchId: r.batch_id, bblPerUnit: r.bbl_per_unit, limitLeftBbl: r.limit_left_bbl }] }));
+      // portal_suggested_order lists by ship date, then release id.
+      const suggested = rows.toSorted((a, b) => a.ships_from.localeCompare(b.ships_from) || a.release_id.localeCompare(b.release_id))
+        .map((r) => ({ releaseId: r.release_id, skuId: r.sku_id, qty: r.suggested_qty! }));
+      for (const date of new Set(rows.map((r) => r.ships_from).toSorted())) {
+        for (const s of fitSuggestions(suggested, catalog)) {
+          const item = catalog.find((i) => i.skuId === s.skuId)!;
+          if (item.releases![0].shipsFrom === date) item.qty = s.qty;
+        }
+      }
+      return catalog.filter((i) => i.qty > 0).map((i) => `${i.qty} × ${i.name}`);
+    };
+
+    it.each([
+      ["two dates of one batch share its limit", [row({ ...keg, suggested_qty: 3 }), row(cases)], ["3 × Keg", "5 × Case"]],
+      ["a date whose limit has lifted is not cut, and its order counts against the other", [row({ ...keg, suggested_qty: 5, limit_left_bbl: null, limit_lifts_on: null }), row(cases)], ["5 × Keg"]],
+      ["a lifted date leaves the rest of the limit", [row({ ...keg, suggested_qty: 3, limit_left_bbl: null, limit_lifts_on: null }), row(cases)], ["3 × Keg", "5 × Case"]],
+      ["on one date the first release takes its turn first, however the rows are sorted", [row({ ...cases, ships_from: "2026-12-16" }), row({ ...keg, suggested_qty: 3 })], ["3 × Keg", "5 × Case"]],
+    ])("%s", (_, rows, expected) => {
+      expect(page(rows).toSorted()).toEqual(expected.toSorted());
+      expect(usual(rows).flatMap((line) => line.split(", ")).toSorted()).toEqual(expected.toSorted());
+    });
+
+    it("gives new beer its usual quantity when an older date of the batch is not in the email", () => {
+      expect(usual([row({ ...keg, suggested_qty: 4, new_this_week: false }), row(cases)])).toEqual(["20 × Case"]);
+    });
+  });
+
+  it("keeps a usual order of sixtels that fills the limit exactly (#2701)", () => {
+    const [digest] = buildReleaseDigests([row({ bbl_per_unit: 0.16666667, suggested_qty: 6, limit_left_bbl: 1, limit_lifts_on: "2026-12-02" })], "https://mgr.test");
+    expect(digest.text).toContain("Your usual: 6 × Sixtel");
+    // 31 cases of 0.09677419 bbl leave a hair of a 3 bbl limit, which is nothing to order.
+    const [filled] = buildReleaseDigests([row({ bbl_per_unit: 0.09677419, limit_left_bbl: 3 - 31 * 0.09677419, limit_lifts_on: "2026-12-02" })], "https://mgr.test");
+    expect(filled.text).toContain("You have reached your limit on this batch");
   });
 
   it("names limits that lift within a week, and beer past its lift date as open to everyone", () => {

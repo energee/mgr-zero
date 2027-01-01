@@ -4,9 +4,21 @@ import { describe, expect, it } from "vitest";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { BrewTimelineView } from "@/components/mgr/views/brew-timeline";
+import { BrewPrepView } from "@/components/mgr/views/brew-prep";
 import { beginRecovery, finishRecovery } from "@/lib/commands/recovery";
-import { anyPulled, brewIngredients, confirmAll, brewPullsPayload, brewTargets, cellarPlanRows, currentStage, isShort, needsSource, noStockNote, openBrewTab, prepReason, pullDetail, pullTone, sourceChoices, showsPacks, stageProgress, startAtPlan, timelineReason, timelineRecordPayload, timelineStages, timelineTone, waterAdditionRows, type BrewIngredient, type BrewPrepViewModel, type BrewTimelineViewModel } from "@/lib/mgr/brew-prep-view";
-import { brewRecordPayload, processErrors, type BrewMaterialSource, type BrewPlan, type BrewPull } from "@/lib/mgr/brew-day-view";
+import { addSource, anyPulled, brewIngredients, canAddSource, confirmAll, brewPullsPayload, brewTargets, cellarPlanRows, currentStage, isShort, needsSource, noStockNote, openBrewTab, prepReason, pullDetail, pullTone, rowChoices, rowTitle, sourceChoices, showsPacks, stageProgress, startAtPlan, timelineReason, timelineRecordPayload, timelineStages, timelineTone, waterAdditionRows, type BrewIngredient, type BrewPrepViewModel, type BrewTimelineViewModel } from "@/lib/mgr/brew-prep-view";
+import { brewPlanActuals, brewRecordPayload, processErrors, type BrewMaterialSource, type BrewPlan, type BrewPull } from "@/lib/mgr/brew-day-view";
+
+it("recovers a frozen pack count only at the original volume and only for a matching rate", () => {
+  const line = { id: "m", material_id: "m", materialName: "Malt", unit: "lb", stage: "mash" as const, purchaseUomFactor: 55, per_bbl_qty: 3.666667 };
+  const planned = (batch_bbl: number | null, row: NonNullable<BrewPlan["ingredients"]>[number]) =>
+    brewPlanActuals({ version: { batch_bbl }, ingredients: [row] }, 150, [])[0].qty;
+  expect(planned(150, line)).toBe("550");
+  expect(planned(null, line)).toBe("550.0001");
+  expect(planned(100, line)).toBe("550.0001");
+  expect(planned(150, { ...line, per_bbl_qty: 3.666668 })).toBe("550.0002");
+  expect(planned(150, { ...line, basis: null })).toBe("550.0001");
+});
 
 const chit: BrewIngredient = startAtPlan({ key: "chit", name: "Chit Malt", materialId: "chit", stage: "mash", plan: 220, unit: "lb", packSize: 50, source: null });
 const hops: BrewIngredient = startAtPlan({ key: "ns", name: "Nelson", materialId: "ns", stage: "whirlpool", plan: 44, unit: "lb", packSize: 44, source: { lot: "NS-1", bin: "Freezer / F1", materialId: "ns", locationId: "freezer", binId: "f1", lotId: "ns-1" } });
@@ -75,6 +87,12 @@ describe("timeline", () => {
     expect(timelineReason({ ...sourced, ingredients: [oats, { ...hops, confirmed: true }] })).not.toBeNull();
     for (const patch of [{ initialBbl: "0" }, { initialBbl: "" }, { vesselId: "missing" }, { brewedOn: "" }]) expect(timelineReason({ ...sourced, ...patch })).not.toBeNull();
   });
+  it("names a restored future brew date and accepts today or an earlier day", () => {
+    const dated = { ...sourced, today: "2026-10-22" };
+    expect(timelineReason({ ...dated, brewedOn: "2026-10-23" })).toBe("Still needed: a brew date that is not in the future.");
+    expect(timelineReason(dated)).toBeNull();
+    expect(timelineReason({ ...dated, brewedOn: "2026-10-21" })).toBeNull();
+  });
   it("names each out-of-range or exponent process reading, the field and the reason from one check (#1476)", () => {
     const bad: [string, string, string][] = [
       ["targetMashPh", "3.9", "Enter a mash pH from 4 to 7."], ["targetMashPh", "7.1", "Enter a mash pH from 4 to 7."],
@@ -124,17 +142,22 @@ describe("timeline", () => {
     expect(timelineReason(twice)).not.toBeNull();
     expect(timelineReason({ ...sourced, sources: [onHand("ns", "freezer", "f1", "ns-1")] })).not.toBeNull();
   });
-  it("turns a confirmed row green only when it has a source within stock", () => {
+  it("turns a confirmed row green only when it reaches plan with a source within stock", () => {
     expect(timelineTone({ ...hops, confirmed: true }, timeline.sources)).toBe("ok");
     expect(timelineTone({ ...chit, confirmed: true }, timeline.sources)).toBe("w");
     expect(timelineTone({ ...hops, confirmed: true }, [])).toBe("w");
-    expect(timelineTone({ ...chit, packs: "0", loose: "", confirmed: true }, timeline.sources)).toBe("ok");
+    expect(timelineTone({ ...hops, packs: "0", loose: "", confirmed: true }, timeline.sources)).toBe("w");
     expect(timelineTone(hops, timeline.sources)).toBe("");
     expect(timelineTone({ ...hops, packs: "0" }, timeline.sources)).toBe("w");
   });
   it("counts a stage's confirmed ingredients, and says nothing for a stage without any", () => {
     expect(stageProgress([{ ...chit, confirmed: true }, oats])).toBe("1 of 2 confirmed");
     expect(stageProgress([])).toBeUndefined();
+  });
+  it("says a stage is short in its heading, the only part a phone shows once every pull is confirmed (#2729)", () => {
+    expect(stageProgress([{ ...oats, packs: "3", confirmed: true }])).toBe("1 of 1 confirmed · short");
+    const second = { ...oats, key: "oats-2", lineId: "oats", packs: "1", confirmed: true };
+    expect(stageProgress([{ ...oats, packs: "3", confirmed: true }, second])).toBe("2 of 2 confirmed");
   });
   it("shows the pulled amount of a closed line whenever it differs from plan, over as well as short", () => {
     const lineText = (row: BrewIngredient) => renderToStaticMarkup(createElement(BrewTimelineView, { model: { ...sourced, ingredients: [row] } })).replace(/<[^>]*>/g, "");
@@ -298,9 +321,84 @@ describe("brewIngredients", () => {
     expect(ns.confirmed).toBeFalsy();
     expect(brewIngredients(plan, [], sources, 22).some(row => row.confirmed)).toBe(false);
   });
+  it("shows a saved pull amber on Brew day once the planned barrels outgrow it, and still records it (#2729)", () => {
+    const saved = [{ ...pull, qty: 220 }];
+    const tone = (plannedBbl: number) => timelineTone(brewIngredients(plan, saved, sources, plannedBbl)[0], sources);
+    expect(tone(22)).toBe("ok");
+    expect(tone(33)).toBe("w");
+    expect(timelineReason({ ...sourced, sources, ingredients: brewIngredients(plan, saved, sources, 33).slice(0, 1) })).toBeNull();
+  });
   it("once Prep is saved, starts a line it left off (pulled to zero with no source) at zero", () => {
     const [, ns] = brewIngredients(plan, [pull], sources, 22);
     expect(ns).toMatchObject({ plan: 44, packs: "0", loose: "0" });
+  });
+});
+
+describe("one ingredient from several sources (#2731)", () => {
+  const one = brewIngredients(plan, [], sources, 22)[0];
+  const from = (row: BrewIngredient, value: string) => ({ ...row, source: sourceChoices(sources, "chit").find(choice => choice.source!.lotId === value)!.source });
+  /** 220 lb of malt: 200 from c-1, the rest from c-2. */
+  const first = from({ ...one, packs: "4", loose: "0" }, "c-1");
+  const rows = addSource(first, [first, hops]);
+  const both = [rows[0], from(rows[1], "c-2"), rows[2]];
+
+  it("adds a row under the line at what is missing from plan, with no source and not confirmed", () => {
+    expect(rows).toHaveLength(3);
+    expect(rows[0]).toBe(first);
+    expect(rows[1]).toMatchObject({ lineId: "ri-chit", name: "Chit Malt", packs: "0", loose: "20", source: null, confirmed: false });
+    expect(rows[1].key).not.toBe("ri-chit");
+    // A third source continues the same line, below the second.
+    const third = addSource(rows[1], rows);
+    expect(third.map(row => row.lineId)).toEqual([undefined, "ri-chit", "ri-chit", undefined]);
+    expect(third[2]).toMatchObject({ packs: "0", loose: "0" });
+  });
+  it("judges the line by all its rows, and prints the plan on the first row only", () => {
+    expect(isShort(first)).toBe(true);
+    expect(both.slice(0, 2).map(row => isShort(row, both))).toEqual([false, false]);
+    expect(both.slice(0, 2).map(row => pullTone(row, both, sources))).toEqual(["ok", "ok"]);
+    expect(pullTone(rows[1], rows, sources)).toBe("w");
+    expect(pullDetail(both[0])).toContain("plan 220 lb");
+    expect(pullDetail(both[1])).toBe("C-2 · Malt room / A2");
+    expect(both.map(row => rowTitle(row, both))).toEqual(["Chit Malt", "Chit Malt · source 2", "Nelson"]);
+  });
+  it("always prints an added row's amount on Brew day, since it has no plan of its own", () => {
+    const all = [{ ...both[0], packs: "0" }, { ...both[1], packs: "4", loose: "20" }];
+    const text = renderToStaticMarkup(createElement(BrewTimelineView, { model: { ...sourced, sources, ingredients: all } })).replace(/<[^>]*>/g, "");
+    expect(text).toContain("Chit Malt · source 2pulled 4 × 50 lb + 20 lb · C-2 · Malt room / A2");
+  });
+  it("offers a row only the sources its line does not use yet", () => {
+    expect(rowChoices(both[0], both, sources).map(choice => choice.source!.lotId)).toEqual(["c-1"]);
+    expect(rowChoices(rows[1], rows, sources).map(choice => choice.source!.lotId)).toEqual(["c-2"]);
+  });
+  it("offers another source while the stock has one the line does not use, even after its own lot ran out", () => {
+    const leftOver = sources.filter(source => source.lot_id !== "c-1");
+    expect(canAddSource(first, [first], leftOver)).toBe(true);
+    expect(canAddSource(both[1], both, leftOver)).toBe(false);
+  });
+  it("saves and records each row against the same recipe line at its own source", () => {
+    const lines = [{ recipeIngredientId: "ri-chit", lotId: "c-1", qty: 200 }, { recipeIngredientId: "ri-chit", lotId: "c-2", qty: 20 }];
+    expect(brewPullsPayload({ title: "", vesselId: "", vessels: [], later: [], ingredients: both.slice(0, 2) }).lines).toMatchObject(lines);
+    const model = { ...sourced, sources, ingredients: confirmAll(both.slice(0, 2)) };
+    expect(timelineReason(model)).toBeNull();
+    expect(timelineRecordPayload(model, "bat-1")[1].actuals).toMatchObject(lines);
+  });
+  it("starts a line from every saved pull", () => {
+    const saved = brewIngredients(plan, [{ ...pull, id: "p0", lot_id: "c-1", lot_code: "C-1", bin_id: "a1", qty: 200 }, { ...pull, qty: 20 }], sources, 22).filter(row => row.materialId === "chit");
+    expect(saved.map(row => [row.key, row.lineId, row.source?.lotId, row.packs, row.loose, row.confirmed])).toEqual([
+      ["ri-chit", undefined, "c-1", "4", "0", true], ["ri-chit:1", "ri-chit", "c-2", "0", "20", true],
+    ]);
+  });
+  it("warns on Prep when the rows ask a source for more than it holds, without withholding Done pulling", () => {
+    const over = from({ ...one, packs: "21" }, "c-1"); // 1070 lb of 1000
+    expect(pullTone(over, [over], sources)).toBe("w");
+    expect(prepReason({ title: "", vesselId: "", vessels: [], later: [], sources, ingredients: [over] })).toBeNull();
+    // Stock is unknown without sources.
+    expect(pullTone(over)).toBe("ok");
+  });
+  it("names the ingredient that does not fit its source", () => {
+    const over = { ...oats, packs: "7", confirmed: true };
+    expect(timelineReason({ ...sourced, ingredients: [over, { ...hops, confirmed: true }] })).toBe("Still needed: a smaller pull or another source for Rolled Oats.");
+    expect(timelineReason({ ...sourced, sources: [], ingredients: confirmAll([oats, hops]) })).toBe("Still needed: a smaller pull or another source for 2 items.");
   });
 });
 
@@ -317,7 +415,19 @@ describe("waterAdditionRows", () => {
     const plan = { version: { batch_bbl: 15, pre_boil_bbl: 17, mash_water_gal: 400, sparge_water_gal: 250 },
       waterAdditions: [{ ...water.waterAdditions![0], qty: 120, baseUnit: "g" }, ...water.waterAdditions!.slice(1)] };
     const source = { ...gypsum, unit: "g" };
-    const { rows, reminders } = waterAdditionRows(plan, [source], 10);
+    const { rows, reminders, planned } = waterAdditionRows(plan, [source], 10);
+    expect(planned.map(row => [row.materialName, row.qty, row.unit, row.stage])).toEqual([
+      ["Gypsum", 80, "g", "mash"], ["Calcium chloride", 1.3333, "oz", "sparge"],
+      ["Kettle salt", 6.6667, "g", "kettle"], ["Lactic acid", 3.3333, "mL", "mash"],
+    ]);
+    const prepModel = { ...prep, waterAdditions: planned };
+    expect(prepReason(prepModel)).toBeNull();
+    expect(brewPullsPayload(prepModel)).toEqual(brewPullsPayload(prep));
+    const html = renderToStaticMarkup(createElement(BrewPrepView, { model: prepModel }));
+    for (const [name, amount] of [["Gypsum", "80 g planned"], ["Calcium chloride", "1.3333 oz planned"], ["Kettle salt", "6.6667 g planned"], ["Lactic acid", "3.3333 mL planned"]]) {
+      expect(html).toContain(name);
+      expect(html).toContain(amount);
+    }
     expect(rows.map(row => row.plan)).toEqual([80, 37.7994, 6.6667]);
     expect(reminders[0].qty).toBe(3.3333);
     expect(timelineRecordPayload({ ...sourced, sources: [source], ingredients: [{ ...rows[0], confirmed: true }] }, "bat-1")[1].actuals)
@@ -325,6 +435,15 @@ describe("waterAdditionRows", () => {
     expect(brewTargets(plan, 10)).toEqual({ mash: "266.67 gal", lauter: "sparge 166.67 gal · pre-boil 11.333 bbl" });
     expect(brewTargets(plan)).toEqual({ lauter: "pre-boil 17 bbl" });
     expect(plan.waterAdditions[0].qty).toBe(120);
+  });
+
+  it("marks an unscaled water plan on Prep and its printed page without blocking pulls", () => {
+    const model: BrewPrepViewModel = { ...prep, unscaledWater: true, waterAdditions: waterAdditionRows(water, [], 10).planned };
+    const html = renderToStaticMarkup(createElement(BrewPrepView, { model }));
+    expect(html).toContain("No recipe batch size: water, salts and pre-boil volume are not scaled.");
+    expect(html).toContain("40 g planned");
+    expect(prepReason(model)).toBeNull();
+    expect(brewPullsPayload(model)).toEqual(brewPullsPayload(prep));
   });
 
   it("makes each planned addition a confirmable row in its base unit, under the stage that takes it (#1508)", () => {
@@ -339,7 +458,7 @@ describe("waterAdditionRows", () => {
   });
   it("leaves an addition whose unit cannot become its base unit as a reminder", () => {
     expect(waterAdditionRows(water, [], 10).reminders.map(r => r.materialName)).toEqual(["Lactic acid"]);
-    expect(waterAdditionRows({}, [], 10)).toEqual({ rows: [], reminders: [] });
+    expect(waterAdditionRows({}, [], 10)).toEqual({ rows: [], reminders: [], planned: [] });
   });
   it("records a confirmed water row as an actual with no recipe line", () => {
     const [gyp] = waterAdditionRows(water, [gypsum], 10).rows;

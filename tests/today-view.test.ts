@@ -3,6 +3,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { TodayView } from "../components/mgr/views/today";
+import { QueueTable } from "../components/mgr/views/queue-table";
 import { todayActions, todayWorkflow, toTodayViewProps } from "../lib/mgr/today-view";
 import type { TodayItem } from "../lib/commands/today";
 import { todaySales, todayTaproom, todayWarehouse } from "./fixtures/today";
@@ -28,7 +29,7 @@ const timeZone = "America/New_York";
 describe("Today row titles", () => {
   it("keeps the queue from shrinking away on a page taller than the screen", () => {
     const html = renderToStaticMarkup(createElement(TodayView, { model: todaySales }));
-    expect(html).toMatch(/<div class="shrink-0"><div data-slot="table-container"/);
+    expect(html).toMatch(/<div class="min-w-0 shrink-0"><div data-slot="table-container"/);
   });
 
   it("names the customer beside an order number, in its own column, so the row can be acted on (#1512)", () => {
@@ -162,7 +163,7 @@ describe("Today due times", () => {
 
   it("adds no clock time to a date-only deadline such as a ship date", () => {
     const model = toTodayViewProps({ items: [{ ...item("1", "2026-10-08T04:00:00Z", "pick_due"), subjectType: "order", detail: "pick due · ships Oct 8, 2026" }], timeZone, now });
-    expect(model.rows[0]).toMatchObject({ ships: "Oct 8", detail: "", dueAt: "2026-10-08T04:00:00Z" });
+    expect(model.rows[0]).toMatchObject({ ships: "Oct 8, 2026", detail: "", dueAt: "2026-10-08T04:00:00Z" });
   });
 
   it("marks a ship or route date before the brewery's today as overdue (#993)", () => {
@@ -173,16 +174,16 @@ describe("Today due times", () => {
       { ...item("3", "2026-10-07T04:00:00Z", "submitted_order"), subjectType: "order", detail: "submitted · ships Oct 7, 2026" },
     ], timeZone, now });
     expect(model.rows.map((r) => [r.ships, r.overdue, r.warning])).toEqual([
-      ["Oct 7", true, true],
-      ["Oct 8", undefined, false],
-      ["Oct 7", true, true],
+      ["Oct 7, 2026", true, true],
+      ["Oct 8, 2026", undefined, false],
+      ["Oct 7, 2026", true, true],
     ]);
   });
 
   it("Warehouse Today draws an overdue pick row with the attention dot (#1037)", () => {
     // The test input builds this row through toTodayViewProps from a get_today item.
     const row = todayWarehouse.rows.find((r) => r.title === "ORD-0228");
-    expect(row).toMatchObject({ customer: "Hillside Tavern", state: "Pick due", overdue: true, ships: "Sep 2", amount: "$1,240.00", detail: "", verb: "Pick", warning: true, icon: "package" });
+    expect(row).toMatchObject({ customer: "Hillside Tavern", state: "Pick due", overdue: true, ships: "Sep 2, 2026", amount: "$1,240.00", detail: "", verb: "Pick", warning: true, icon: "package" });
     expect(row?.href).toBeUndefined();
   });
 
@@ -203,8 +204,8 @@ describe("Today order rows", () => {
       order("restock_due", null, "restock staged beer", 1200),
     ], timeZone, now });
     expect(model.rows.map((r) => [r.ships, r.amount, r.detail])).toEqual([
-      ["Oct 8", "$240.50", "changed after pick"],
-      ["Oct 8", "$0.00", ""],
+      ["Oct 8, 2026", "$240.50", "changed after pick"],
+      ["Oct 8, 2026", "$0.00", ""],
       [undefined, undefined, "no ship date"],
       [undefined, "$12.00", "restock staged beer"],
     ]);
@@ -235,6 +236,24 @@ describe("Sales queue context", () => {
 });
 
 describe("Today table", () => {
+  it("shares the counterparty column with suppliers and omits empty detail", () => {
+    const customer = "Three Rivers Beverage Distributing Company of Western Pennsylvania";
+    const html = renderToStaticMarkup(createElement(QueueTable, { rows: [
+      { key: "order", title: "ORD-1", customer, detail: "", verb: "Confirm" },
+      { key: "po", title: "PO-1", supplier: "Malt supplier", detail: "", verb: "Receive" },
+    ] }));
+    const headings = html.slice(0, html.indexOf("</thead>"));
+    expect(headings).toContain("Customer or supplier");
+    expect(headings).not.toContain(">Supplier<");
+    expect(headings).not.toContain(">Detail<");
+    expect(html).toContain(`title="${customer}"`);
+    expect(html).toContain("Malt supplier");
+  });
+
+  it.each(["brewer", "admin"])("opens New batch directly for %s", role => {
+    expect(todayActions([role]).find(action => action.label === "New batch")?.href).toBe("/batches?new=1");
+  });
+
   it("keeps one row per entry, with wrapping phone content and dense desktop cells", () => {
     const markup = renderToStaticMarkup(createElement(TodayView, { model: todaySales }));
     const body = markup.slice(markup.indexOf("<tbody"), markup.indexOf("</tbody>"));

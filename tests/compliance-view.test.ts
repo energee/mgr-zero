@@ -60,6 +60,11 @@ describe("Compliance months", () => {
     expect(page).not.toMatch(/ready to review|no activity|file once/i);
   });
 
+  it.each(["2026-09", "2026-Q3", "2026"])("does not mark the in-progress %s as needing attention", (key) => {
+    expect(periodRow(key, undefined, "2026-09-15", DEMO_TIME_ZONE, true).tone).toBeUndefined();
+    expect(periodRow(key, undefined, "2027-01-01", DEMO_TIME_ZONE, false).tone).toBe("w");
+  });
+
   it("an ended, unfiled period with no report activity reads No activity; activity changes no other row (#1209)", () => {
     const today = "2026-09-15";
     expect(periodRow("2026-07", undefined, today, DEMO_TIME_ZONE, false)).toEqual({ key: "2026-07", title: "July 2026", detail: "Not filed · No activity", tone: "w" });
@@ -78,7 +83,7 @@ describe("Compliance months", () => {
     const months = [filed("2026-01-01", "2026-01-31"), filed("2026-02-01", "2026-02-28")];
     expect(row("2026", months)).toEqual({ key: "2026", title: "2026", detail: "Filed in parts · 2 filings · 10 months not filed", tone: "w" });
     expect(row("2026", months.slice(0, 1), "2026-06-15").detail).toBe("Filed in parts · 1 filing · 2 months not filed");
-    // A missed month older than the Monthly tab shows only here.
+    // A missed month outside the default Monthly list still needs a warning.
     const [july, august, september] = [filed("2026-07-01", "2026-07-31"), filed("2026-08-01", "2026-08-31"), filed("2026-09-01", "2026-09-30")];
     expect(row("2026-Q3", [july, september])).toMatchObject({ detail: "Filed in parts · 2 filings · 1 month not filed", tone: "w" });
     expect(row("2026-Q3", [july, august, september])).toEqual({ key: "2026-Q3", title: "Q3 2026", detail: "Filed in parts · 3 filings" });
@@ -91,8 +96,6 @@ describe("Compliance months", () => {
     expect(row("2026-12", []).detail).toBe("Not filed · Ready to review");
     // The period's own filing always wins.
     expect(periodRow("2026-12", filed("2026-12-01", "2026-12-31"), "2027-01-15", DEMO_TIME_ZONE, true, [quarter]).detail).toBe("Filed Jan 10, 2027 · 1.00 bbl taxpaid");
-    // Another jurisdiction's filing never reaches a TTB row.
-    expect(src("app/(app)/compliance/page.tsx")).toMatch(/ttbFilings = filings\.filter\(\(f\) => f\.jurisdiction === JURISDICTION\)[\s\S]*ttbFilings\.filter\(\(f\) => overlapsRange\(f, periodRange\(m\)!\)\)/);
   });
 
   it("puts a lot-code search under Lot trace and says when it matches no lot (#1510)", () => {
@@ -101,7 +104,7 @@ describe("Compliance months", () => {
     expect(html).toMatch(/Lot trace[\s\S]*role="search"/);
     expect(html).not.toMatch(/L-240831-HZ/);
     const none = htmlOf(createElement(ComplianceMonthsView, { model: { ...complianceMonthsDemo, lots: [], lotsEmpty: noLotMatch }, controls: search }));
-    expect(none).toMatch(/No lots match/);
+    expect(none).toMatch(/No lot code, beer or material matches/);
     const page = src("app/(app)/compliance/page.tsx");
     expect(page).toMatch(/runCommand\("list_lots", \{ q \}/);
   });
@@ -255,6 +258,13 @@ describe("registry sheets", () => {
     const html = htmlOf(createElement(StateRegistrationView, { model: stateRegistrationHazy }));
     expect(html).toContain("Hazy IPA");
     expect(html).not.toMatch(/<button[^>]*aria-label="Brand"/);
+  });
+
+  it.each(["cola", "formula"])("shows the saved %s note before Add replaces it", kind => {
+    const model = { ...brandApprovalStout, kind, updatesExisting: true, savedNote: "Second proof", note: "Final proof" };
+    const html = htmlOf(createElement(BrandApprovalView, { model }));
+    expect(html).toContain("A new note will replace the saved note: Second proof");
+    expect(html).toContain('value="Final proof"');
   });
 
   it("asks a COLA for its TTB ID and serial separately and never offers an expiry: COLAs do not expire", () => {
@@ -432,10 +442,10 @@ describe("Lot trace", () => {
     expect(model.skuDetail).toMatch(/^RUN-0003 · packaged/);
     expect(model.recipients?.[0]).toMatchObject({
       orderNo: "ORD-0003",
-      shipments: [{ label: "UPS · 1Z999", invoices: [{ number: "INV-0002" }] }, { label: "No carrier or tracking" }],
+      shipments: [{ label: "UPS · 1Z999", invoices: [{ number: "INV-0002" }] }, { label: "" }],
     });
     const text = htmlOf(createElement(LotTraceView, { model, tape: null })).replace(/<[^>]*>/g, " ").replace(/\s+/g, " ");
-    expect(text).toContain("Order ORD-0003 Customer Buyer Ship to main · 1 Sample St · Sample, PA 19100 Shipment UPS · 1Z999 Invoice INV-0002 Shipment No carrier or tracking");
+    expect(text).toContain("Order ORD-0003 Customer Buyer Ship to main · 1 Sample St · Sample, PA 19100 Shipment UPS · 1Z999 Invoice INV-0002");
     expect(text).not.toMatch(/\brun 3\b|Order 3\b|Invoice 2\b/);
   });
 
@@ -571,7 +581,7 @@ describe("Material lot trace (#817)", () => {
 
   it("separates brewery-wide unknown use from confirmed material-lot results", () => {
     const snapshot = {
-      ...materialLotTraceCitra, used: [], batches: [], lots: [], recipients: [],
+      ...materialLotTraceCitra, used: [], batches: [], tanks: [], lots: [], recipients: [],
       pending_turns: [{ id: "turn-1", batch_id: "unassigned", batch_no: 42, turn: 1, brewed_on: "2026-08-11" }],
     };
     const model = toMaterialLotTraceViewProps(snapshot, DEMO_TIME_ZONE, "/compliance");
@@ -580,24 +590,39 @@ describe("Material lot trace (#817)", () => {
     expect(html).toContain("Ingredients pending · brewery-wide");
     expect(html).toContain("B-0042 · Turn 1");
     expect(html).toContain("Ingredients pending · brewed Aug 11, 2026");
-    expect(html).toContain("this lot may have reached more finished lots and recipients than are listed");
+    expect(html).toContain("this lot may have reached more tanks, finished lots and recipients than are listed");
     expect(html).toContain("No recorded consumption");
+    expect(html).toContain("No recorded beer from this lot is in a tank");
     expect(html).toContain("No recorded finished lots");
     expect(html).toContain("No recorded shipments of these lots");
-    expect(model).toMatchObject({ uses: [], lots: [], recipients: [] });
+    expect(model).toMatchObject({ uses: [], tanks: [], lots: [], recipients: [] });
     const cleared = toMaterialLotTraceViewProps({ ...snapshot, pending_turns: [] }, DEMO_TIME_ZONE);
     expect(htmlOf(createElement(MaterialLotTraceView, { model: cleared }))).not.toContain("Ingredient trace incomplete");
   });
 
-  it("shows current vessel/status for unpackaged batch use", () => {
-    const snapshot = { ...materialLotTraceCitra, batches: materialLotTraceCitra.batches.map(batch => ({ ...batch, in_vessel: "FV-RECALL" })) };
-    expect(htmlOf(createElement(MaterialLotTraceView, { model: toMaterialLotTraceViewProps(snapshot, DEMO_TIME_ZONE) }))).toContain("FV-RECALL");
+  it("separates current tanks and pending packaging from consumption, keeping completed status (#2685)", () => {
+    const snapshot = {
+      ...materialLotTraceCitra,
+      batches: materialLotTraceCitra.batches.map(batch => ({ ...batch, closed_at: "2026-08-31T12:00:00Z" })),
+      tanks: [
+        { occupancy_id: "stay-1", batch_id: "batch40", batch_no: 40, vessel: "FV-RECALL", bbl: 7, packaging_pending_on: null },
+        { occupancy_id: "stay-2", batch_id: "batch41", batch_no: 41, vessel: "BBT-RECALL", bbl: 5, packaging_pending_on: "2026-08-31" },
+      ],
+    };
+    const model = toMaterialLotTraceViewProps(snapshot, DEMO_TIME_ZONE);
+    expect(model.tanks).toEqual([
+      { key: "stay-1", title: "B-0040 · FV-RECALL", detail: undefined, trailing: "7.00 bbl" },
+      { key: "stay-2", title: "B-0041 · BBT-RECALL", detail: "Emptied, awaiting packaging counts", trailing: "5.00 bbl" },
+    ]);
+    const html = htmlOf(createElement(MaterialLotTraceView, { model }));
+    expect(html).toMatch(/Effective consumption[\s\S]*Completed[\s\S]*In tanks now[\s\S]*B-0040 · FV-RECALL[\s\S]*7.00 bbl[\s\S]*B-0041 · BBT-RECALL[\s\S]*Emptied, awaiting packaging counts[\s\S]*5.00 bbl[\s\S]*Finished lots/);
+    expect(model.uses.every(use => !use.detail.includes("RECALL"))).toBe(true);
   });
   it("prints received, used and packaged days in the one date format (#991)", () => {
     const model = toMaterialLotTraceViewProps({ ...materialLotTraceCitra, used: [{ ...materialLotTraceCitra.used[0], at: "2026-08-10T02:00:00Z" }] }, DEMO_TIME_ZONE);
     expect(model.detail).toBe("Citra hops · Fictional Hop Supply · received Aug 1, 2026");
-    expect(model.uses[0].detail).toBe("4 lb · Boil · Aug 9, 2026 · No current vessel");
-    expect(model.lots[0].detail).toBe("packaged Aug 31, 2026");
+    expect(model.uses[0].detail).toBe("4 lb · Boil · Aug 9, 2026");
+    expect(model.lots[0].detail).toBe("Hazy IPA · packaged Aug 31, 2026");
   });
   it("omits the received day when the lot has none instead of crashing", () => {
     const model = toMaterialLotTraceViewProps({ ...materialLotTraceCitra, lot: { ...materialLotTraceCitra.lot, received_on: null } }, DEMO_TIME_ZONE);

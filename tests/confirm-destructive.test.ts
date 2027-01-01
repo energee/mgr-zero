@@ -15,7 +15,9 @@ import { ConnectedAgentsView } from "../components/mgr/views/connected-agents";
 import { SquareLocationsView } from "../components/mgr/views/pos";
 import { linkedChatPeople, personalChatPreferences } from "./fixtures/chat";
 import { FileSnapshotForm } from "../components/mgr/views/file-snapshot";
-import { TeamMemberView } from "../components/mgr/views/team-controls";
+import { PendingInvitationActionsView, TeamMemberView } from "../components/mgr/views/team-controls";
+import { DeleteShipToControl } from "../components/mgr/views/delete-ship-to";
+import { RevokePortalUserControl } from "../components/mgr/views/revoke-portal-user";
 import { DeletePriceGroupControl, PriceGroupView } from "../components/mgr/views/price-group";
 import { BinView } from "../components/mgr/views/bin";
 import { DeleteChannelControl } from "../components/mgr/views/delete-channel";
@@ -41,6 +43,20 @@ describe("ConfirmDeleteControl", () => {
     expect(trigger).toContain('aria-label="Delete Wholesale"');
     expect(trigger).toMatch(/>Delete<\/button>$/);
     expect(onDelete).not.toHaveBeenCalled();
+  });
+
+  it("keeps customer row removals quiet and names the specific ship-to or invitation", () => {
+    for (const [control, name] of [
+      [createElement(DeleteShipToControl, { name: "Main St bar" }), "Delete Main St bar"],
+      [createElement(PendingInvitationActionsView, { email: "buyer@example.com" }), "Cancel invitation for buyer@example.com"],
+      [createElement(RevokePortalUserControl, { name: "buyer@example.com" }), "Remove access for buyer@example.com"],
+    ] as const) {
+      const html = renderToStaticMarkup(control);
+      const trigger = buttons(html).find(button => button.includes(`aria-label="${name}"`));
+      expect(trigger).toContain('data-variant="ghost"');
+      expect(trigger).toContain('aria-haspopup="dialog"');
+      expect(html).not.toContain('data-variant="destructive"');
+    }
   });
 
   it("draws an irreversible tone and holds the trigger closed beside the reason it names (#1122)", () => {
@@ -149,6 +165,18 @@ describe("each connection removal confirms, and says what is lost and how to und
     expect(confirmTrigger(own, "Unlink my Slack")).toContain('aria-haspopup="dialog"');
     const agents = renderToStaticMarkup(createElement(ConnectedAgentsView, { agents: [{ clientId: "c1", name: "Claude", connectedOn: "Dec 1" }], remove: vi.fn() }));
     expect(confirmTrigger(agents, "Remove Claude")).toContain('aria-haspopup="dialog"');
+  });
+
+  it("offers disconnect only for a previously connected bot if support turns setup off", () => {
+    const render = (channel: string | null) => renderToStaticMarkup(createElement(BreweryProvider, { id: "brewery", actorId: "staff" },
+      createElement(SlackBotControls, { settings: { channel, repliesEnabled: !!channel, agentEnabled: false, unanswered: [] },
+        configured: false, agentConfigured: false, defaultChannel: "", timeZone: "UTC" })));
+    expect(render(null)).toContain("Ask MGR support to turn it on.");
+    expect(render(null)).not.toMatch(/turn it off|disconnect|Slack channel ID/i);
+    const connected = render("C0123456789");
+    expect(connected).toContain("Disconnect MGR bot");
+    expect(connected).toContain("Bot replies and reactions");
+    expect(connected).not.toContain("Save bot channel");
   });
 
   it("disconnects the MGR bot only from the sheet", () => {

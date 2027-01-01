@@ -27,12 +27,12 @@ export function SkuEditForm({ sku, formatName, packageType, pools = [] }: { sku:
     target: sku.id,
     build: () => edit.input, reset,
     // Neither screen that opens this sheet shows every field. The brand page's Sells as row shows the format,
-    // price and on/off switch; the SKU list row adds the UPC and a missing keg pool. A change to the batch share
-    // or stock setting leaves both looking the same.
+    // price, on/off switch and whether it is on the portal; the SKU list row adds the UPC and a missing keg pool.
+    // A change to the batch share leaves both looking the same.
     onSuccess: () => toast.success("SKU saved"),
   });
   return (
-    <CommandForm open={form.open} onOpenChange={(open) => { if (open) reset(); form.setOpen(open); }} title={`Edit SKU · ${sku.name}`} trigger={<Button variant="outline" size="sm">Edit SKU</Button>}>
+    <CommandForm open={form.open} onOpenChange={(open) => { if (open) reset(); form.setOpen(open); }} title={`Edit SKU · ${sku.name}`} trigger={<Button variant="outline" size="sm">{E.verb("Edit SKU", sku.name)}</Button>}>
       <form onSubmit={(event) => { if (edit.reason) { event.preventDefault(); return; } void form.submit(event); }} className="flex flex-col gap-4">
         <SkuView
           // A saved SKU keeps its format, so the picker has no options to offer.

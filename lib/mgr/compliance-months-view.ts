@@ -24,14 +24,14 @@ export type ComplianceMonthsViewModel = {
   /** Shown in place of the periods when there are none; `detail` says why, under it. */
   empty?: EmptyState & { detail?: string };
   registry: ComplianceNavView;
-  /** The lots a lot-code search found; none before a search. */
+  /** The lots a lot code, beer or material search found; none before a search. */
   lots: ComplianceNavView[];
   /** Shown in place of the lots when a search matched none. */
   lotsEmpty?: EmptyState;
 };
 
-/** A lot-code search that found no lot (#1510). */
-export const noLotMatch: EmptyState = { title: "No lots match" };
+/** A lot code, beer or material search that found no lot (#1510). */
+export const noLotMatch: EmptyState = { title: "No lot code, beer or material matches" };
 
 const CADENCE_WORD: Record<Cadence, string> = { month: "monthly", quarter: "quarterly", year: "annual" };
 
@@ -58,7 +58,7 @@ function settledRow(key: string, overlapping: FilingSummary[], today: string): C
   if (!covering) {
     const parts = `Filed in parts · ${count(overlapping.length, "filing")}`;
     const unfiled = unfiledMonths(key, overlapping, today).length;
-    // The Monthly tab does not list an old unfiled month, so this row may be the only sign of it.
+    // Older unfiled months appear on Monthly only when selected.
     return unfiled ? { key, title, detail: `${parts} · ${count(unfiled, "month")} not filed`, tone: "w" } : { key, title, detail: parts };
   }
   const detail = `Covered by the ${filingPeriodLabel(covering)} filing`;
@@ -79,7 +79,7 @@ export function periodRow(key: string, filing: FilingSummary | undefined, today:
   if (!filing && overlapping.length) return settledRow(key, overlapping, today);
   const title = periodLabel(key);
   if (!filing) {
-    if (!periodOver(key, today)) return { key, title, detail: `In progress · File after the ${cadenceOf(key)} ends`, tone: "w" };
+    if (!periodOver(key, today)) return { key, title, detail: `In progress · File after the ${cadenceOf(key)} ends` };
     return { key, title, detail: `Not filed · ${active ? "Ready to review" : "No activity"}`, tone: "w" };
   }
   const filed = filing.filed_at ? `Filed ${formatDate(filing.filed_at, timeZone)}` : "Filed";

@@ -29,15 +29,17 @@ import {
   type OutboxAttempt,
 } from "@/lib/composer/outbox";
 import { formatGravity, type GravityUnit } from "@/lib/mgr/gravity-unit";
-import { readingValidation } from "@/lib/mgr/fermentation-reading-view";
+import { readingTimeError, readingValidation } from "@/lib/mgr/fermentation-reading-view";
 import type { StaffRole } from "@/lib/commands/registry";
 import { dateTimeInput, dateTimeInputInstant } from "@/lib/date-format";
 
-export function ReadingForm({ occupancyId, identity, unit, timeZone, roles, prior, priorAt, overdueSince, openByDefault = false, returnHref, nextHref }: {
+export function ReadingForm({ occupancyId, identity, unit, timeZone, startedAt, roles, prior, priorAt, overdueSince, openByDefault = false, returnHref, nextHref }: {
   occupancyId: string;
   identity: FermentationReadingIdentity;
   unit: GravityUnit;
   timeZone: string;
+  /** When the tank took this beer. */
+  startedAt: string;
   roles: readonly StaffRole[];
   prior?: Partial<Pick<FermentationReadingValues, "tempF" | "gravity" | "ph">>;
   priorAt?: string;
@@ -68,7 +70,8 @@ export function ReadingForm({ occupancyId, identity, unit, timeZone, roles, prio
   // Set from the submit button that sent the form: Save and next tank goes on to nextHref once the reading is sent.
   const goNext = useRef(false);
   const values = { observedAt, tempF, gravity, ph, note };
-  const validation = readingValidation(values, unit);
+  const timeError = readingTimeError(observedAt, { timeZone, startedAt, instant: observationInstant });
+  const validation = readingValidation(values, unit, timeError);
   const initializeObservation = useCallback(() => {
     const instant = new Date().toISOString();
     setObservedAt(dateTimeInput(instant, timeZone));
@@ -220,7 +223,7 @@ export function ReadingForm({ occupancyId, identity, unit, timeZone, roles, prio
       open={open}
       onOpenChange={setOpen}
       title="Reading"
-      footer={E.pin(<FermentationReadingActionsView formId={formId} values={values} unit={unit} recovery={recovery} roles={roles} busy={submitting} next={Boolean(nextHref)} onFix={startFix} onDiscard={discardAttempt} />, READING_PIN)}
+      footer={E.pin(<FermentationReadingActionsView formId={formId} values={values} unit={unit} timeError={timeError} recovery={recovery} roles={roles} busy={submitting} next={Boolean(nextHref)} onFix={startFix} onDiscard={discardAttempt} />, READING_PIN)}
     >
       <FermentationReadingView
         formId={formId}
@@ -231,6 +234,7 @@ export function ReadingForm({ occupancyId, identity, unit, timeZone, roles, prio
         prior={prior}
         priorAt={priorAt}
         overdueSince={overdueSince}
+        timeError={timeError}
         locked={attempt !== null}
         busy={submitting}
         error={error}

@@ -131,6 +131,8 @@ export type FieldControls = Pick<React.InputHTMLAttributes<HTMLInputElement>, "i
   /** −/+ and the arrow keys move a number field by its own `step`, not by one: for a range so narrow that one jumps
    *  across it (a malt's extract potential, 1 to 1.05). Only E.edit's number type reads it. */
   fineStep?: boolean;
+  /** Where a blank number starts stepping; null keeps it blank until typed. Undefined preserves the usual zero start. */
+  startingValue?: number | null;
   /** What is wrong with the value, shown under the field (#1121). The field is
    *  marked invalid; pass `id` too, so the message (`${id}-error`) is linked.
    *  Pass it once the user has left the field (`onBlur`), not while typing. */
@@ -167,7 +169,7 @@ const withHelp = (name: ReactNode, help: ReactNode, className?: string) =>
   help ? <div data-help className={cn("flex items-center gap-1", className)}>{name}{help}</div> : name;
 
 /** A field's label, and the ⓘ for its `help`. */
-const fieldLabel = (label: string, help: ReactNode, attributes?: React.ComponentProps<typeof FieldLabel>) =>
+export const fieldLabel = (label: string, help: ReactNode, attributes?: React.ComponentProps<typeof FieldLabel>) =>
   withHelp(<FieldLabel {...attributes}>{label}</FieldLabel>, help && E.help(help, `About ${label}`));
 
 /** The empty note under a picker, outside the control, so a disabled or
@@ -214,8 +216,8 @@ export const E = {
   },
   /** A group heading, larger than `ttl`: the beer over its formats on Confirm order, the ship date on Pick sheet, the one Gravity unit section on Units. Both render h2, so the `ttl`s after it sit beside it in the outline. */
   group: (t: React.ReactNode, help?: React.ReactNode) => withHelp(<h2 className={cn("text-base font-semibold", !help && "mt-3")}>{t}</h2>, help, "mt-3"),
-  /** `id` makes the title an anchor; scroll-m keeps it clear of the sticky header. `help` (E.help) sits beside it. */
-  ttl: (t: React.ReactNode, id?: string, help?: React.ReactNode) => withHelp(<h2 id={id} className={cn("text-sm font-medium text-muted-foreground", !help && "mt-2", id && "scroll-m-20")}>{t}</h2>, help, "mt-2"),
+  /** `id` makes the title an anchor: scroll-m keeps it clear of the sticky header, and the tabIndex lets focus follow a link to it. `help` (E.help) sits beside it. */
+  ttl: (t: React.ReactNode, id?: string, help?: React.ReactNode) => withHelp(<h2 id={id} tabIndex={id ? -1 : undefined} className={cn("text-sm font-medium text-muted-foreground", !help && "mt-2", id && "scroll-m-20")}>{t}</h2>, help, "mt-2"),
   /** `icon` says which kind of thing a row is — only in lists that mix kinds
    * (Today, search); a homogeneous list gets none (docs/plans/hugeicons.md §3). */
   /** No box (#909 §2E): the row's text sits flush with the column's headings
@@ -381,7 +383,7 @@ export const E = {
   edit: (label: string, value: string, type: React.HTMLInputTypeAttribute = "text", suggestions?: string[], controls?: FieldControls) => {
     // `error` is drawn under the field (fieldError), never passed to the input.
     // eslint-disable-next-line @typescript-eslint/no-unused-vars
-    const { onChange, hideLabel, compact, fineStep, error: _error, note, help, ...rest } = controls ?? {};
+    const { onChange, hideLabel, compact, fineStep, startingValue, error: _error, note, help, ...rest } = controls ?? {};
     const error = fieldError(controls);
     const noteId = typeof note === "string" && rest.id && !error.message ? `${rest.id}-note` : undefined;
     const message = error.message ?? (typeof note === "string" ? <FieldDescription id={noteId}>{note}</FieldDescription> : note);
@@ -394,7 +396,7 @@ export const E = {
       return (
         <Field data-disabled={attributes.disabled} data-invalid={attributes["aria-invalid"]} className={hideLabel || compact ? undefined : "max-md:[&_[data-slot=button-group]]:w-full"}>
           {!hideLabel && fieldLabel(label, help, { htmlFor: attributes.id, className: compact ? "font-normal text-muted-foreground text-xs" : undefined })}
-          {E.stq(Number(value) || 0, label, { ...attributes, value, onChange, compact, fineStep, step: controls?.step ?? "any", required: controls?.required ?? false })}
+          {E.stq(Number(value) || 0, label, { ...attributes, value, onChange, compact, fineStep, startingValue, step: controls?.step ?? "any", required: controls?.required ?? false })}
           {message}
         </Field>
       );
@@ -448,7 +450,7 @@ export const E = {
    *  trigger shows its label as the muted placeholder with a "Tab" hint (hidden under a coarse pointer, which has no
    *  Tab key), a plain Tab on the trigger picks it, and its option in the open list reads "Hop · suggested".
    *  It needs `id`, which names its screen-reader line (`${id}-suggestion`); without an id it is ignored. */
-  pick: (label: string, value: string, options: (string | { value: string; label: string; disabled?: boolean })[], controls?: FieldControls & { forward?: boolean; displayValue?: ReactNode; description?: ReactNode; empty?: PickEmpty; inline?: boolean; suggestion?: { value: string; label: string } }) => {
+  pick: (label: string, value: string, options: readonly (string | { value: string; label: string; disabled?: boolean })[], controls?: FieldControls & { forward?: boolean; displayValue?: ReactNode; description?: ReactNode; empty?: PickEmpty; inline?: boolean; suggestion?: { value: string; label: string } }) => {
     const empty = controls?.empty && !options.some((o) => (typeof o === "string" ? o : o.value) !== "") ? controls.empty : undefined;
     const emptyId = empty && controls?.id ? `${controls.id}-empty` : undefined;
     const suggestion = controls?.suggestion && controls.id && value === "" ? controls.suggestion : undefined;

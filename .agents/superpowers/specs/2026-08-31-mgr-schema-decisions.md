@@ -18,7 +18,7 @@ Enums stay conservative: adding a value later is one line; a wrong one is foreve
 | Material lots | Per-material `lot_tracked` flag. A tracked material's movements must name a lot, except an opening balance; an untracked one's must not | Trigger-enforced `material_movements.lot_id` |
 | Consumption | Actual lots at brew time where tracked | Brew-day use names the lot it drew |
 | Tax | QuickBooks computes | No tax tables; invoices store QuickBooks totals after sync |
-| Recipes | Immutable versions; amounts per bbl, scaled at brew time | `recipes`, `recipe_versions`, `recipe_ingredients` |
+| Recipes | Immutable versions; scale from the original total and volume for packs and totals, otherwise from the rate per bbl | `recipes`, `recipe_versions`, `recipe_ingredients` |
 | Pricing | No per-SKU or per-customer price in the grid, which replaced the original price lists (`2026-09-07-mgr-pricing-grid-naming.md`). A Square menu may override one beer's pour price | `channel_prices`, `pos_menu_lines.price_override_cents` |
 | POS | Per-item sales lines from Square | `pos_connections`, `pos_sales`; unmapped items are flagged |
 | Filings | Store the filed snapshot | `report_filings`; the ledger stays recomputable |

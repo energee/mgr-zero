@@ -73,7 +73,7 @@ export function ContractView({ model, controls = {}, messages, footer, remove }:
       <ContractSelect id={`${id}-vendor`} label="Vendor" value={model.vendorId} options={model.vendorOptions} onChange={controls.vendorId} empty={NO_VENDORS} />
       <ContractSelect id={`${id}-material`} label="Material" value={model.materialId} options={model.materialOptions} onChange={controls.materialId} empty={noMaterialsPick("/materials")} />
       {E.inline(
-        E.edit("Contract quantity", model.quantity, "number", undefined, { id: `${id}-quantity`, onChange: controls.quantity, onBlur: () => touched.touch(QUANTITY), error: touched.shown(QUANTITY) ? quantityError : undefined, required: Boolean(controls.quantity), min: 0, step: "any", note: "In purchase units." }),
+        E.edit("Contract quantity", model.quantity, "number", undefined, { id: `${id}-quantity`, onChange: controls.quantity, onBlur: () => touched.touch(QUANTITY), error: touched.shown(QUANTITY) ? quantityError : undefined, required: Boolean(controls.quantity), min: 0, step: "any", note: model.purchaseUom ? `In ${model.purchaseUom}.` : "In purchase units." }),
         E.edit("Unit cost ($) · optional", model.unitCost, "number", undefined, { id: `${id}-cost`, onChange: controls.unitCost, onBlur: () => touched.touch(UNIT_COST), error: touched.shown(UNIT_COST) ? costError : undefined, min: 0, note: "Saved to the nearest cent." }),
       )}
       {model.received && E.fld("Received", model.received)}

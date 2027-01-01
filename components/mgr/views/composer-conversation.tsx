@@ -24,7 +24,7 @@ export function ComposerConversationView({ messages, activity, error, onRetry, o
 }) {
   return (
     <section aria-label="MGR conversation" className="flex min-h-0 flex-1 flex-col overflow-hidden">
-      <header className="flex shrink-0 flex-wrap items-center justify-between gap-2 px-1 py-2">
+      <header className="flex shrink-0 flex-wrap items-center justify-between gap-2 px-1 py-2 print:hidden">
         <p className="w-full text-xs text-muted-foreground">Answers use your brewery data and permissions.</p>
         {chats?.length ? <div className="min-w-0 flex-1">
           {E.pick("Recent chats", conversationId ?? "", chats, { hideLabel: true, displayValue: "Recent chats", placeholder: "Recent chats", disabled: !onSelect, onChange: onSelect })}

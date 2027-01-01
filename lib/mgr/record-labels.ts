@@ -41,9 +41,11 @@ const transferName = (row: Row) => `${trfNo(row.transfer_no as number)} · ${nam
 const RECIPE = "name, brand:brands(name, alias)";
 const recipeName = (row: Row) => recipeTitle(row as TitledRecipe);
 const recipeVersionName = (row: Row) => `${recipeName(row.recipes as Row)} v${row.version}`;
-// A label has no brewery to ask for its time zone or gravity unit, so a reading shows UTC and °P.
-const READING = `id, at, temp_f, gravity_plato, ph, note, batches(${BATCH})`;
-const readingName = (row: Row) => `${formatDateTime(row.at as string, "UTC")} UTC: ${formatVesselReading(row as VesselReading, "plato")} on ${batchName(row.batches as Row)}`;
+const READING = `id, at, temp_f, gravity_plato, ph, note, breweries(timezone), batches(${BATCH})`;
+const readingName = (row: Row) => {
+  const { timezone } = row.breweries as { timezone: string };
+  return `${formatDateTime(row.at as string, timezone)}: ${formatVesselReading(row as VesselReading, "plato")} on ${batchName(row.batches as Row)}`;
+};
 const countName = (row: Row) => `count at ${name(row.locations)} on ${date(row.counted_on)}`;
 
 export const RECORD_LABELS = {
@@ -83,7 +85,7 @@ export const RECORD_LABELS = {
   // Lines and other rows that live on a document.
   order_line: { table: "order_lines", select: `id, skus(${SKU}), orders(${ORDER})`, label: row => `${skuName(row)} on ${orderName(row.orders as Row)}` },
   invoice_line: { table: "invoice_lines", select: `id, description, invoices(${INVOICE})`, label: row => `${row.description} on ${invoiceName(row.invoices as Row)}` },
-  po_line: { table: "purchase_order_lines", select: `id, materials(name), purchase_orders(${PO})`, label: row => `${name(row.materials)} on ${poName(row.purchase_orders as Row)}` },
+  po_line: { table: "purchase_order_lines", select: `id, materials(name, purchase_uom), purchase_orders(${PO})`, label: row => `${name(row.materials)} on ${poName(row.purchase_orders as Row)}` },
   stock_transfer_line: {
     table: "stock_transfer_lines", select: `id, skus(${SKU}), materials(name), keg_pools(name), stock_transfers(${TRANSFER})`,
     label: row => `${skuName(row) || name(row.materials) || name(row.keg_pools)} on ${transferName(row.stock_transfers as Row)}`,

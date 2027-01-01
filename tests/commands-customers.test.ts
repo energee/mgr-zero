@@ -165,6 +165,23 @@ describe("customer CRUD", () => {
 });
 
 describe("customer pricing authority", () => {
+  it("compares only the reviewed channel and replays a completed assignment before checking again", async () => {
+    const pm = await makeStaffCtx(b.id, "pricing_manager");
+    const account = { name: "Example Shop", type: "retailer", state: "PA", saleChannelId: wholesale };
+    const { id } = await runCommand("upsert_customer", account, ctx) as { id: string };
+    const retail = await channelId(b.id, "DTC");
+    const input = { customerId: id, saleChannelId: retail, expected: { sale_channel_id: wholesale } };
+    await runCommand("upsert_customer", { ...account, id, paymentTerms: "net15" }, ctx);
+    const execution = { requestId: crypto.randomUUID(), correlationId: crypto.randomUUID() };
+    const saved = await runCommand("set_customer_sale_channel", input, pm, execution);
+    expect(saved).toMatchObject({ sale_channel_id: retail, payment_terms: "net15" });
+    await expect(runCommand("set_customer_sale_channel", { ...input, saleChannelId: wholesale }, ctx))
+      .rejects.toMatchObject({ status: 409, message: "This customer was changed after you opened it. Reload the page, then make your change again." });
+    expect(await runCommand("get_customer", { customerId: id }, ctx)).toMatchObject({ customer: { sale_channel_id: retail } });
+    expect(await runCommand("set_customer_sale_channel", input, pm, execution)).toEqual(saved);
+    await expect(runCommand("set_customer_sale_channel", { ...input, expected: { sale_channel_id: retail } }, pm, execution)).rejects.toMatchObject({ status: 409 });
+  });
+
   it("allows Pricing Manager creation and isolated channel edits, but no account or ship-to edits", async () => {
     const pm = await makeStaffCtx(b.id, "pricing_manager");
     const input = { name: `Pricing account ${crypto.randomUUID()}`, alias: "Pricing alias", type: "retailer", state: "PA", saleChannelId: wholesale, paymentTerms: "net15", taxTreatment: "export", releaseDelayDays: 5, releaseSharePct: 12.5 };

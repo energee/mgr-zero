@@ -10,6 +10,8 @@ import "@/lib/commands/all";
 import { searchColasByPermit, type ColaRecord } from "@/lib/ttb/colas";
 import { STAFF_ROLES } from "@/lib/mgr/enums";
 import { breweryDate } from "@/lib/date-format";
+import { toMaterialLotTraceViewProps, type MaterialLotTraceSnapshot } from "@/lib/mgr/material-lot-trace-view";
+import { toLotTraceViewProps, type LotTraceSnapshot } from "@/lib/mgr/lot-trace-view";
 
 // The TTB client is stubbed: tests never reach ttbonline.gov.
 vi.mock("@/lib/ttb/colas", async (orig) => ({ ...(await orig<typeof import("@/lib/ttb/colas")>()), searchColasByPermit: vi.fn() }));
@@ -485,6 +487,91 @@ describe("generate_compliance_report", () => {
     expect(first.lines.find(line => line.class === "can")!.in).toBe(18);
   });
 
+  it("blocks missing opening stock and stock entered before the books open, then files with the correct basis (#2682)", async () => {
+    const brewery = await makeBrewery();
+    const owner = await makeStaffCtx(brewery.id);
+    const { skuId } = await seedCatalog(brewery.id, { packageType: "keg", bblPerUnit: 0.5 });
+    const location = await seedLocation(brewery.id);
+    const wholesale = await channelId(brewery.id, "Wholesale");
+    const base = { brewery_id: brewery.id, sku_id: skuId, location_id: location.id, bin_id: location.binId, created_by: owner.userId };
+    insertFixture("inventory_movements", {
+      ...base, qty: -10, type: "sale_removal", sale_channel_id: wholesale, tax_treatment: "taxable", dest_state: "PA", created_at: "2026-11-12T12:00:00Z",
+    });
+    const period = { jurisdiction: "TTB", periodStart: "2026-11-01", periodEnd: "2026-11-30" };
+    const missing = await runCommand("generate_compliance_report", period, owner) as Report;
+    expect(missing.figures.lines.find(line => line.class === "keg")).toMatchObject({ begin: 0, in: 0, out: 5, end: -5 });
+    expect(missing.figures.balances).toBe(false);
+    expect(missing.warnings).toEqual(["keg has negative stock"]);
+    await expect(runCommand("file_compliance_report", period, owner)).rejects.toThrow(/keg has negative stock/);
+
+    insertFixture("inventory_movements", { ...base, qty: 30, type: "opening_balance", created_at: "2026-10-30T12:00:00Z" });
+    await runCommand("set_books_opened_on", { booksOpenedOn: "2026-11-01" }, owner);
+    const blocked = await runCommand("generate_compliance_report", period, owner) as Report;
+    expect(blocked.figures.lines.find(line => line.class === "keg")).toMatchObject({ begin: 0, in: 0, out: 5, end: -5 });
+    expect(blocked.figures.balances).toBe(false);
+    expect(blocked.warnings).toEqual(["keg has negative stock"]);
+    await expect(runCommand("file_compliance_report", period, owner)).rejects.toThrow(/keg has negative stock/);
+    const requestId = crypto.randomUUID();
+    const direct = await owner.db.rpc("file_compliance_report", {
+      p_brewery: brewery.id, p_jurisdiction: "TTB", p_start: period.periodStart,
+      p_end: period.periodEnd, p_note: null, p_request_id: requestId,
+    });
+    expect(direct.error?.message).toMatch(/keg has negative stock/);
+    expect(sql(`select count(*) from report_filings where brewery_id='${brewery.id}'`)).toEqual(["0"]);
+    expect(sql(`select count(*) from private.command_requests where actor_id='${owner.userId}' and request_id='${requestId}'`)).toEqual(["0"]);
+
+    await runCommand("set_books_opened_on", { booksOpenedOn: "2026-10-30" }, owner);
+    const corrected = await runCommand("generate_compliance_report", period, owner) as Report;
+    expect(corrected.figures.lines.find(line => line.class === "keg")).toMatchObject({ begin: 15, in: 0, out: 5, end: 10 });
+    expect(corrected.figures.balances).toBe(true);
+    expect(corrected.warnings).toEqual([]);
+    const filed = await runCommand("file_compliance_report", period, owner) as { id: string; figures: Report["figures"] };
+    expect(filed.figures).toEqual(corrected.figures);
+
+    // Corrections must record a bad basis as well as its remedy, without rewriting the filed figures.
+    for (const [expectedBooksOpenedOn, booksOpenedOn] of [["2026-10-30", "2026-11-01"], ["2026-11-01", "2026-10-30"]]) {
+      await runCommand("correct_reporting_basis", { expectedBooksOpenedOn, booksOpenedOn, reason: "Review opening stock reporting basis" }, owner);
+    }
+    const amendments = sql(`select concat_ws('|', old_figures->>'balances', new_figures->>'balances')
+      from report_basis_amendments where filing_id='${filed.id}'`);
+    expect(amendments.sort()).toEqual(["false|true", "true|false"]);
+    expect((await owner.db.from("report_filings").select("figures").eq("id", filed.id).single().throwOnError()).data?.figures).toEqual(filed.figures);
+    expect(sql(`select count(*) from inventory_movements where brewery_id='${brewery.id}'`)).toEqual(["2"]);
+  });
+
+  it.each(["keg", "can", "bottle"] as const)("blocks a negative %s beginning even when ending stock is positive and books have no start date (#2682)", async packageType => {
+    const brewery = await makeBrewery();
+    const owner = await makeStaffCtx(brewery.id);
+    const { skuId } = await seedCatalog(brewery.id, { packageType, bblPerUnit: 0.5 });
+    const location = await seedLocation(brewery.id);
+    const base = { brewery_id: brewery.id, sku_id: skuId, location_id: location.id, bin_id: location.binId, created_by: owner.userId };
+    insertFixture("inventory_movements", [
+      { ...base, qty: -2, type: "adjustment", occurred_on: "2025-08-31" },
+      { ...base, qty: 4, type: "production_in", occurred_on: "2025-09-01" },
+    ]);
+    const report = await runCommand("generate_compliance_report", PERIOD, owner) as Report;
+    expect(report.figures.lines.find(line => line.class === packageType)).toMatchObject({ begin: -1, in: 2, out: 0, end: 1 });
+    expect(report.figures.balances).toBe(false);
+    expect(report.warnings).toEqual([`${packageType} has negative stock`]);
+    await expect(runCommand("file_compliance_report", PERIOD, owner)).rejects.toThrow(/has negative stock/);
+  });
+
+  it("allows a negative eight-decimal stock tail that rounds to zero in both Begin and End (#2682)", async () => {
+    const brewery = await makeBrewery();
+    const owner = await makeStaffCtx(brewery.id);
+    const { skuId } = await seedCatalog(brewery.id, { packageType: "keg", bblPerUnit: 0.00000001 });
+    const location = await seedLocation(brewery.id);
+    insertFixture("inventory_movements", {
+      brewery_id: brewery.id, sku_id: skuId, location_id: location.id, bin_id: location.binId,
+      created_by: owner.userId, qty: -1, type: "adjustment", occurred_on: "2025-08-31",
+    });
+    const report = await runCommand("generate_compliance_report", PERIOD, owner) as Report;
+    expect(report.figures.lines.find(line => line.class === "keg")).toMatchObject({ begin: 0, in: 0, out: 0, end: 0 });
+    expect(report.figures.balances).toBe(true);
+    expect(report.warnings).toEqual([]);
+    expect(await runCommand("file_compliance_report", PERIOD, owner)).toMatchObject({ figures: report.figures });
+  });
+
   it("cross-foots every package class from the ledger and keys removals by frozen tax treatment", async () => {
     const r = await runCommand("generate_compliance_report", PERIOD, sales) as Report;
     const by = Object.fromEntries(r.figures.lines.map((l) => [l.class, l]));
@@ -732,25 +819,129 @@ describe("material lot recall (#817)", () => {
     const line = (await admin.from("order_lines").select("id").eq("order_id", order.order_id).single().throwOnError()).data!;
     await runCommand("record_pick", { orderId: order.order_id, picks: [{ lineId: line.id, qty: 2 }] }, owner);
     await runCommand("ship_order", { orderId: order.order_id, ship: [{ lineId: line.id, qty: 2, sources: [{ binId: location.binId, lotId: lot.id, qty: 2 }] }] }, owner);
-    return { brewery, owner, location, materialId, materialLot, batch, actual, brewed, second, lot, order };
+    return { brewery, owner, location, materialId, materialLot, batch, actual, brewed, second, lot, order, cat };
   }
+
+  it("lists every affected tank through batch transfers and splits, once per stay (#2685)", async () => {
+    const { brewery, owner, materialLot, batch, brewed, lot, order } = await shippedBrew(false);
+    await admin.from("material_lots").update({ lot_code: "TANK-RECALL-2685" }).eq("id", materialLot.id).throwOnError();
+    const target = await runCommand("upsert_vessel", { name: "Recall transferred brite", kind: "brite", capacityBbl: 10 }, owner) as { id: string };
+    const nextBatch = await runCommand("schedule_batch", { plannedOn: breweryDate(brewery.timezone), plannedBbl: 2 }, owner) as { id: string };
+    const moved = await runCommand("record_cellar_transfer", {
+      fromOccupancyId: brewed.occupancy.id, toVesselId: target.id, toBatchId: nextBatch.id, volumeBbl: 2, lossBbl: 0,
+    }, owner) as { to_occupancy: { id: string } };
+    const splitTank = await runCommand("upsert_vessel", { name: "Recall split brite", kind: "brite", capacityBbl: 10 }, owner) as { id: string };
+    const split = await runCommand("record_cellar_transfer", {
+      fromOccupancyId: moved.to_occupancy.id, toVesselId: splitTank.id, volumeBbl: 0.5, lossBbl: 0,
+    }, owner) as { to_occupancy: { id: string } };
+    const trace = () => runCommand("trace_material_lot", { materialLotId: materialLot.id }, owner) as Promise<{
+      tanks: { occupancy_id: string; batch_id: string; vessel: string; bbl: number; packaging_pending_on: string | null }[];
+      lots: { id: string }[]; recipients: { id: string }[];
+    }>;
+    expect((await trace()).tanks).toEqual(expect.arrayContaining([
+      expect.objectContaining({ occupancy_id: brewed.occupancy.id, batch_id: batch.id, vessel: "FV recall", bbl: 3 }),
+      expect.objectContaining({ occupancy_id: moved.to_occupancy.id, batch_id: nextBatch.id, vessel: "Recall transferred brite", bbl: 1.5 }),
+      expect.objectContaining({ occupancy_id: split.to_occupancy.id, batch_id: nextBatch.id, vessel: "Recall split brite", bbl: 0.5 }),
+    ]));
+    expect((await trace()).tanks.map(tank => tank.occupancy_id).sort()).toEqual([brewed.occupancy.id, moved.to_occupancy.id, split.to_occupancy.id].sort());
+    const emptiedOn = breweryDate(brewery.timezone);
+    await runCommand("release_tank_for_packaging", { occupancyId: split.to_occupancy.id, emptiedOn, confirmInTankBbl: 0.5 }, owner);
+    expect(await trace()).toMatchObject({
+      tanks: expect.arrayContaining([expect.objectContaining({ occupancy_id: split.to_occupancy.id, bbl: 0.5, packaging_pending_on: emptiedOn })]),
+      lots: [{ id: lot.id }], recipients: [{ id: order.order_id }],
+    });
+    const sales = await makeStaffCtx(brewery.id, "sales");
+    expect(await runCommand("trace_material_lot", { materialLotId: materialLot.id }, sales)).toEqual(await trace());
+  });
+
+  it("limits a dry hop to its own tank and transfers at or after the addition (#2685)", async () => {
+    const { brewery, owner, location, materialId, batch, brewed } = await shippedBrew(false);
+    const transfer = async (name: string, volumeBbl: number) => {
+      const vessel = await runCommand("upsert_vessel", { name, kind: "brite", capacityBbl: 10 }, owner) as { id: string };
+      return runCommand("record_cellar_transfer", { fromOccupancyId: brewed.occupancy.id, toVesselId: vessel.id, volumeBbl, lossBbl: 0 }, owner) as Promise<{ to_occupancy: { id: string } }>;
+    };
+    const before = await transfer("Before dry hop", 2);
+    const dryHopLot = await ins("material_lots", { brewery_id: brewery.id, material_id: materialId, lot_code: "TANK-DRY-HOP-2685" });
+    await seedMovement(brewery.id, { materialId, locationId: location.id, binId: location.binId, lotId: dryHopLot.id, qty: 4, createdBy: owner.userId });
+    await runCommand("record_batch_addition", { batchId: batch.id, occupancyId: brewed.occupancy.id, materialId, stage: "dry_hop", locationId: location.id, binId: location.binId, lotId: dryHopLot.id, qty: 1 }, owner);
+    const trace = () => runCommand("trace_material_lot", { materialLotId: dryHopLot.id }, owner) as Promise<{ tanks: { occupancy_id: string; bbl: number }[]; lots: unknown[]; recipients: unknown[] }>;
+    expect((await trace()).tanks).toEqual([expect.objectContaining({ occupancy_id: brewed.occupancy.id, bbl: 3 })]);
+    const after = await transfer("After dry hop", 1);
+    const recalled = await trace();
+    expect(recalled.tanks).toEqual(expect.arrayContaining([
+      expect.objectContaining({ occupancy_id: brewed.occupancy.id, bbl: 2 }),
+      expect.objectContaining({ occupancy_id: after.to_occupancy.id, bbl: 1 }),
+    ]));
+    expect(recalled.tanks.map(tank => tank.occupancy_id).sort()).toEqual([brewed.occupancy.id, after.to_occupancy.id].sort());
+    expect(recalled.tanks.map(tank => tank.occupancy_id)).not.toContain(before.to_occupancy.id);
+    expect(recalled.lots).toEqual([]);
+    expect(recalled.recipients).toEqual([]);
+  });
+
+  it("replaces a pending tank with its finished lot when packaging counts arrive; packaging materials name no tank (#2685)", async () => {
+    const { brewery, owner, location, materialLot, brewed, cat, lot, order } = await shippedBrew(false);
+    const materialId = await seedMaterial(brewery.id, { name: "Recall keg caps", category: "packaging", uom: "each", lotTracked: true });
+    const caps = await ins("material_lots", { brewery_id: brewery.id, material_id: materialId, lot_code: "TANK-CAPS-2685" });
+    await seedMovement(brewery.id, { materialId, locationId: location.id, binId: location.binId, lotId: caps.id, qty: 20, type: "receipt", createdBy: owner.userId });
+    await admin.from("format_bom").insert({ brewery_id: brewery.id, material_id: materialId, format_id: cat.formatId, qty_per_unit: 1 }).throwOnError();
+    const packagedOn = breweryDate(brewery.timezone);
+    const run = await runCommand("schedule_packaging_run", { brandId: cat.brandId, plannedOn: packagedOn, occupancyId: brewed.occupancy.id, outputs: [{ skuId: cat.skuId, qtyPlanned: 10 }] }, owner) as { id: string };
+    await runCommand("update_packaging_run", { runId: run.id, startedAt: new Date().toISOString() }, owner);
+    await runCommand("release_tank_for_packaging", { occupancyId: brewed.occupancy.id, emptiedOn: packagedOn, confirmInTankBbl: 5 }, owner);
+    const trace = () => runCommand("trace_material_lot", { materialLotId: materialLot.id }, owner) as Promise<{ tanks: { occupancy_id: string; packaging_pending_on: string | null }[]; lots: { id: string }[]; recipients: { id: string }[] }>;
+    expect((await trace()).tanks).toEqual([expect.objectContaining({ occupancy_id: brewed.occupancy.id, packaging_pending_on: packagedOn })]);
+    const lateInput = { occupancyId: brewed.occupancy.id, brandId: cat.brandId, outputs: [{ skuId: cat.skuId, qtyActual: 10 }], packagedOn };
+    const plan = await runCommand("get_late_packaging_plan", lateInput, owner) as { reviewKey: string };
+    await runCommand("record_late_packaging", {
+      ...lateInput, reviewKey: plan.reviewKey, reason: "Final packaging counts received", lotCode: "RECALL-COUNTS",
+      locationId: location.id, binId: location.binId,
+      actuals: [{ materialId, locationId: location.id, binId: location.binId, lotId: caps.id, used: 10, loss: 0, unused: 0 }],
+    }, owner);
+    const finished = (await admin.from("lots").select("id").eq("packaging_run_id", run.id).single().throwOnError()).data!;
+    const recalled = await trace();
+    expect(recalled.tanks).toEqual([]);
+    expect(recalled.lots.map(row => row.id).sort()).toEqual([lot.id, finished.id].sort());
+    expect(recalled.recipients.map(row => row.id)).toEqual([order.order_id]);
+    expect(await runCommand("trace_material_lot", { materialLotId: caps.id }, owner)).toMatchObject({ tanks: [], lots: [{ id: finished.id }], recipients: [] });
+  });
 
   it("traces a consumed hop lot through every brew turn to a packaged lot and recipient", async () => {
     const { brewery, owner, location, materialId, materialLot, batch, brewed, lot, order } = await shippedBrew(false);
-    const trace = await runCommand("trace_material_lot", { materialLotId: materialLot.id }, owner) as { batches: { id: string }[]; lots: { id: string }[]; recipients: { id: string }[]; used: { qty: number }[]; on_hand: number };
+    const trace = await runCommand("trace_material_lot", { materialLotId: materialLot.id }, owner) as MaterialLotTraceSnapshot;
     expect(trace.batches.map(b => b.id)).toEqual([batch.id]);
     expect(trace.lots.map(l => l.id)).toEqual([lot.id]);
     expect(trace.recipients.map(r => r.id)).toEqual([order.order_id]);
+    expect(trace.lots[0].brand).toBe("Recall pale");
+    expect(trace.movements).toEqual([expect.objectContaining({ type: "sale_removal", qty: -2, ref: order.order_id, lot_code: "RECALL-LOT", sku: "Recall keg" })]);
+    expect(toMaterialLotTraceViewProps(trace, brewery.timezone).recipients[0].received[0]).toContain("2 × Recall keg");
     expect(trace.used.reduce((total, use) => total + Number(use.qty), 0)).toBe(4);
     expect(Number(trace.on_hand)).toBe(16);
     const reverse = await runCommand("trace_lot", { lotId: lot.id }, owner) as { ingredients: { lot_id: string; qty: number }[] };
     expect(reverse.ingredients).toContainEqual(expect.objectContaining({ lot_id: materialLot.id, qty: 4 }));
     const sales = await makeStaffCtx(brewery.id, "sales");
     expect((await runCommand("search_entities", { q: "H-77", kinds: ["material_lot"] }, sales) as { id: string }[]).map(r => r.id)).toEqual([materialLot.id]);
+    for (const q of ["call hop", "77"]) {
+      expect((await runCommand("search_entities", { q, kinds: ["material_lot"] }, sales) as { id: string }[]).map(r => r.id)).toEqual([materialLot.id]);
+    }
+    expect((await runCommand("list_material_lots", { materialId }, owner) as { lot_id: string; qty: number }[])).toEqual([expect.objectContaining({ lot_id: materialLot.id, qty: 16 })]);
+    const shipped = (await admin.from("inventory_movements").select("id").eq("ref", order.order_id).eq("type", "sale_removal").single().throwOnError()).data!;
+    const invoice = (await admin.from("invoices").select("id, invoice_lines(id, sku_id), shipments!inner(order_id)").eq("shipments.order_id", order.order_id).eq("kind", "invoice").single().throwOnError()).data!;
+    const invoiceLine = invoice.invoice_lines.find(line => line.sku_id)!;
+    await runCommand("return_shipment", {
+      invoiceId: invoice.id, locationId: location.id, reason: "unsold",
+      lines: [{ invoiceLineId: invoiceLine.id, qty: 1, sources: [{ movementId: shipped.id, binId: location.binId, qty: 1 }] }],
+    }, owner);
+    const returned = await runCommand("trace_material_lot", { materialLotId: materialLot.id }, sales) as MaterialLotTraceSnapshot;
+    expect(returned.movements).toContainEqual(expect.objectContaining({ type: "return_in", qty: 1, source_movement_id: shipped.id }));
+    expect(toMaterialLotTraceViewProps(returned, brewery.timezone).recipients[0].received[0]).toMatch(/^1 × Recall keg .*RECALL-LOT · 1 returned$/);
+    const finished = await runCommand("trace_lot", { lotId: lot.id }, sales) as LotTraceSnapshot;
+    expect(toLotTraceViewProps(finished, brewery.timezone).recipients?.[0].received[0]).toMatch(/^1 × Recall keg .*1 returned$/);
     const warehouse = await makeStaffCtx(brewery.id, "warehouse");
     await expect(runCommand("trace_material_lot", { materialLotId: materialLot.id }, warehouse)).rejects.toMatchObject({ status: 403 });
     const foreign = await makeStaffCtx((await makeBrewery()).id, "admin");
     await expect(runCommand("trace_material_lot", { materialLotId: materialLot.id }, foreign)).rejects.toMatchObject({ status: 404 });
+    expect(await runCommand("search_entities", { q: "Recall hops", kinds: ["material_lot"] }, foreign)).toEqual([]);
+    expect(await runCommand("search_entities", { q: "Recall hops", kinds: ["material_lot"] }, warehouse)).toEqual([]);
     // An ingredient added after run close never entered the already-packaged lot.
     const lateLot = await ins("material_lots", { brewery_id: brewery.id, material_id: materialId, lot_code: "H-LATE", received_on: "2026-10-04" });
     await seedMovement(brewery.id, { materialId, locationId: location.id, binId: location.binId, lotId: lateLot.id, qty: 10, createdBy: owner.userId });
@@ -1119,18 +1310,27 @@ describe("list_lots", () => {
     const brewery = await makeBrewery();
     const owner = await makeStaffCtx(brewery.id, "admin");
     const cat = await seedCatalog(brewery.id, { product: "Lot search", sku: "Lot search keg" });
-    const lot = async (code: string) => {
-      const run = await ins("packaging_runs", { brewery_id: brewery.id, brand_id: cat.brandId, planned_on: "2026-09-01", created_by: owner.userId });
-      return (await ins("lots", { brewery_id: brewery.id, packaging_run_id: run.id, brand_id: cat.brandId, code, packaged_on: "2026-09-01" })).id;
+    const lot = async (code: string, packaged_on: string) => {
+      const run = await ins("packaging_runs", { brewery_id: brewery.id, brand_id: cat.brandId, planned_on: packaged_on, created_by: owner.userId });
+      return (await ins("lots", { brewery_id: brewery.id, packaging_run_id: run.id, brand_id: cat.brandId, code, packaged_on })).id;
     };
-    const hazy = await lot("L-260901-HZ");
-    const stout = await lot("L-260901-ST");
-    const dotted = await lot("L.1");
+    const hazy = await lot("L-260901-HZ", "2026-09-03");
+    const stout = await lot("L-260901-ST", "2026-09-01");
+    const dotted = await lot("L.1", "2026-09-02");
     const found = async (input: { q?: string }) => ((await runCommand("list_lots", input, owner)) as { id: string }[]).map((row) => row.id).sort();
     expect(await found({})).toEqual([hazy, stout, dotted].sort());
     expect(await found({ q: "hz" })).toEqual([hazy]);
     expect(await found({ q: "." })).toEqual([dotted]);
     expect(await found({ q: "zz" })).toEqual([]);
+    expect(await found({ q: "ot sear" })).toEqual([hazy, stout, dotted].sort());
+    const newest = await runCommand("list_lots", { q: "Lot search" }, owner) as { id: string }[];
+    expect(newest.map(row => row.id)).toEqual([hazy, dotted, stout]);
+    const sales = await makeStaffCtx(brewery.id, "sales");
+    expect(await runCommand("list_lots", { q: "Lot search" }, sales)).toHaveLength(3);
+    const warehouse = await makeStaffCtx(brewery.id, "warehouse");
+    await expect(runCommand("list_lots", { q: "Lot search" }, warehouse)).rejects.toMatchObject({ status: 403 });
+    const foreign = await makeStaffCtx((await makeBrewery()).id, "admin");
+    expect(await runCommand("list_lots", { q: "Lot search" }, foreign)).toEqual([]);
   });
 });
 

@@ -86,8 +86,8 @@ export const orderShipmentDone: ShipmentDoneSnapshot = {
   order: { id: ORDER_231, order_no: 231, ship_tos: ridgeline.ship_tos },
   invoice: { invoice_no: 1042 },
   lines: [
-    { id: "l-hazy", qty_shipped: 4, bbl_per_unit: BBL_HAZY, skus: { name: SKU_HAZY.name } },
-    { id: "l-pils", qty_shipped: 9, bbl_per_unit: BBL_PILS, skus: { name: SKU_PILS.name } },
+    { id: "l-hazy", qty_ordered: 4, qty_picked: 4, qty_shipped: 4, bbl_per_unit: BBL_HAZY, skus: { name: SKU_HAZY.name } },
+    { id: "l-pils", qty_ordered: 9, qty_picked: 9, qty_shipped: 9, bbl_per_unit: BBL_PILS, skus: { name: SKU_PILS.name } },
   ],
 };
 

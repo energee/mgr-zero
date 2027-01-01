@@ -105,10 +105,10 @@ export function ReplenishmentView({
               sort: [suggestion.sku, suggestion.par, suggestion.onHand, suggestion.onOrder, suggestion.suggested, qty.trim() === "" ? null : Number(qty)],
             };
           })}
-        /> : <p className="text-sm text-muted-foreground">No pars set for this taproom.{model.canEdit && " Set a taproom par to get suggestions."}</p>}
+        /> : <p className="text-sm text-muted-foreground">No active SKU has a par at this taproom.{model.canEdit && " Set a taproom par to get suggestions."}</p>}
         {workflow.state === "no_replenishment_needed" && E.note("Stock on hand and on order meets the current pars. You can still enter transfer quantities.")}
         {feedback}
-        {/* With no pars there is nothing to order, so no withheld button or reason either. */}
+        {/* With no suggestions there is nothing to order, so no withheld button or reason either. */}
         {suggestions.length > 0 && (submitAction !== undefined ? submitAction : E.pin(E.submit("Create replenishment order", {
           reason: replenishReason(fromLocationId, replenishmentLines(model.suggestions, qtys)),
         })))}
@@ -141,11 +141,11 @@ export function ReplenishmentView({
         cells: [shortfall.detail.title, <OnHand key="on-hand" qty={shortfall.onHand} onTap={shortfall.onTap} />, shortfall.allocated,
           <span key="atp" className={shortfall.atp < 0 ? "text-destructive" : undefined}>{shortfall.atp}</span>,
           <details key="reservations" open={Boolean(model.skuFilter)} className="max-w-64 whitespace-normal wrap-anywhere">
-            <summary className="cursor-pointer font-medium underline underline-offset-4">Reservations</summary>
+            <summary className="cursor-pointer font-medium underline underline-offset-4">{E.verb("Reservations", shortfall.detail.title)}</summary>
             <div className="mt-2 flex w-64 max-w-full flex-col gap-2">
               {E.num(shortfall.detail.atp, shortfall.detail.atpDetail)}
               {shortfall.detail.rows.map((row) => <Fragment key={row.key}>
-                {E.row(row.title, row.detail, E.act("Review", row.tone, row.href))}
+                {E.row(row.title, row.detail, E.act(E.verb("Review", `${row.title} · ${shortfall.detail.title}`), row.tone, row.href))}
               </Fragment>)}
             </div>
           </details>],

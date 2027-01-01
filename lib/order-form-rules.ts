@@ -9,7 +9,7 @@ import { hasAtMostTwoDecimals, isNumber, numberNotationError } from "@/lib/mgr/q
 // sentence linking the pages where the member can add it.
 import { andList, submitReason } from "@/lib/mgr/submit-reason";
 
-export type SkuOption = { id: string; label: string; whole?: "units" | "kegs" };
+export type SkuOption = { id: string; label: string; whole?: "units" | "kegs"; /** Its price on the sale channel it was read for; absent without one. */ unitPriceCents?: number };
 type OrderLine = { skuId: string; qty: string; whole?: SkuOption["whole"] };
 
 export type OrderFormReadinessInput = {
@@ -202,12 +202,13 @@ export function skuPickerChannel(kind: "wholesale" | "taproom_transfer", custome
 
 /** list_skus rows as SKU picker options, named as order lines are ("Brand · Format",
  *  lineLabel) with the brand's alias after so a search by series still finds it,
- *  in the order of the names they show. */
-export function toSkuOptions(skus: (NonNullable<BrandedSku> & { id: string; formats?: { name: string; package_type?: string } | null })[], fractional?: boolean): SkuOption[] {
+ *  in the order of the names they show, each with the price it was read with. */
+export function toSkuOptions(skus: (NonNullable<BrandedSku> & { id: string; formats?: { name: string; package_type?: string } | null; unit_price_cents?: number })[], fractional?: boolean): SkuOption[] {
   return skus.map(sku => {
     const option: SkuOption = { id: sku.id, label: nameWithAlias(lineLabel(sku)) };
     if (sku.formats?.package_type === "keg") option.whole = "kegs";
     else if (fractional === false) option.whole = "units";
+    if (sku.unit_price_cents !== undefined) option.unitPriceCents = sku.unit_price_cents;
     return option;
   }).sort((a, b) => a.label.localeCompare(b.label));
 }

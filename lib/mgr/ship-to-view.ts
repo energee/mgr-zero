@@ -83,19 +83,17 @@ export type ShipToRecord = {
 };
 
 /** The ship-to form's starting fields. Editing keeps the ship-to's own
- *  values; a new ship-to is blank and starts in the customer's country, so a
- *  ship-to for a Japanese customer does not default to the United States. */
-export function shipToFormFields(shipTo: ShipToRecord | undefined, customerCountry: string) {
+ *  values; a new ship-to starts in the customer's country and state. */
+export function shipToFormFields(shipTo: ShipToRecord | undefined, customerCountry: string, customerState?: string | null) {
   return {
     label: shipTo?.label ?? "", country: shipTo?.country ?? customerCountry, address1: shipTo?.address1 ?? "", address2: shipTo?.address2 ?? "",
-    city: shipTo?.city ?? "", state: shipTo?.state ?? "", zip: shipTo?.zip ?? "", isDefault: shipTo?.is_default ?? false,
+    city: shipTo?.city ?? "", state: (shipTo ? shipTo.state : customerState) ?? "", zip: shipTo?.zip ?? "", isDefault: shipTo?.is_default ?? false,
   };
 }
 
 /** A ship-to as one line: street, then the city, state and zip, then the
  *  country outside the US. Missing parts drop out, so a foreign ship-to with
- *  no address reads as its country. Callers that only show the place (such
- *  as order summaries) may omit street and zip; the portal uses shipToPlace. */
+ *  no address reads as its country. Portal Account shows the full address. */
 export type ShipToAddressParts = { country: string } & Partial<Record<"address1" | "address2" | "city" | "state" | "zip", string | null>>;
 
 export function shipToAddress(s: ShipToAddressParts): string {
@@ -105,7 +103,7 @@ export function shipToAddress(s: ShipToAddressParts): string {
 }
 
 /** Where a ship-to is, without street or zip: "Phoenixville, PA", or the
- *  country outside the US ("Japan"). The portal shows this to buyers. */
+ *  country outside the US ("Japan"). Used by the portal Shop ship-to picker. */
 export const shipToPlace = (s: ShipToAddressParts) =>
   shipToAddress({ country: s.country, city: s.city, state: s.state });
 
