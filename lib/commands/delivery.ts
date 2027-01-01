@@ -260,7 +260,7 @@ defineCommand({
 });
 
 defineCommand({
-  name: "check_in_refused_return", description: "Physically check in refused beer that needs no credit: on-delivery shipments or voided, deleted or written-off invoices. Live invoices billed at ship require Return and credit. Full returnable kegs also post Returned shells; damaged quantities post loss",
+  name: "check_in_refused_return", description: "Physically check in refused beer that needs no credit: on-delivery shipments or voided, deleted or written-off invoices. Live invoices billed at ship require Return and credit. Full returnable kegs post Returned shells up to the customer's recorded holding for that pool and size, without blocking beer check-in; damaged quantities post loss",
   compensation: "Cannot be undone; no command reverses a refused-beer check-in.",
   roles: [...ROLES],
   input: z.object({ deliveryId: z.string().uuid().describe("The delivery stop the refused beer came back from"), locationId: z.string().uuid(), lines: z.array(z.object({

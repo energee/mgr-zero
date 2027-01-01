@@ -33,7 +33,7 @@ defineCommand({
 });
 
 defineCommand({
-  name: "update_release", description: "Change a release's quantity and order-by date (null clears it); never below the quantity already confirmed on it, and a larger stock release must fit what is free to promise. On a batch release with a pool, a null qty removes the package's own limit, and wholesaleBbl changes the batch's pool for all its packages",
+  name: "update_release", description: "Change a release's quantity and order-by date (null clears it); never below the quantity already confirmed on it, and a larger or reopened stock release must fit what is free to promise. On a batch release with a pool, a null qty removes the package's own limit, and wholesaleBbl changes the batch's pool for all its packages",
   compensation: "Reverse with update_release and the previous values.",
   roles: [...WRITE_ROLES],
   input: z.object({

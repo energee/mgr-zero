@@ -99,8 +99,8 @@ describe("portal offers", () => {
     const planned = await release({ batchId: await planBatch(sku.brandId), shipsFrom: "2030-01-16", lines: [{ skuId: sku.skuId, qty: 30 }] });
     const items = await runCommand("portal_catalog", {}, buyer) as { skuId: string; releases: { releaseId: string; fromBatch: boolean }[] }[];
     const offers = items.find((i) => i.skuId === sku.skuId)!.releases;
-    expect(offers.find((o) => o.releaseId === stock.id)).toMatchObject({ fromBatch: false });
-    expect(offers.find((o) => o.releaseId === planned.id)).toMatchObject({ fromBatch: true });
+    expect(offers.find((o) => o.releaseId === stock.id)).toMatchObject({ fromBatch: false, batchId: null });
+    expect(offers.find((o) => o.releaseId === planned.id)).toMatchObject({ fromBatch: true, batchId: expect.any(String) });
   });
 
   it("lowers the stock badge by what a stock release still claims", async () => {
