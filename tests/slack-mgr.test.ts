@@ -271,7 +271,9 @@ describe("Slack proposal ownership", () => {
       if (reason === "removed member") sql(`delete from public.brewery_users where brewery_id='${breweryId}' and user_id='${requester.userId}'`);
       const change = reason === "permission" ? { name: "create_location", input: { name: "West", uses: ["warehouse"] } } : bin;
       const { proposalId } = await proposeCommand(ctx, { ...change, slackMessageId: (await pending())[0].messageId });
-      expect(await runCommand("list_agent_proposals", {}, owner)).toMatchObject([{ id: proposalId }]);
+      // A linked requester can lack approval rights. The other cases have no verified sender.
+      const sender = reason === "permission" ? (await requester.db.auth.getUser()).data.user!.email : null;
+      expect(await runCommand("list_agent_proposals", {}, owner)).toMatchObject([{ id: proposalId, slack_requester_name: sender }]);
       expect((await requester.db.from("agent_proposals").select("id").eq("id", proposalId)).data).toEqual([]);
       expect(await runCommand("decline_agent_proposal", { proposalId }, owner)).toMatchObject({ status: "declined" });
     });
