@@ -653,8 +653,15 @@ describe("work that comes back after it was finished", () => {
     await tick();
     expect(messages(first)).toEqual(["m1 withdrawn"]);
     expect(messages(second)).toEqual(["m1 due"]);
-    await scanNow();
-    expect(await deliver()).toMatchObject({ sent: 0, updated: 0 });
+    // A channel digest can fall due on the same scan. Neither driver should get another write.
+    const edits = vi.spyOn(transport, "update");
+    await tick();
+    const edited = edits.mock.calls.map(([input]) => input.ref.conversationId);
+    edits.mockRestore();
+    expect(edited).not.toContain(dm(first));
+    expect(edited).not.toContain(dm(second));
+    expect(messages(first)).toEqual(["m1 withdrawn"]);
+    expect(messages(second)).toEqual(["m1 due"]);
     await assign(first);
     await tick();
     await tick();
@@ -684,18 +691,18 @@ describe("work that comes back after it was finished", () => {
     await assign(second);
     await scanNow();
     const update = transport.update;
-    const delayed = vi.spyOn(transport, "update").mockImplementationOnce(async input => {
-      await assign(first);
+    const delayed = vi.spyOn(transport, "update").mockImplementation(async input => {
+      if (input.ref.conversationId === dm(first)) await assign(first);
       await update(input);
     });
     try {
       expect(await deliver()).toMatchObject({ retried: 1 });
-      expect(messages(first)).toEqual(["m1 due"]);
-      await tick();
-      expect(messages(first)).toEqual(["m1 due"]);
     } finally {
       delayed.mockRestore();
     }
+    expect(messages(first)).toEqual(["m1 due"]);
+    await tick();
+    expect(messages(first)).toEqual(["m1 due"]);
   });
 
   it("retries the same withdrawal after a rate limit", async () => {
