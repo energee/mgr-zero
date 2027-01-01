@@ -141,9 +141,38 @@ describe("get_brand_recipe_cost", () => {
     expect(costs.cost_cents_per_bbl).toBe(25);
   });
 
+  // #2772: a fruited sour's own recipe lists only the fruit; the sour base is in the recipe it starts from.
+  it("adds the newest saved copy of the recipe it starts from, and gives no cost while that one is unknown", async () => {
+    const fruited = await seedCatalog(ctx.breweryId, { product: "Fruited Sour", sku: "Fruited Sour case" });
+    const fruit = await seedMaterial(ctx.breweryId, { name: "Raspberry puree", category: "adjunct" });
+    const wheat = await seedMaterial(ctx.breweryId, { name: "Wheat malt", category: "malt" });
+    await receipt(fruit, 1525);
+    const fruitedCost = () => runCommand("get_brand_recipe_cost", { brandId: fruited.brandId }, ctx);
+    const base = await runCommand("create_recipe", { name: "Sour base" }, brewer) as { id: string };
+    const saveBase = (ingredients: object[]) => runCommand("create_recipe_version", {
+      recipeId: base.id, mashSchedule: [{ name: "Saccharification", kind: "infusion", tempF: 150, minutes: 60 }], brewhouseEfficiency: 0.8, yeastAttenuation: 0.8, ingredients,
+    }, brewer);
+    const final = await runCommand("create_recipe", { name: "Fruited sour", brandId: fruited.brandId, baseRecipeId: base.id }, brewer) as { id: string };
+    const { id: recipeVersionId } = await runCommand("create_recipe_version", { recipeId: final.id, mashSchedule: [], ingredients: [{ materialId: fruit, perBblQty: 1, stage: "fermentation" }] }, brewer) as { id: string };
+
+    // The base has no saved copy: the fruit alone is not the beer's cost.
+    expect(await fruitedCost()).toEqual({ recipeVersionId, costCentsPerBbl: null, uncosted: [], unreceived: [] });
+    // An ingredient with no price in the base is named, like one in the recipe itself.
+    await saveBase([{ materialId: malt, perBblQty: 10, stage: "mash" }, { materialId: wheat, perBblQty: 1, stage: "mash" }]);
+    expect(await fruitedCost()).toEqual({ recipeVersionId, costCentsPerBbl: null, uncosted: ["Wheat malt"], unreceived: [] });
+    // $36.00 of malt in the base's newest copy and $15.25 of fruit.
+    await saveBase([{ materialId: malt, perBblQty: 36, stage: "mash" }]);
+    expect(await fruitedCost()).toEqual({ recipeVersionId, costCentsPerBbl: 5125, uncosted: [], unreceived: [] });
+    // One unpriced ingredient used in both is named once.
+    await saveBase([{ materialId: malt, perBblQty: 36, stage: "mash" }, { materialId: wheat, perBblQty: 1, stage: "mash" }]);
+    const both = await runCommand("create_recipe_version", { recipeId: final.id, mashSchedule: [], ingredients: [{ materialId: wheat, perBblQty: 1, stage: "fermentation" }] }, brewer) as { id: string };
+    expect(await fruitedCost()).toEqual({ recipeVersionId: both.id, costCentsPerBbl: null, uncosted: ["Wheat malt"], unreceived: [] });
+  });
+
   it("is a Sales and Admin read", async () => {
-    const warehouse = await makeStaffCtx(ctx.breweryId, "warehouse");
-    await expect(runCommand("get_brand_recipe_cost", { brandId }, warehouse)).rejects.toMatchObject({ status: 403 });
+    for (const role of ["warehouse", "brewer", "taproom", "pricing_manager"] as const) {
+      await expect(runCommand("get_brand_recipe_cost", { brandId }, await makeStaffCtx(ctx.breweryId, role)), role).rejects.toMatchObject({ status: 403 });
+    }
   });
 
   it("keeps the cost view inside the brewery: staff see rows, a customer sees none", async () => {

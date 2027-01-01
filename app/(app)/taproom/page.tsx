@@ -60,7 +60,7 @@ export default async function TaproomPage({ searchParams }: { searchParams: Prom
     moveStockHref: canRun(ctx, "move_stock_bin") ? `/locations/${location.id}?moveStock=1` : undefined,
     locations: locations.map(item => ({ value: item.id, label: item.name, href: `/taproom?location=${item.id}` })), location: location.id, roles, lotLabels, timeZone: brewery.timeZone,
     // Named above the worksheet so staff kick the empty ones before counting. Once today is counted there is no worksheet.
-    onTap: draft && draft[0].snapshot.prior_count?.counted_on !== draft[0].snapshot.counted_on ? kegsOnTap(draft[2]) : undefined,
+    onTap: draft && draft[0].snapshot.prior_count?.counted_on !== draft[0].snapshot.counted_on ? kegsOnTap(draft[2], draft[0].snapshot.lines) : undefined,
     receipt: shownReceipt ? {
       date: formatDate(shownReceipt.counted_on), canCorrect,
       recorded: `Recorded by ${shownReceipt.counted_by === ctx.userId ? "you" : "staff"} at ${formatDateTime(shownReceipt.created_at, brewery.timeZone)}${shownReceipt.prior_count_id ? "" : `. ${varianceReason("missing_baseline")}.`}`,

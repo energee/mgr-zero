@@ -11,7 +11,7 @@ import type { RecipeVersionCost } from "@/lib/commands/recipe-cost";
 import { uncostedText, unreceivedText } from "./recipe-cost-view";
 import { byPosition, type PriceGroupRow } from "./price-groups-view";
 
-/** The brand's recipe cost (null cost when it has no recipe) and the groups to band it in. An uncosted ingredient
+/** The brand's recipe cost (null cost when it has no recipe, or its base recipe is not saved yet) and the groups to band it in. An uncosted ingredient
  *  means the sum omits it and cannot be trusted; an unreceived one is named beside the cost. */
 export type SuggestionInput = RecipeVersionCost & { groups: PriceGroupRow[] };
 
