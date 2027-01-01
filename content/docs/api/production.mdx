@@ -30,8 +30,9 @@ ranges:
 `process.batchBbl` is the optional batch size a version is written for. `get_recipe` returns it as
 `version.batch_bbl`, or `null`; it is never copied from the previous version. `list_recipes` returns the
 latest version's size as `batch_bbl`, or `null` when it has no size or saved version. For a batch total or pack
-count, send `ingredients[].basis` with `qty` in base units and the original `bbl`, alongside `perBblQty`
-(their quotient rounded to six places). Keep that pair when resizing. `get_recipe` returns `basis` on
+count, send `ingredients[].basis` with `qty` in base units (up to four decimals) and the original `bbl`
+(up to three decimals). Set `perBblQty` to their quotient rounded to six places. Extra basis decimals
+or a mismatched rate return `400 invalid_input`. Keep that pair when resizing. `get_recipe` returns `basis` on
 each line, or `null` for a rate alone. Planning and brew day multiply the original amount by the target
 barrels, divide by the original barrels and round each line once to four places. Without a basis they
 multiply the rate by the target barrels instead.

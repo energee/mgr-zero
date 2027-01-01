@@ -123,7 +123,7 @@ defineCommand({
   name: "upsert_format", description: "Create or edit a format: packaged (holds stock; atomic ones carry bbl_per_unit) or poured (priceGroupId and ounces from 0.0001 to 999.9999 required; no package facts, never stock). Creating, editing or converting a pour requires Admin or both Sales and Pricing Manager. A format in use keeps its basis: one used by a SKU, component or BOM stays packaged; one used by a POS mapping, menu or sale stays poured. The same use also fixes its bblPerUnit, unitsPerCase and ounces; a rename still saves. palletFit and palletFitMixed (advisory, packaged only) are Admin only: omit to keep, null to clear",
   compensation: "Reverse an edit with upsert_format and the previous values, or remove an unused new format with delete_format.",
   input: z.object({
-    id: z.string().uuid().optional().describe("The format to edit; omit to create one"), name: z.string().trim().min(1).describe("The format's name"), basis: z.enum(["packaged", "poured"]),
+    id: z.string().uuid().optional().describe("The format to edit; omit to create one"), name: z.string().trim().min(1).describe("The format's name"), basis: z.enum(["packaged", "poured"]).describe("Whether the format is packaged stock or a poured serving"),
     packageType: z.enum(PACKAGE_TYPES).optional(), kegSize: z.enum(KEG_SIZES).optional(),
     unitsPerCase: z.number().int().positive().optional().describe("How many containers make one unit of this format. A composed format's count comes from its contents: send the saved units_per_case"), bblPerUnit: z.number().min(0.00000001, "Enter a volume of at least 0.00000001 bbl.").optional(),
     priceGroupId: z.string().uuid().optional(), ounces: z.number().superRefine((ounces, issue) => {
@@ -179,7 +179,7 @@ async function brandPriceGroupId(ctx: Ctx, brandId: string): Promise<string | nu
 
 defineQuery({
   name: "list_formats", description: "Formats alphabetical; brandId filters pours on that brand's price group",
-  input: z.object({ basis: z.enum(["packaged", "poured"]).optional(), brandId: z.string().uuid().optional() }), roles: ["admin", "sales", "warehouse", "taproom", "pricing_manager"],
+  input: z.object({ basis: z.enum(["packaged", "poured"]).optional().describe("Only formats for packaged stock or only poured servings"), brandId: z.string().uuid().optional() }), roles: ["admin", "sales", "warehouse", "taproom", "pricing_manager"],
   handler: async (ctx, i) => {
     const groupId = i.brandId ? await brandPriceGroupId(ctx, i.brandId) : undefined;
     if (groupId === null) return [];

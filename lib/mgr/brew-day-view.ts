@@ -310,13 +310,24 @@ export function brewTurnModel(model: BrewDayViewModel): BrewDayViewModel {
 /** Correct one turn from its recorded additions. A turn with ingredients pending has none, so it starts from its frozen
  *  plan at its own knockout, for the brewer to check against the brew sheet; those amounts do not follow the barrels. */
 export function brewCorrectionModel(model: BrewDayViewModel, record: BrewRecordView): BrewDayViewModel {
+  let frozen = record.plan_snapshot;
+  // Old snapshots lack both the basis and the pack word. The pinned ingredient
+  // ID identifies the exact line backfilled by the migration, even for one bottle.
+  if (record.ingredients_pending && frozen.ingredients?.some(row => row.basis === undefined)) {
+    const pinned = new Map(model.plan?.ingredients?.map(line => [line.id, line.basis]));
+    const ingredients = frozen.ingredients.map(row => {
+      const basis = pinned.get(row.id);
+      return row.basis === undefined && basis !== undefined ? { ...row, basis } : row;
+    });
+    frozen = { ...frozen, ingredients };
+  }
   const sources = restoreSources(model.sources ?? [], record.additions.map(addition => ({
     source: { ...addition.source, material_name: addition.material_name, unit: addition.unit, location_name: addition.location_name, bin_name: addition.bin_name, lot_code: addition.lot_code, qty: 0 },
     qty: addition.confirmed_qty,
   })), brewSourceKey);
   return { ...model, recorded: false, addingTurn: false, ingredientsPending: false, correctionRecordId: record.id, correctionReason: "", initialBbl: String(record.initial_bbl), brewedOn: record.brewed_on,
-    plan: record.plan_snapshot, process: Object.fromEntries(Object.entries(record.process).map(([key, value]) => [key, String(value)])), sources,
-    actuals: record.ingredients_pending ? brewPlanActuals(record.plan_snapshot, record.initial_bbl, sources) : record.additions.map(row => ({ key: row.id, source: brewSourceKey(row.source), recipeIngredientId: row.recipe_ingredient_id ?? undefined, stage: row.stage, qty: String(row.confirmed_qty) })), confirmEmpty: !record.ingredients_pending && record.additions.length === 0 };
+    plan: frozen, process: Object.fromEntries(Object.entries(record.process).map(([key, value]) => [key, String(value)])), sources,
+    actuals: record.ingredients_pending ? brewPlanActuals(frozen, record.initial_bbl, sources) : record.additions.map(row => ({ key: row.id, source: brewSourceKey(row.source), recipeIngredientId: row.recipe_ingredient_id ?? undefined, stage: row.stage, qty: String(row.confirmed_qty) })), confirmEmpty: !record.ingredients_pending && record.additions.length === 0 };
 }
 
 /** The brands the batch page's Brand pick offers, by set_batch_brand's rule; null offers no pick. A cancelled batch

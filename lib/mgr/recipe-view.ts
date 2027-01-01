@@ -40,7 +40,7 @@ import { batNo } from "./doc-no";
 import { formatGravity, type GravityUnit } from "./gravity-unit";
 import { batchQty, fromPacks, hasPack, packText, perBblForPacks, splitPacks, type Pack, type QuantityBasis } from "./pack-qty";
 import { plural } from "./plural";
-import { fromTicks, isNumber, numberNotationError, percent, toTicks } from "./quantity-input";
+import { fromTicks, isNumber, numberNotationError, percent, storedBbl, toTicks } from "./quantity-input";
 import { sentenceCase } from "./labels";
 import { plannedBarrelsError } from "./schedule-batch-view";
 import { submitReason } from "./submit-reason";
@@ -86,7 +86,7 @@ export type RecipeNumberKey = (typeof RECIPE_NUMBERS)[number][0];
 export const BATCH_BBL_BOUNDS = { min: 0.001, max: 9_999_999.999 } as const;
 /** The batch size as a number, or 0 when the field is blank or holds a size a copy cannot store (zero, exponent
  *  notation): then no line reads an amount for the batch. The same rule as New batch's planned barrels. */
-export const batchSize = (text: string | undefined): number => (text !== undefined && isNumber(text) && !plannedBarrelsError(text) ? Number(text) : 0);
+export const batchSize = (text: string | undefined): number => (text !== undefined && isNumber(text) && !plannedBarrelsError(text) ? storedBbl(text) : 0);
 
 /** The recipe's water as the page reads it, each fact only when the sheet holds it: the target profile's name, the
  *  target mash pH, the mash and sparge water in gallons, and each addition by name. `source` is the source profile's

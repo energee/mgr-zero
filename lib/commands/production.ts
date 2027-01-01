@@ -5,8 +5,8 @@
 // its ingredients in a single RPC, snapshotting each material's extract
 // potential and alpha acid so an old version's predicted gravity and IBU cannot
 // move when the material is retyped. A version may also carry the batch size it
-// is written for (`batch_bbl`); ingredient amounts stay per barrel, and batch
-// amounts are derived from the two. `get_recipe` predicts OG/FG/ABV and IBU
+// is written for (`batch_bbl`). Totals and packs retain their original amount
+// and volume alongside the rate. `get_recipe` predicts OG/FG/ABV and IBU
 // here in TypeScript (lib/recipe-gravity.ts, lib/recipe-ibu.ts) — the schema
 // stores assumptions, never results.
 // `get_recipe_outcomes` measures each brewed batch the same way, on read: a
@@ -22,6 +22,8 @@ import type { LoggedReading, VesselReading } from "@/lib/mgr/vessel-detail-view"
 import { currentBrewRecords, type BatchLossHistory } from "@/lib/mgr/brew-day-view";
 import { INGREDIENT_STAGES, scheduleDays, timedInDays, timingLimitMinutes } from "@/lib/mgr/recipe-process-view";
 import { gristKey, type RecipeOutcome } from "@/lib/mgr/recipe-view";
+import { perBblForPacks } from "@/lib/mgr/pack-qty";
+import { MATERIAL_QTY_MAX, fromTicks, toTicks } from "@/lib/mgr/quantity-input";
 import type { BatchMeasurement } from "@/lib/mgr/recipe-assumptions";
 import { saccharificationRest, type MashStep } from "@/lib/mgr/recipe-schedule";
 import { shiftDays } from "@/lib/mgr/release-view";
@@ -135,7 +137,7 @@ defineCommand({
       materialId: z.string().uuid(),
       perBblQty: z.number().positive(),
       basis: z.object({
-        qty: z.number().positive().describe("Original batch total in base units, up to four decimals"),
+        qty: z.number().positive().max(MATERIAL_QTY_MAX).describe("Original batch total in base units, up to four decimals"),
         bbl: bbl.describe("Barrels at which this total was entered, up to three decimals"),
       }).optional().describe("Exact scaling basis for a total or pack count; qty divided by bbl must match perBblQty to six places"),
       stage: z.enum(INGREDIENT_STAGES),
@@ -147,6 +149,16 @@ defineCommand({
     // or one day; fermentation and dry hop are whole days (#1478). The editor enforces the same timingLimitMinutes.
     const limits = { boilMinutes: v.boilMinutes, fermentationDays: scheduleDays(v.fermentationSchedule) };
     v.ingredients.forEach((line, index) => {
+      if (line.basis) {
+        const { qty, bbl } = line.basis;
+        if (fromTicks(toTicks(qty)) !== qty) {
+          issue.addIssue({ code: "custom", path: ["ingredients", index, "basis", "qty"], message: "Enter a batch total with at most four decimal places." });
+        } else if (Math.round(bbl * 1000) / 1000 !== bbl) {
+          issue.addIssue({ code: "custom", path: ["ingredients", index, "basis", "bbl"], message: "Enter a basis volume with at most three decimal places." });
+        } else if (bbl > 0 && perBblForPacks(qty, 1, bbl) !== line.perBblQty) {
+          issue.addIssue({ code: "custom", path: ["ingredients", index, "perBblQty"], message: "Quantity per barrel must equal the batch total divided by its volume, rounded to six decimal places." });
+        }
+      }
       if (line.timingMinutes === undefined) return;
       const max = timingLimitMinutes(line.stage, limits);
       if (line.timingMinutes > max || (timedInDays(line.stage) && line.timingMinutes % 1440 !== 0)) {

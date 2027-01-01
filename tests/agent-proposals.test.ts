@@ -85,6 +85,14 @@ describe("agent proposals", () => {
     expect(body.code).toBe("invalid_input");
   });
 
+  it("refuses a mismatched recipe total before requesting approval", async () => {
+    const { isError, body } = await tool(agent.token, "propose_command", { name: "create_recipe_version", input: {
+      recipeId: randomUUID(), ingredients: [{ materialId: randomUUID(), stage: "mash", perBblQty: 3.6667, basis: { qty: 550, bbl: 150 } }],
+    } });
+    expect(isError).toBe(true);
+    expect(body.code).toBe("invalid_input");
+  });
+
   it("checks pricing authority when proposing and again after a role change", async () => {
     const member = await makeStaff(breweryId, ["sales", "warehouse"]);
     const bot = await connectAgent(member.email);

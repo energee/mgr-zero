@@ -1926,7 +1926,7 @@ Without a batch size, ingredient rows read per barrel, such as *57.5 lb / bbl*. 
 On **Brew day**, a batch planned for 10 bbl from a 15 bbl recipe calls for 80 g of a 120 g salt addition. The amount you confirm comes off stock. Without a recipe size, the full 120 g stays on the plan. Changing the recipe does not change batches already brewed.
 
 - **Whole packs** read as a count in the material's **Sold by** word, such as *23 bags*, *1 bottle* or *1 pitch*, or against its pack size when it has no word, such as *19 × 50 lb*. The row also shows the amount in the material's unit, such as *88 lb* for *2 boxes*. A material counted in *each* whose pack is one unit shows only its count.
-- **Any other amount** reads in the material's unit, such as *968 lb*. Under 100, an amount that is not a whole number reads to three significant digits, such as *0.253 lb*. That is only how the page reads: the amount per barrel is saved as you entered it.
+- **Any other amount** reads in the material's unit, such as *968 lb*. Under 100, an amount that is not a whole number reads to three significant digits, such as *0.253 lb*. This only changes the display. MGR saves a rate you enter per barrel. For a total or pack count, it also keeps the original amount and batch size, with the size rounded to three decimal places.
 
 The pack size is the material's **Base units per purchase unit**, and the word is its **Sold by**. Both are set under [Materials](#purchasing) (for a 55 lb bag: Purchase unit *each*, Base units per purchase unit *55*, Sold by *Bag*). A material whose Base units per purchase unit is *1* and that has no **Sold by** word has no pack. Give it a word and each unit is one pack: a yeast counted in *each* and sold by *Pitch* reads *1 pitch*.
 
