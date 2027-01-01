@@ -462,7 +462,7 @@ it("classifies and rejects every remaining tenant RPC using owned resources", as
   readNames.push("get_keg_report_aging");
   // The unpaid computed field reads the same QuickBooks push facts as invoice detail.
   readNames.push("has_qbo_credit_push", "invoice_has_unpaid_balance", "invoice_balance_unknown", "invoice_has_mgr_payment", "credited_sale_block", "invoice_push_facts");
-  // list_compliance_active_periods reads which recent periods hold report activity (#1209).
+  // list_compliance_active_periods reads which requested periods hold report activity (#1209).
   readNames.push("list_compliance_active_months");
   // An Admin's download of the transactions behind a report (#2527).
   readNames.push("list_compliance_transactions");
