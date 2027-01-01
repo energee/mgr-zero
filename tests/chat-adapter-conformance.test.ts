@@ -57,6 +57,14 @@ function conformance(name: string, make: (fake: Fake) => ChatProviderTransport) 
       expect(JSON.stringify(fake.updates[0])).not.toContain("actions");
     });
 
+    it("replaces a reassigned reminder with only neutral text and clears its blocks", async () => {
+      const fake = fakeClient({});
+      await make(fake).update({ installationId: "T1", ref: { conversationId: "D1", messageId: "1.000" },
+        notification: null, intentId: "i-1", resolved: true });
+      expect(fake.updates).toEqual([{ channel: "D1", ts: "1.000", text: "No longer assigned to you", blocks: [] }]);
+      expect(fake.posts).toEqual([]);
+    });
+
     it("publishes App Home for one external user only", async () => {
       const fake = fakeClient({});
       const t = make(fake);
