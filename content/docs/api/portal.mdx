@@ -15,6 +15,17 @@ Portal orders are wholesale orders shipped from the brewery's warehouse, with th
 same lifecycle as [staff orders](/docs/api/orders). A portal user drafts, updates and
 submits. The brewery confirms, picks and ships.
 
+To update a saved draft with `portal_update_draft_order`, or place it with
+`portal_submit_quote` and `orderId`, send `expectedLines`: the complete map of
+`portal_order.lines[].id` to `qty_ordered` that you read before editing.
+Every draft save replaces its line IDs, even if only the note changed.
+A missing or outdated map returns 409 without changing or placing the draft.
+Read the latest draft, apply the buyer's changes again, and obtain a fresh quote
+before placing it. A new-cart checkout omits both `orderId` and `expectedLines`;
+later groups of a split draft do the same after its first order is placed.
+Keep the exact input and request ID for retries: completed requests replay their
+first result, including legacy requests that did not carry `expectedLines`.
+
 `get_portal_account` returns `fulfillmentSource: null` if the brewery has not
 selected a shipping location or the selected location is no longer a warehouse.
 Do not offer a new save or submission until the brewery selects a valid source.
@@ -66,7 +77,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `query` · customer
 
-Portal: orderable SKUs with the caller's prices and their offers: badge is the packaged-stock availability (null when the SKU is not orderable from stock) and releases are the open releases, each with its ships-from and order-by dates, its own badge, fromBatch (true for a release from a planned batch, which the Pre-order page lists; false for one from packaged stock), bblPerUnit (the package's barrels), and the buyer's ceiling when one applies: limitLeftBbl (barrels of that batch still open to them, null when none or lifted) and limitLiftsOn, and lbPerBbl (pounds a barrel of that batch weighs by its latest gravity reading, null before one); bblPerUnit (the package's barrels) and packagingLb (pounds the package adds to the beer) give a unit's weight, and heightIn is how tall one keg stands or one case sits in a layer (null when not set); packageType, kegSize, unitsPerCase and palletFit (advisory: how many fill one pallet unit) describe its package; product is the brand, brandAlias its alias (null when none) and formatName the format, which name the line. A SKU with no open offer is left out
+Portal: orderable SKUs with the caller's prices and their offers: badge is the packaged-stock availability (null when the SKU is not orderable from stock) and releases are the open releases, each with its ships-from and order-by dates, its own badge, fromBatch (true for a release from a planned batch, which the Pre-order page lists; false for one from packaged stock), batchId (that batch, whose releases share the ceiling; null for stock), bblPerUnit (the package's barrels), and the buyer's ceiling when one applies: limitLeftBbl (barrels of that batch still open to them, null when none or lifted) and limitLiftsOn, and lbPerBbl (pounds a barrel of that batch weighs by its latest gravity reading, null before one); bblPerUnit (the package's barrels) and packagingLb (pounds the package adds to the beer) give a unit's weight, and heightIn is how tall one keg stands or one case sits in a layer (null when not set); packageType, kegSize, unitsPerCase and palletFit (advisory: how many fill one pallet unit) describe its package; product is the brand, brandAlias its alias (null when none) and formatName the format, which name the line. A SKU with no open offer is left out
 
 Takes no input.
 
@@ -284,6 +295,7 @@ Portal: atomically submit an unchanged reviewed quote as a new or existing draft
 | --- | --- | --- |
 | `quoteId` | uuid | yes |
 | `orderId` | uuid | no |
+| `expectedLines` | record of number | no |
 | `expectedIdentity` | object | no |
 
 ```bash
@@ -297,9 +309,11 @@ curl -X POST "$MGR_URL/api/command" \
 
 `query` · customer
 
-Portal: the buyer's usual quantity of each open batch release, following their recent buying: an average of their last six order lines from the past 180 days in which the latest counts most, of the same style and package when they have ordered it and otherwise of the package alone, less what they already ordered on the release and never more than is left; lastOn is the date of the latest order it drew on, and releases with nothing to suggest are left out
+Portal: usual quantities from the buyer's last six order lines within 180 days, newest weighted most, matching style and package or otherwise package alone, less purchases on the release. Ship dates are alternatives: packages on each date jointly fit the shared batch availability after subtracting cart selections. Selected SKUs and zero suggestions are omitted. lastOn is the latest historical order date; canRoundUp permits layer rounding within that date's remaining availability. Exact pool availability is never returned. Combined carts and submissions still require validation
 
-Takes no input.
+| Field | Type | Required |
+| --- | --- | --- |
+| `cart` | array of object | no |
 
 ```bash
 curl -X POST "$MGR_URL/api/command" \
@@ -322,6 +336,7 @@ Portal: replace a draft order's lines and header fields before submitting it
 | `poNumber` | string | no |
 | `note` | string | no |
 | `requestedShipDate` | date (YYYY-MM-DD) or null | no |
+| `expectedLines` | record of number | no |
 | `expectedIdentity` | object | no |
 
 ```bash

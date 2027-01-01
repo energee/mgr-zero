@@ -189,10 +189,11 @@ const AUTHENTICATED_RPCS = [
   "portal_pallet_rules(uuid)",
   "set_pallet_rules(uuid,jsonb,uuid)",
   "set_fractional_order_quantities(uuid,boolean,uuid)",
-  "portal_suggested_order(uuid)",
+  "portal_suggested_order(uuid,jsonb)",
   "portal_brewery_rows()",
   "portal_customer_rows()",
   "portal_invoice_rows()",
+  "portal_invoice_question_rows(uuid)",
   "portal_keg_deposit_rows()",
   "portal_order_event_rows()",
   "portal_order_change_rows(uuid)",
@@ -203,7 +204,7 @@ const AUTHENTICATED_RPCS = [
   "portal_create_order(uuid,uuid,uuid,text,text,jsonb,uuid,date)",
   "portal_discard_draft(uuid,uuid,uuid,uuid)",
   "portal_quote_order(uuid,uuid,uuid,date,text,text,jsonb,uuid)",
-  "portal_submit_quote(uuid,uuid,uuid,uuid,uuid)",
+  "portal_submit_quote(uuid,uuid,uuid,uuid,uuid,jsonb)",
   "receive_purchase_order(uuid,uuid,uuid,uuid,date,jsonb,uuid)",
   "correct_purchase_receipt(uuid,uuid,text,jsonb,uuid,uuid,uuid)",
   "receive_stock_transfer(uuid,jsonb,uuid)",
@@ -327,6 +328,15 @@ it("allows only the service owner to save provider-verified Beer Sales mappings"
     where p.oid='public.set_qbo_beer_sales_mapping(uuid,uuid,uuid,text,uuid,boolean)'::regprocedure
       and has_function_privilege(r.role,p.oid,'execute') order by 1`)).toEqual(["service_role"]);
   expect(sql(`select count(*) from pg_proc where pronamespace='public'::regnamespace and proname='set_qbo_item_mapping'`)).toEqual(["0"]);
+});
+
+it("keeps the weekly email's rows with the service owner and the buyer's releases with signed-in users", () => {
+  expect(sql(`select p.proname||':'||r.role from pg_proc p
+    cross join (values ('anon'),('authenticated'),('service_role')) r(role)
+    where p.oid in ('public.release_digest_rows()'::regprocedure,'public.portal_releases(uuid)'::regprocedure)
+      and has_function_privilege(r.role,p.oid,'execute') order by 1`)).toEqual(["portal_releases:authenticated", "release_digest_rows:service_role"]);
+  // The digest reads every brewery, so it may outlast the API's own limit (#2703).
+  expect(sql(`select proconfig @> '{statement_timeout=60s}' from pg_proc where oid='public.release_digest_rows()'::regprocedure`)).toEqual(["t"]);
 });
 
 describe("authenticated RPC allowlist", () => {

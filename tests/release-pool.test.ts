@@ -6,6 +6,7 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { admin, asUser, ins, makeBrewery, makeCustomerUser, makeStaffCtx, priceSku, seedCatalog, seedCustomer, seedLocation, sql } from "./helpers";
 import { runCommand } from "../lib/commands/registry";
+import { fitSuggestions, type ShopCatalogItem } from "../lib/mgr/shop-view";
 import "../lib/commands/all";
 
 type StaffCtx = Awaited<ReturnType<typeof makeStaffCtx>>;
@@ -105,6 +106,53 @@ describe("batch release pool", () => {
   it("still needs a quantity to release packaged stock", async () => {
     const b = await beer("Pool Stock");
     await expect(runCommand("release_sku", { lines: [{ skuId: b.kegId }] }, salesCtx)).rejects.toThrow(/whole units/);
+  });
+});
+
+// A sixtel is a sixth of a barrel, stored as 0.16666667, so whole sixtels come to a hair more than their barrels (#2701).
+describe("packages whose barrels are rounded", () => {
+  /** A beer with half barrels, and sixtels at `batchShare` of the batch. */
+  async function sixtelBeer(name: string, batchShare?: number) {
+    const b = await beer(name);
+    const format: { id: string } = (await admin.from("formats").select("id").eq("brewery_id", breweryId).eq("name", "Pool sixtel").maybeSingle()).data
+      ?? await ins("formats", { brewery_id: breweryId, name: "Pool sixtel", basis: "packaged", package_type: "keg", bbl_per_unit: 0.16666667 });
+    const sku = await ins("skus", { brewery_id: breweryId, brand_id: b.brandId, format_id: format.id, name: `${name} sixtel`, batch_share: batchShare ?? null });
+    await priceSku(breweryId, { saleChannelId, brandId: b.brandId, formatId: format.id, cents: 5000 });
+    return { ...b, caseId: sku.id };
+  }
+
+  it("offers and sells every sixtel the pool holds, and not one more", async () => {
+    const b = await sixtelBeer("Sixtel Porter");
+    const r = await releasePool(b, 10);
+    expect((await rows(b.batchId)).get(r.keg)).toMatchObject({ remaining: 20 });
+    expect((await rows(b.batchId)).get(r.case)).toMatchObject({ remaining: 60 });
+    await expect(submit(buyer, [{ skuId: b.caseId, qty: 61, releaseId: r.case }])).rejects.toThrow(/Only 60 of/);
+    // Across packages too: 57 sixtels and a half barrel are 10 bbl.
+    await expect(submit(buyer, [{ skuId: b.caseId, qty: 58, releaseId: r.case }, { skuId: b.kegId, qty: 1, releaseId: r.keg }])).rejects.toThrow(/Only 10 bbl of Sixtel Porter/);
+    const order = await submit(buyer, [{ skuId: b.caseId, qty: 57, releaseId: r.case }, { skuId: b.kegId, qty: 1, releaseId: r.keg }]);
+    expect((await rows(b.batchId)).get(r.case)).toMatchObject({ remaining: 0 });
+    await runCommand("confirm_order", { orderId: order.order_id }, salesCtx);
+    const pool = (wholesaleBbl: number) => runCommand("update_release", { releaseId: r.case, qty: null, ordersCloseOn: null, wholesaleBbl }, salesCtx);
+    await expect(pool(9.9)).rejects.toThrow(/below the 10 bbl already confirmed/);
+    await expect(pool(10)).resolves.toBeTruthy();
+  });
+
+  it("sells every sixtel within the buyer's limit, and then says none of it is left", async () => {
+    const capped = await makeBuyer("Sixtel limit buyer");
+    await admin.from("customers").update({ release_share_pct: 10 }).eq("id", capped.customerId);
+    const b = await sixtelBeer("Sixtel Saison");
+    const r = await releasePool(b, 10);
+    await expect(submit(capped, [{ skuId: b.caseId, qty: 7, releaseId: r.case }])).rejects.toThrow(/limit on Sixtel Saison is 1 bbl until .*; 1 bbl of it is left/);
+    await submit(capped, [{ skuId: b.caseId, qty: 5, releaseId: r.case }]);
+    await expect(submit(capped, [{ skuId: b.caseId, qty: 2, releaseId: r.case }])).rejects.toThrow(/; 0.17 bbl of it is left/);
+    await submit(capped, [{ skuId: b.caseId, qty: 1, releaseId: r.case }]);
+    expect((await offers(capped)).find((o) => o.release_id === r.case)).toMatchObject({ limit_left_bbl: 0 });
+  });
+
+  it("projects whole sixtels from a planned batch", async () => {
+    const b = await sixtelBeer("Sixtel Stout", 0.5);
+    const { data } = await salesCtx.db.from("projected_batch_packaging_units").select("units").eq("batch_id", b.batchId);
+    expect(data).toEqual([{ units: 30 }]);
   });
 });
 
@@ -283,7 +331,7 @@ describe("weekly digest", () => {
       ]));
       // The key is the Monday of the week, so a changed digest day cannot send a second digest that week.
       const monday = new Date(Date.parse(`${today}T12:00:00Z`) - ((digestDay + 6) % 7) * 864e5).toISOString().slice(0, 10);
-      expect(rows[0]).toMatchObject({ digest_week: monday, today, customer_name: "Digest buyer", new_this_week: true, ships_from: "2030-01-16" });
+      expect(rows[0]).toMatchObject({ digest_week: monday, today, customer_name: "Digest buyer", new_this_week: true, ships_from: "2030-01-16", batch_id: b.batchId });
       // A customer who sees releases a week late still reads one as new the week it opens to them.
       sql(`update public.releases set released_at = now() - interval '8 days' where id in ('${r.keg}', '${r.case}')`, true);
       expect((await mine())[0]).toMatchObject({ new_this_week: false });
@@ -396,5 +444,193 @@ describe("suggested order", () => {
     const next = await releasePool(await beer("Evening Sour", style.id), 6);
     const suggested = await runCommand("portal_suggested_order", {}, regular) as { releaseId: string; lastOn: string }[];
     expect(suggested.find((s) => s.releaseId === next.keg)).toMatchObject({ lastOn: orderedOn });
+  });
+
+  describe("when little of a batch is left (#2714)", () => {
+    type Suggestion = { releaseId: string; skuId: string; qty: number; canRoundUp: boolean };
+    /** A buyer who has ordered `cases` cases and `kegs` kegs of a style. */
+    async function regularOf(styleId: string, cases: number, kegs: number) {
+      const regular = await makeBuyer(`Usual ${crypto.randomUUID().slice(0, 6)}`);
+      const past = await beer(`Usual past ${crypto.randomUUID().slice(0, 6)}`, styleId);
+      const r = await releasePool(past, 10);
+      await submit(regular, [{ skuId: past.caseId, qty: cases, releaseId: r.case }, { skuId: past.kegId, qty: kegs, releaseId: r.keg }]);
+      return regular;
+    }
+    const newStyle = () => ins("styles", { brewery_id: breweryId, name: `Little left ${crypto.randomUUID().slice(0, 6)}` });
+    const suggestedOn = async (who: Buyer, releaseIds: string[]) =>
+      (await runCommand("portal_suggested_order", {}, who) as Suggestion[]).filter((s) => releaseIds.includes(s.releaseId));
+    const linesOf = (suggested: Suggestion[]) => suggested.map(({ skuId, qty, releaseId }) => ({ skuId, qty, releaseId }));
+
+    it("suggests a batch's packages only as far as they fit together, and an order of them is accepted", async () => {
+      const style = await newStyle();
+      const regular = await regularOf(style.id, 8, 1);
+      const b = await beer("Little Left Lager", style.id);
+      const r = await releasePool(b, 1);
+      // Eight cases (0.8 bbl) and one keg (0.5 bbl) each fit in 1 bbl alone.
+      const suggested = await suggestedOn(regular, [r.keg, r.case]);
+      const barrels = suggested.reduce((n, s) => n + s.qty * (s.skuId === b.kegId ? 0.5 : 0.1), 0);
+      expect(barrels).toBeGreaterThan(0);
+      expect(barrels).toBeLessThanOrEqual(1);
+      await expect(submit(regular, linesOf(suggested))).resolves.toMatchObject({ order_id: expect.any(String) });
+    });
+
+    it("offers scarce ship dates as alternatives, refits after cart changes, and keeps email jointly fitted", async () => {
+      const style = await newStyle();
+      const regular = await regularOf(style.id, 5, 2);
+      const b = await beer("Alternative Amber", style.id);
+      const r = await releasePool(b, 1, "2030-01-16");
+      sql(`update public.releases set ships_from = '2030-01-23' where id = '${r.case}'`);
+      const suggest = async (cart: { skuId: string; releaseId?: string; qty: number }[] = []) =>
+        (await runCommand("portal_suggested_order", { cart }, regular) as Suggestion[]).filter(s => [r.keg, r.case].includes(s.releaseId));
+      expect((await suggest()).map(s => [s.releaseId, s.qty])).toEqual([[r.keg, 2], [r.case, 5]]);
+      expect(await suggest([{ skuId: b.kegId, releaseId: r.keg, qty: 2 }])).toEqual([]);
+      expect(await suggest([{ skuId: b.kegId, releaseId: r.keg, qty: 1 }])).toMatchObject([{ releaseId: r.case, qty: 5 }]);
+      expect((await suggest()).map(s => s.qty)).toEqual([2, 5]);
+      const email = sql(`select coalesce(sum(s.qty * f.bbl_per_unit), 0) from private.suggested_order('${breweryId}', '${regular.customerId}') s join public.skus k on k.id = s.sku_id join public.formats f on f.id = k.format_id where s.release_id in ('${r.keg}', '${r.case}')`);
+      expect(Number(email[0])).toBeLessThanOrEqual(1);
+      await expect(submit(regular, linesOf(await suggest()))).rejects.toThrow(/Only 1 bbl/);
+      await expect(submit(regular, [{ skuId: b.kegId, releaseId: r.keg, qty: 1 }, ...linesOf(await suggest([{ skuId: b.kegId, releaseId: r.keg, qty: 1 }]))])).resolves.toMatchObject({ order_id: expect.any(String) });
+    });
+
+    it("keeps buyer ceilings separate from the remaining physical pool for date alternatives", async () => {
+      const style = await newStyle();
+      const regular = await regularOf(style.id, 5, 2);
+      await admin.from("customers").update({ release_share_pct: 50 }).eq("id", regular.customerId);
+      const b = await beer("Alternative Ceiling", style.id);
+      const r = await releasePool(b, 1);
+      sql(`update public.releases set ships_from = '2030-01-23' where id = '${r.case}'`);
+      const catalog = (await runCommand("portal_catalog", {}, regular) as Omit<ShopCatalogItem, "qty">[]).map(item => ({ ...item, qty: 0 }));
+      const suggestions = await suggestedOn(regular, [r.keg, r.case]);
+      expect(fitSuggestions(suggestions, catalog).map(s => [s.releaseId, s.qty])).toEqual([[r.keg, 1], [r.case, 5]]);
+      const held = [{ skuId: b.kegId, releaseId: r.keg, qty: 1 }];
+      const remaining = (await runCommand("portal_suggested_order", { cart: held }, regular) as Suggestion[]).filter(s => s.releaseId === r.case);
+      expect(remaining).toMatchObject([{ qty: 5 }]); // Physical beer remains; this buyer has used their ceiling.
+      expect(fitSuggestions(remaining, catalog.map(item => item.skuId === b.kegId ? { ...item, qty: 1, offer: r.keg } : item))).toEqual([]);
+    });
+
+    it("does not make unpooled dates compete, and leaves cart-selected stock packages alone", async () => {
+      const style = await newStyle();
+      const regular = await regularOf(style.id, 8, 1);
+      const b = await beer("Unpooled Alternatives", style.id);
+      const { releases } = await runCommand("release_sku", { batchId: b.batchId, shipsFrom: "2030-01-16", lines: [{ skuId: b.kegId, qty: 1 }, { skuId: b.caseId, qty: 8 }] }, salesCtx) as { releases: Release[] };
+      const keg = releases.find(r => r.sku_id === b.kegId)!.id;
+      const cases = releases.find(r => r.sku_id === b.caseId)!.id;
+      sql(`update public.releases set ships_from = '2030-01-23' where id = '${cases}'`);
+      for (const releaseId of [keg, undefined]) {
+        const suggested = await runCommand("portal_suggested_order", { cart: [{ skuId: b.kegId, qty: 1, releaseId }] }, regular) as Suggestion[];
+        expect(suggested.filter(s => releases.some(r => r.id === s.releaseId))).toMatchObject([{ releaseId: cases, qty: 8 }]);
+      }
+    });
+
+    it("allows layer rounding per alternative date only while the cart leaves that layer available", async () => {
+      const style = await newStyle();
+      const regular = await regularOf(style.id, 8, 1);
+      const b = await beer("Alternative Layers", style.id);
+      const r = await releasePool(b, 1.8);
+      sql(`update public.releases set ships_from = '2030-01-23' where id = '${r.case}'`);
+      await admin.from("formats").update({ pallet_fit: 10 }).eq("brewery_id", breweryId).eq("name", "Pool case");
+      try {
+        expect((await suggestedOn(regular, [r.case]))[0]).toMatchObject({ qty: 8, canRoundUp: true });
+        const suggested = await runCommand("portal_suggested_order", { cart: [{ skuId: b.kegId, releaseId: r.keg, qty: 1 }] }, regular) as Suggestion[];
+        expect(suggested.find(s => s.releaseId === r.case)).toMatchObject({ qty: 8, canRoundUp: false });
+      } finally {
+        await admin.from("formats").update({ pallet_fit: null }).eq("brewery_id", breweryId).eq("name", "Pool case");
+      }
+    });
+
+    it("subtracts composed cases before fitting a later keg and its rounding allowance", async () => {
+      const style = await newStyle();
+      const regular = await makeBuyer("Composed-case buyer");
+      const four = await runCommand("upsert_format", { name: "Suggestion 4pk 16oz", basis: "packaged", packageType: "can", bblPerUnit: 0.016129 }, adminCtx) as { id: string };
+      const cases = await runCommand("upsert_format", { name: "Suggestion case 6x4pk", basis: "packaged", packageType: "can" }, adminCtx) as { id: string };
+      await runCommand("replace_format_components", { formatId: cases.id, components: [{ childFormatId: four.id, qty: 6 }] }, adminCtx);
+      const packaged = async (name: string, pool: number) => {
+        const keg = await seedCatalog(breweryId, { product: name, sku: `${name} keg`, packageType: "keg", bblPerUnit: 0.5, format: "Composed suggestion keg" });
+        await admin.from("brands").update({ style_id: style.id }).eq("id", keg.brandId);
+        const caseSku = await ins("skus", { brewery_id: breweryId, brand_id: keg.brandId, format_id: cases.id, name: `${name} case` });
+        for (const formatId of [keg.formatId, cases.id]) await priceSku(breweryId, { saleChannelId, brandId: keg.brandId, formatId, cents: 2000 });
+        await admin.from("formats").update({ pallet_fit: 1 }).eq("id", keg.formatId);
+        const batch = await ins("batches", { brewery_id: breweryId, intended_brand_id: keg.brandId, planned_on: "2030-01-02", planned_bbl: 10, created_by: adminCtx.userId });
+        const { releases } = await runCommand("release_sku", { batchId: batch.id, wholesaleBbl: pool, shipsFrom: "2030-01-16", lines: [{ skuId: caseSku.id }, { skuId: keg.skuId }] }, salesCtx) as { releases: Release[] };
+        return { kegId: keg.skuId, caseId: caseSku.id, keg: releases.find(r => r.sku_id === keg.skuId)!.id, cases: releases.find(r => r.sku_id === caseSku.id)!.id };
+      };
+      const past = await packaged("Composed history", 10);
+      await submit(regular, [{ skuId: past.caseId, releaseId: past.cases, qty: 10 }, { skuId: past.kegId, releaseId: past.keg, qty: 1 }]);
+      const next = await packaged("Composed alternatives", 1);
+      sql(`update public.releases set ships_from = '2030-01-23' where id = '${next.keg}'`);
+      expect((await admin.from("formats").select("bbl_per_unit").eq("id", cases.id).single()).data?.bbl_per_unit).toBeNull();
+      const suggest = async (qty: number) => (await runCommand("portal_suggested_order", { cart: qty ? [{ skuId: next.caseId, releaseId: next.cases, qty }] : [] }, regular) as Suggestion[]).find(s => s.releaseId === next.keg);
+      expect(await suggest(0)).toMatchObject({ qty: 1, canRoundUp: true });
+      expect(await suggest(5)).toMatchObject({ qty: 1, canRoundUp: false });
+      expect(await suggest(10)).toBeUndefined();
+      expect(await suggest(0)).toMatchObject({ qty: 1, canRoundUp: true });
+    });
+
+    it("still suggests a package when an earlier one of the batch did not fit", async () => {
+      const style = await newStyle();
+      const regular = await regularOf(style.id, 5, 1);
+      const firkin = await ins("formats", { brewery_id: breweryId, name: "Pool firkin", basis: "packaged", package_type: "keg", bbl_per_unit: 0.25 });
+      const withFirkin = async (name: string, wholesaleBbl: number) => {
+        const b = await beer(name, style.id);
+        const sku = await ins("skus", { brewery_id: breweryId, brand_id: b.brandId, format_id: firkin.id, name: `${name} firkin` });
+        await priceSku(breweryId, { saleChannelId, brandId: b.brandId, formatId: firkin.id, cents: 5000 });
+        const { releases } = await runCommand("release_sku", { batchId: b.batchId, wholesaleBbl, shipsFrom: "2030-01-16", lines: [sku.id, b.kegId, b.caseId].map((skuId) => ({ skuId })) }, salesCtx) as { releases: Release[] };
+        // Packages take their turn by release id.
+        for (const [i, skuId] of [sku.id, b.kegId, b.caseId].entries()) {
+          const release = releases.find((r) => r.sku_id === skuId)!;
+          const id = `00000000-0000-4000-8000-${b.batchId.slice(-11)}${i}`;
+          sql(`update public.releases set id = '${id}' where id = '${release.id}'`);
+          release.id = id;
+        }
+        return { firkinId: sku.id, caseId: b.caseId, releases };
+      };
+      const past = await withFirkin("Past Porter", 5);
+      await submit(regular, [{ skuId: past.firkinId, qty: 2, releaseId: past.releases.find((r) => r.sku_id === past.firkinId)!.id }]);
+      const { firkinId, caseId, releases } = await withFirkin("Short Schwarzbier", 0.6);
+      // Two firkins take 0.5 of the 0.6 bbl. The usual keg does not fit, and one of the five cases does.
+      expect((await suggestedOn(regular, releases.map((r) => r.id))).map((s) => [s.skuId, s.qty])).toEqual([[firkinId, 2], [caseId, 1]]);
+    });
+
+    it("still suggests the usual of both when they fit, and on a batch with no pool", async () => {
+      const style = await newStyle();
+      const regular = await regularOf(style.id, 8, 1);
+      const roomy = await releasePool(await beer("Roomy Rye", style.id), 6);
+      const unpooled = await beer("Unpooled Pale", style.id);
+      const { releases } = await runCommand("release_sku", { batchId: unpooled.batchId, shipsFrom: "2030-01-16", lines: [{ skuId: unpooled.kegId, qty: 1 }, { skuId: unpooled.caseId, qty: 8 }] }, salesCtx) as { releases: Release[] };
+      for (const ids of [[roomy.keg, roomy.case], releases.map((r) => r.id)]) {
+        expect((await suggestedOn(regular, ids)).map((s) => s.qty).sort()).toEqual([1, 8]);
+      }
+    });
+
+    it("lets a batch's packages round up to a full layer only when the pool holds a layer of each", async () => {
+      const style = await newStyle();
+      const regular = await regularOf(style.id, 8, 1);
+      // The two formats this file's beers share: ten cases or two kegs to a layer, 1 bbl each.
+      const layers = (cases: number | null, kegs: number | null) => Promise.all([["Pool case", cases], ["Pool keg", kegs]].map(([name, pallet_fit]) =>
+        admin.from("formats").update({ pallet_fit: pallet_fit as number | null }).eq("brewery_id", breweryId).eq("name", name as string)));
+      await layers(10, 2);
+      try {
+        const roundUps = async (name: string, wholesaleBbl: number) => {
+          const r = await releasePool(await beer(name, style.id), wholesaleBbl);
+          return (await suggestedOn(regular, [r.keg, r.case])).filter((s) => s.canRoundUp).length;
+        };
+        // The usual order is 1.3 bbl, and a layer of each is 2 bbl more.
+        expect(await roundUps("Tight Tripel", 3.2)).toBe(0);
+        expect(await roundUps("Wide Wit", 3.3)).toBe(2);
+      } finally { await layers(null, null); }
+    });
+
+    it("sells the last barrels once when two buyers place their suggested orders at the same time", async () => {
+      const style = await newStyle();
+      const buyers = [await regularOf(style.id, 8, 1), await regularOf(style.id, 8, 1)];
+      const b = await beer("Last Barrel Bock", style.id);
+      const r = await releasePool(b, 1);
+      const quotes = await Promise.all(buyers.map(async (who) => await runCommand("portal_quote_order",
+        { shipToId: who.shipToId, requestedShipDate: "2030-02-01", lines: linesOf(await suggestedOn(who, [r.keg, r.case])) }, who) as { quoteId: string }));
+      const placed = await Promise.allSettled(buyers.map((who, i) => runCommand("portal_submit_quote", { quoteId: quotes[i].quoteId }, who)));
+      expect(placed.map((p) => p.status).sort()).toEqual(["fulfilled", "rejected"]);
+      expect(String((placed.find((p) => p.status === "rejected") as PromiseRejectedResult).reason)).toMatch(/left in this release/);
+      expect(Number((await rows(b.batchId)).get(r.keg)!.pool_left_bbl)).toBeGreaterThanOrEqual(0);
+    });
   });
 });

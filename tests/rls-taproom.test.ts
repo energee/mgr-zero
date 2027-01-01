@@ -411,7 +411,7 @@ it("classifies and rejects every remaining tenant RPC using owned resources", as
     draft_label_order: [B,day,R()], track_brand_labels: [B,BRAND,R()],
     portal_create_order: [B,f.customer.customerId,f.customer.shipToId,null,null,[{sku_id:SKU,qty:1}],R(),day],
     portal_quote_order: [B,f.customer.customerId,f.customer.shipToId,day,null,null,[{sku_id:SKU,qty:1}],R()],
-    portal_submit_quote: [B,f.customer.customerId,R(),null,R()],
+    portal_submit_quote: [B,f.customer.customerId,R(),null,R(),null],
     portal_discard_draft: [B,f.customer.customerId,f.order.id,R()],
     cancel_purchase_order: [B,draftPo.id,"Fixture",R()], close_purchase_order_short: [B,sentPo.id,"Fixture",R()],
     receive_purchase_order: [B,sentPo.id,W,BIN,day,[{po_line_id:sentLine.id,qty_counted:1}],R()],
@@ -482,6 +482,7 @@ it("classifies and rejects every remaining tenant RPC using owned resources", as
   readNames.push("release_share_rows", "portal_release_share", "portal_suggested_order", "portal_pallet_rules");
   // Changes after confirm: Admin and Sales read the report; a buyer reads its own order's (Phase C).
   readNames.push("order_change_rows", "portal_order_change_rows");
+  readNames.push("portal_invoice_question_rows");
   // material_requirements calls this pure date rule with the caller's rights; it reads no table.
   readNames.push("add_business_days");
   // Existing-account consent is authenticated own-identity work, covered by existing-account-invites.test.ts.
@@ -514,8 +515,9 @@ it("classifies and rejects every remaining tenant RPC using owned resources", as
   readSignatures.push("get_saved_cola_image_permit(uuid,text,text)");
   readSignatures.push("get_stored_cola_label_image(uuid,text,text)");
   readSignatures.push("release_rows(uuid,uuid[],uuid[],uuid[],boolean)", "portal_releases(uuid)");
-  readSignatures.push("release_share_rows(uuid)", "portal_release_share(uuid)", "portal_suggested_order(uuid)", "portal_pallet_rules(uuid)");
+  readSignatures.push("release_share_rows(uuid)", "portal_release_share(uuid)", "portal_suggested_order(uuid,jsonb)", "portal_pallet_rules(uuid)");
   readSignatures.push("order_change_rows(uuid,text,uuid,uuid)", "portal_order_change_rows(uuid)");
+  readSignatures.push("portal_invoice_question_rows(uuid)");
   readSignatures.push("add_business_days(date,integer)");
   const ownSignatures = ["leave_agent_note(uuid,text,text)","record_agent_step(uuid,text,text,integer,uuid,text,text,text,text,uuid)","begin_agent_proposal(uuid,uuid,jsonb)","create_agent_proposal(uuid,text,jsonb,uuid,uuid)","decline_agent_proposal(uuid,uuid)","finish_agent_proposal(uuid,text,text)","accept_account_invitation(uuid,uuid)","set_my_gravity_unit(uuid,text,uuid)","consume_chat_link_proof(uuid,text,uuid)","unlink_chat_user(uuid,uuid,uuid)","set_notification_preference(uuid,text,boolean,time without time zone,time without time zone,text,boolean,uuid)","set_personal_notification_destination(uuid,text,uuid,uuid)","create_chat_conversation(uuid,text,uuid)","append_chat_message(uuid,uuid,text,text,uuid)"];
   expect(catalog.filter(c => readNames.includes(c.name)).map(c => c.signature).sort()).toEqual(readSignatures.sort());
