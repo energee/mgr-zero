@@ -62,7 +62,7 @@ async function mayCancel(kind: "wholesale" | "taproom_transfer", roles: string[]
   ctx.roles = roles;
   query.mockImplementation(async name => name === "get_order" ? { order: { ...order, kind, status: "picked" }, lines: [{ ...line, qty_picked: 0 }], events: [], shipment: null } : []);
   const page = kind === "wholesale" ? await ShipPage({ params }) : await CompleteTransferPage({ params });
-  return page.props.canCancel;
+  return page.props.children.props.canCancel;
 }
 
 it("tells Admin and Sales they may cancel a customer's order from Ship, and Warehouse that it may not (#2784)", async () => {

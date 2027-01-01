@@ -10,6 +10,7 @@ import type * as CommandFormModule from "@/components/mgr/command-form";
 import { BinCountForm } from "@/app/(app)/locations/bin-count-form";
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
+vi.mock("@/lib/brewery-provider", () => ({ useCommandContext: () => ({ actorId: "actor", breweryId: "brewery" }) }));
 vi.mock("@/lib/commands/use-command-form", () => ({ useCommandForm: () => ({ open: true }) }));
 
 // Portaled dialog bodies do not render on the server; expose an open body's real children.
