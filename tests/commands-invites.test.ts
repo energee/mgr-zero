@@ -58,6 +58,22 @@ describe("durable invitations", () => {
       await runCommand(kind === "staff" ? "invite_staff" : "invite_customer_user", input, ctx, ex);
       expect(sql(`select count(*) from auth.users where email = '${address}'`)).toEqual(["1"]);
     });
+    it(`${kind}: a deadlock after the email went out keeps the request retryable (#2822)`, async () => {
+      const address = email(), ex = execution();
+      const input = kind === "staff" ? { email: address, role: "sales" } : { email: address, customerId };
+      const name = kind === "staff" ? "invite_staff" : "invite_customer_user";
+      const rpc = ctx.db.rpc.bind(ctx.db);
+      const deadlockOn = (blocked: string): Ctx => ({ ...ctx, db: Object.assign(Object.create(ctx.db), {
+        rpc: (fn: string, args: never) => fn === blocked
+          ? Promise.resolve({ data: null, error: { message: "deadlock detected", code: "40P01" } })
+          : rpc(fn as never, args),
+      }) });
+      // Nothing was sent yet, so this refusal is final.
+      await expect(runCommand(name, input, deadlockOn("claim_invite_request"), ex)).rejects.toMatchObject({ status: 409, code: "conflict" });
+      await expect(runCommand(name, input, deadlockOn("complete_invite_membership"), ex)).rejects.toMatchObject({ status: 502, code: "invite_failed" });
+      const { userId } = await runCommand(name, input, ctx, ex) as { userId: string };
+      expect(sql(`select id from auth.users where email = '${address}'`)).toEqual([userId]);
+    });
     it(`${kind}: completes and replays without duplicate Auth or membership`, async () => {
       const input = kind === "staff" ? { email: email(), role: "sales" } : { email: email(), customerId };
       const name = kind === "staff" ? "invite_staff" : "invite_customer_user";

@@ -14,7 +14,7 @@
 
 import { useActionState } from "react"
 import { cn } from "@/lib/utils"
-import { emailLogin, login } from "@/app/(auth)/actions"
+import { login } from "@/app/(auth)/actions"
 import { EntrySurface } from "@/components/mgr/entry-surface"
 import { EntryView } from "@/components/mgr/views/entry"
 import { portalSignInModel, signInModel } from "@/lib/mgr/entry-view"
@@ -22,18 +22,17 @@ import { portalSignInModel, signInModel } from "@/lib/mgr/entry-view"
 export function LoginForm({
   className,
   error,
-  sent,
   portal,
   email,
   next,
   ...props
-}: React.ComponentProps<"div"> & { error?: string; sent?: boolean; portal?: boolean; email?: string; next?: string }) {
+}: React.ComponentProps<"div"> & { error?: string; portal?: boolean; email?: string; next?: string }) {
   const [state, submit] = useActionState(login, { email, error });
   const baseModel = portal ? portalSignInModel : signInModel;
   const model = {
     ...baseModel,
     error: state.error,
-    info: sent ? "Check your email for a sign-in link." : undefined,
+    info: state.sent ? "Check your email for a sign-in link." : undefined,
   };
   return (
     <div className={cn("contents", className)} {...props}>
@@ -41,7 +40,6 @@ export function LoginForm({
         <EntryView
           model={model}
           action={submit}
-          secondaryAction={portal ? undefined : emailLogin}
           defaults={{ email: state.email }}
           hidden={<>
             {portal ? <input type="hidden" name="portal" value="1" /> : null}

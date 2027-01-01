@@ -23,7 +23,7 @@ const draftShape = z.object({
     whirlpoolRest: z.string(), knockoutTemp: z.string(), efficiency: z.string(), attenuation: z.string(),
   }),
   notes: z.string(),
-  lines: z.array(z.object({ materialId: z.string(), perBblQty: z.string(), stage: z.enum(INGREDIENT_STAGES), timingMinutes: z.string() })),
+  lines: z.array(z.object({ materialId: z.string(), perBblQty: z.string(), basis: z.object({ qty: z.number().positive(), bbl: z.number().min(0.001) }).optional(), stage: z.enum(INGREDIENT_STAGES), timingMinutes: z.string() })),
   mashSchedule: z.array(z.object({ name: z.string(), kind: z.string(), tempF: z.number(), minutes: z.number() })),
   fermentationSchedule: z.array(z.object({ name: z.string(), kind: z.string(), tempF: z.number(), days: z.number() })),
   water: z.object({

@@ -35,7 +35,7 @@ function WaterVolumes({ water, onChange }: { water: Pick<WaterDraft, VolumeKey>;
     return E.edit(`${label} ${unit}`, value, "number", undefined, { onChange: onChange ? changed : undefined, min: "0", step: "any" });
   };
   return <>
-    {/* The group names the switch: a TabBar with no panel has no label of its own. */}
+    {/* The group names this unit switch. */}
     <div role="group" aria-label="Water volume unit">
       <TabBar names={[...WATER_VOLUME_UNITS]} on={WATER_VOLUME_UNITS.indexOf(unit)} cls="w-fit" onChange={(name) => setUnit(name as typeof unit)} />
     </div>

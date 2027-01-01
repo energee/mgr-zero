@@ -215,9 +215,11 @@ Decisions: `docs/plans/invoice-local-payments.md`.
 
 ## 8. Recipes
 
-A recipe can exist before its brand. Amounts are per barrel in the material's base unit, scaled at
-brew time. `batch_bbl` is the batch size a version is written for; amounts stay per barrel either
-way. `extract_snapshot` and `alpha_snapshot` freeze the material's values when the version is saved,
+A recipe can exist before its brand. `batch_bbl` is the size a version is written for.
+Each ingredient has a rate per barrel in the material's base unit. For a total or pack count,
+`recipe_ingredients.basis` also keeps the original base quantity and volume. Scale from that
+pair when present, otherwise from the rate. Round each line to four decimals before summing.
+`extract_snapshot` and `alpha_snapshot` freeze the material's values when the version is saved,
 so a material edit moves no saved version's gravity or IBU. Extract potential is SG-style (1.037 =
 37 PPG); alpha acid is a percent. Efficiency and attenuation are fractions (0.75, not 75). Predicted OG,
 FG and ABV are computed, never stored.
@@ -258,7 +260,9 @@ A Taproom removal freezes its tax treatment from the channel whose immutable
 appends one nonphysical loss row only when the residual reaches `greatest(0.05, baseline * 0.005)`.
 A deferred constraint proves that row belongs to exactly one completed batch. It refuses an
 unbrewed or completed batch, a missing stay, a negative baseline, an open packaging run, a
-negative residual, and unconfirmed beer still in a tank (`brewing-domain.md`, "Loss accounting").
+negative residual beyond the 0.0001 bbl format-rounding allowance, and unconfirmed beer still
+in a tank (`brewing-domain.md`, "Loss accounting"). A smaller negative residual becomes zero;
+the underlying baseline, packaged and attributed volumes stay exact.
 Rows with `affects_occupancy = false` do not change tank volume.
 
 `volume_adjustment_reclassifications` is the append-only allocation ledger. Each allocation owns
@@ -315,7 +319,11 @@ keg SKU. Empties at the brewery are derived: `fleet_total − at_customers − f
 
 **Physical keg events (owner amendment 2026-10-11, #815).**
 - `ship_order` posts Shipped for returnable keg lines. Full kegs that come back with beer post
-  Returned at the beer's return bin.
+  Returned at the beer's return bin, capped at the customer's recorded holding for that pool and size
+  under the keg ledger lock (#2749). This cap never reduces the beer credit, deposit refund or beer stock.
+- If a previously Lost shell is physically back in the bin but missing from its shell count after
+  the beer return, staff record Found without a customer for that missing quantity. Found restores
+  bin stock but does not reverse customer Lost history or clear a deposit mismatch after a refund.
 - The shipped event freezes `keg_shells` per line. Returns use that snapshot, never the current SKU
   or the deposit lines. Buyer projections omit the payload.
 - A deposit refund posts Returned in the same transaction only when the empties arrive with it
@@ -474,7 +482,7 @@ interval names no lot or bin.
 
 **Fill levels are estimates for a report, never ledger quantities.** `bbl` feeds excise math, and an
 eyeball figure has no place in a federal filing. Opening fill is .25, .5, .6 or 1. Closing fill is 0,
-.25 or .5.
+.25, .5, .75 or 1.
 
 Two open kegs of one SKU split sales, and the number is labelled as split.
 

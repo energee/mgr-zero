@@ -1,12 +1,12 @@
 // tests/batch-addition.test.ts — record_batch_addition (issue #278, Cellar
-// addition): one batch_additions row plus its consumption movement against an
-// open occupancy; the bin is the one holding the most of that material (and
-// lot); lot required when the material is lot-tracked; idempotent by request;
+// addition): one batch_additions row plus its consumption movement for each bin
+// it takes from, against an open occupancy; the fullest bin of that material (and
+// lot) gives first; lot required when the material is lot-tracked; idempotent by request;
 // serialized with the other material writers so a bin never drains twice.
 // list_batch_additions (#2471) reads those rows back for the batch and tank pages.
 import { beforeAll, describe, expect, it } from "vitest";
 import { Client } from "pg";
-import { admin, DB, ins, makeBrewery, makeStaffCtx, seedLocation, seedMaterial, seedMovement } from "./helpers";
+import { admin, DB, ins, makeBrewery, makeStaffCtx, seedLocation, seedMaterial, seedMovement, sql } from "./helpers";
 import { runCommand } from "@/lib/commands/registry";
 import "@/lib/commands/all";
 
@@ -45,7 +45,7 @@ describe("record_batch_addition", () => {
     expect(mv).toMatchObject({ material_id: citra, lot_id: lotId, qty: -18, type: "consumption", bin_id: loc.binId });
   });
 
-  it("requires a lot for a lot-tracked material and refuses more than the bin holds", async () => {
+  it("requires a lot for a lot-tracked material and refuses more than is on hand", async () => {
     await expect(runCommand("record_batch_addition", { occupancyId, materialId: citra, stage: "dry_hop", qty: 1 }, ctx)).rejects.toThrow(/lot/i);
     await expect(runCommand("record_batch_addition", { occupancyId, materialId: salt, stage: "other", qty: 50 }, ctx)).rejects.toThrow(/on hand/i);
   });
@@ -62,6 +62,34 @@ describe("record_batch_addition", () => {
     expect(lots).toEqual([{ material_id: citra, lot_id: lotId, lot_code: "L-0790", crop_year: null, qty: 22, received_on: null }]);
     const all = (await runCommand("list_material_lots", {}, ctx)) as { lot_id: string }[];
     expect(all.map((l) => l.lot_id)).toEqual([lotId]);
+  });
+
+  it("takes what the fullest bin cannot give from the next bin, one row per bin (#2809)", async () => {
+    const hop = await seedMaterial(breweryId, { name: "Two-bin hop", category: "hop", lotTracked: true });
+    const lot = await ins("material_lots", { brewery_id: breweryId, material_id: hop, lot_code: "M-2809" });
+    const dry = await seedLocation(breweryId, { name: "Dry storage" });
+    await seedMovement(breweryId, { materialId: hop, locationId: loc.id, binId: loc.binId, qty: 20, createdBy: ctx.userId, type: "receipt", lotId: lot.id });
+    await seedMovement(breweryId, { materialId: hop, locationId: dry.id, binId: dry.binId, qty: 30, createdBy: ctx.userId, type: "receipt", lotId: lot.id });
+    const add = (qty: number, requestId = crypto.randomUUID()) =>
+      runCommand("record_batch_addition", { occupancyId, materialId: hop, lotId: lot.id, stage: "dry_hop", qty }, ctx, { requestId, correlationId: requestId }) as Promise<{ id: string; movement_id: string }>;
+    const used = async () => (await admin.from("batch_additions").select("id, material_movements!inner(bin_id, qty, material_id)").eq("material_movements.material_id", hop).throwOnError()).data!
+      .map(row => ({ id: row.id, bin: row.material_movements.bin_id, qty: row.material_movements.qty })).sort((a, b) => a.qty - b.qty);
+    const onHand = () => sql(`select bin_id || ' ' || trim_scale(qty) from material_lot_bin_on_hand where lot_id = '${lot.id}' and qty <> 0`, true);
+
+    await expect(add(51)).rejects.toThrow("only 50 lb of Two-bin hop on hand");
+    expect(await used()).toEqual([]);
+
+    const requestId = crypto.randomUUID();
+    const first = await add(40, requestId);
+    const rows = [{ id: first.id, bin: dry.binId, qty: -30 }, { id: expect.any(String), bin: loc.binId, qty: -10 }];
+    expect(await used()).toEqual(rows);
+    expect(onHand()).toEqual([`${loc.binId} 10`]);
+    expect(await add(40, requestId)).toEqual(first);
+    expect(await used()).toEqual(rows);
+
+    // Ten are left in one bin: one row, as before.
+    await add(4);
+    expect(await used()).toHaveLength(3);
   });
 
   it("dates the addition on the day given, and refuses a future day or one before the tank held the beer", async () => {

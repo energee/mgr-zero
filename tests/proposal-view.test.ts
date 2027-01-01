@@ -7,12 +7,19 @@ import { ProposalsView } from "@/components/mgr/views/proposals";
 import { proposalEdits, proposalsNotice, toProposalViewProps } from "@/lib/mgr/proposal-view";
 
 const proposal = {
-  agentName: "Claude", description: "Add a bin to a location", undo: "Reverse with delete_bin while it is empty.",
+  agentName: "Claude", command: "create_bin", description: "Add a bin to a location", undo: "Reverse with delete_bin while it is empty.",
+  timeZone: "America/New_York",
   status: "pending", failure: null, rows: [{ field: "name", meaning: "The bin's name.", value: "Cooler A" }],
 };
 
 describe("when a change was proposed (#1966)", () => {
-  const model = toProposalViewProps({ ...proposal, proposed: { at: "2026-12-11T20:14:00Z", timeZone: "America/New_York" } });
+  const model = toProposalViewProps({ ...proposal, proposed: { at: "2026-12-11T20:14:00Z", today: "2026-12-12" } });
+
+  it("uses Today only on the brewery's current day, even across UTC midnight", () => {
+    const proposed = { at: "2026-12-12T01:14:00Z", today: "2026-12-11" };
+    expect(toProposalViewProps({ ...proposal, proposed }).proposed).toBe("Today at 8:14 PM");
+    expect(toProposalViewProps({ ...proposal, proposed: { ...proposed, today: "2026-12-12" } }).proposed).toBe("Dec 11, 2026, 8:14 PM");
+  });
 
   it("reads the proposal's creation time in the brewery's zone", () => {
     expect(model.proposed).toBe("Dec 11, 2026, 3:14 PM");
@@ -51,11 +58,38 @@ describe("changes that expired undecided", () => {
     [["expired", "expired"], "2 changes expired"],
     [["pending", "expired", "pending"], "2 changes to approve · 1 expired"],
   ])("counts them on Today: %j", (statuses, text) => {
-    expect(proposalsNotice(statuses.map(status => ({ status })))).toBe(text);
+    expect(proposalsNotice(statuses.map(status => ({ status, slack_requester_name: null })))?.title ?? "").toBe(text);
   });
 });
 
 describe("proposal Slack attribution", () => {
+  it("credits one linked requester on Today without attributing other people's changes to them", () => {
+    const sam = { status: "pending", slack_requester_name: "Sam <sam@mgr.test>" };
+    const expired = { ...sam, status: "expired" };
+    const unlinked = { status: "pending", slack_requester_name: null };
+    expect(proposalsNotice([sam, expired])).toEqual({
+      title: "1 change to approve · 1 expired", source: "Proposed by Sam via Slack", waiting: true,
+    });
+    expect(proposalsNotice([expired])?.waiting).toBe(false);
+    expect(proposalsNotice([unlinked])?.source).toBe("Proposed by your agents");
+    const anotherSam = { ...expired, slack_requester_name: "Sam <other@mgr.test>" };
+    for (const mixed of [[sam, unlinked], [unlinked, sam], [sam, anotherSam]]) {
+      expect(proposalsNotice(mixed)?.source).toBe("See who proposed each change");
+    }
+  });
+
+  it.each([
+    ["Sam Lee <sam@mgr.test>", "Sam Lee"],
+    ["Sam Lee (sam@mgr.test)", "Sam Lee"],
+    ["Sam (Brewer) <sam@mgr.test>", "Sam (Brewer)"],
+    ["sam@mgr.test", "a teammate"],
+    ["sam@mgr.test <sam@mgr.test>", "a teammate"],
+  ])("keeps the address out of requester bylines for %s", (identity, name) => {
+    const model = toProposalViewProps({ ...proposal, slackRequesterName: identity });
+    expect(model.requesterName).toBe(name);
+    expect(proposalsNotice([{ status: "pending", slack_requester_name: identity }])?.source).toBe(`Proposed by ${name} via Slack`);
+  });
+
   it.each(["C0123456789", "G0123456789"])("links each approval card to the root message in %s", channel => {
     const model = toProposalViewProps({ ...proposal, slackChannel: channel, slackThreadTs: "1700000000.000006" });
     const href = `https://slack.com/archives/${channel}/p1700000000000006`;
@@ -73,27 +107,25 @@ describe("proposal Slack attribution", () => {
     expect(model.canDecide).toBe(true);
   });
 
-  it("shows the verified requester identity and agent on list and detail cards", () => {
+  it.each(["pending", "committed", "expired"])("credits the linked account via Slack on a %s change", status => {
     const model = toProposalViewProps({
-      ...proposal, agentName: "MGR connector", slackRequesterName: "Sam (sam@mgr.test)",
+      ...proposal, status, agentName: "MGR connector", slackRequesterName: "Sam <sam@mgr.test>",
       slackChannel: "C0123456789", slackThreadTs: "1700000000.000006",
     });
-    for (const screen of [
-      createElement(ProposalView, { model }),
-      createElement(ProposalsView, { rows: [{ id: "p", model }] }),
-    ]) {
-      const html = renderToStaticMarkup(screen);
-      expect(html).toContain("Requested by");
-      expect(html).toContain("Sam (sam@mgr.test)");
-      expect(html).toContain("MGR connector");
-      expect(html).toContain("View Slack thread");
-    }
+    const detail = renderToStaticMarkup(createElement(ProposalView, { model }));
+    expect(detail).toMatch(/Sam via <a [^>]*>Slack<\/a>/);
+    expect(detail).not.toMatch(/sam@mgr\.test|MGR connector/);
+    if (status === "committed") return;
+    const rows = [{ id: "p", href: "/proposals/p", model }];
+    const list = renderToStaticMarkup(createElement(ProposalsView, status === "expired" ? { rows: [], expired: rows } : { rows }));
+    expect(list).toMatch(/href="\/proposals\/p"[^>]*>.*?Create bin.*?<\/a>.*?Sam via <a [^>]*>Slack<\/a>/);
+    expect(list).not.toMatch(/sam@mgr\.test|MGR connector/);
   });
 
   it.each([undefined, null])("does not invent a requester when its trusted label is %s", slackRequesterName => {
     const model = toProposalViewProps({ ...proposal, slackRequesterName, slackChannel: "C0123456789", slackThreadTs: "1700000000.000006" });
     const html = renderToStaticMarkup(createElement(ProposalsView, { rows: [{ id: "p", model }] }));
-    expect(html).not.toContain("Requested by");
+    expect(html).not.toContain("via Slack");
     expect(html).toContain("From Claude");
     expect(html).toContain("View Slack thread");
   });
@@ -107,7 +139,7 @@ describe("proposal Slack attribution", () => {
     expect(model.slackThreadHref).toBeUndefined();
     const html = renderToStaticMarkup(createElement(ProposalView, { model }));
     expect(html).not.toContain("View Slack thread");
-    expect(html).not.toContain("Requested by");
+    expect(html).not.toContain("via Slack");
     expect(html).toContain("Proposed by Claude");
     expect(model.canDecide).toBe(true);
   });
@@ -126,7 +158,32 @@ describe("toProposalViewProps", () => {
     const model = toProposalViewProps(proposal);
     expect(model.canDecide).toBe(true);
     expect(model.note).toBeNull();
-    expect(model.undo).toBe("Reverse with delete bin while it is empty.");
+    expect(model.title).toBe("Create bin");
+    expect(model.undo).toContain("before it has any recorded stock");
+  });
+
+  it.each([
+    ["push_invoice_to_qbo", "Push invoice to QuickBooks"],
+    ["replace_format_bom", "Replace packaging materials"],
+    ["publish_pos_menu", "Publish Square menu"],
+  ])("uses staff terminology for %s", (command, title) => {
+    expect(toProposalViewProps({ ...proposal, command }).title).toBe(title);
+  });
+
+  it("keeps SKU capitalized in the heading and the undo instructions", () => {
+    const model = toProposalViewProps({ ...proposal, command: "create_sku", undo: "Reverse with update_sku." });
+    expect(model.title).toBe("Create SKU");
+    expect(model.undo).toBe("Reverse with update SKU.");
+  });
+
+  it("labels a pH input once and keeps the temperature unit when editing a reading", () => {
+    const model = toProposalViewProps({ ...proposal, command: "record_fermentation_reading", rows: [
+      { field: "ph", value: 4.2, unit: "pH" }, { field: "tempF", value: 67, unit: "F" },
+    ] });
+    const html = renderToStaticMarkup(createElement(ProposalCard, { model, editing: { values: {}, change: () => {} } }));
+    expect(html).toContain("pH");
+    expect(html).not.toContain("pH (pH)");
+    expect(html).toContain("Temperature (°F)");
   });
 
   it("shows a quantity with its unit, and plain words for true, false and nothing", () => {
@@ -168,19 +225,28 @@ describe("toProposalViewProps", () => {
     expect(model.note).toBeNull();
   });
 
-  it("reads each list item as one row: its record, then its other fields", () => {
-    const { rows } = toProposalViewProps({ ...proposal, rows: [
+  it("names packages by beer and format and shows the quantities, not list positions", () => {
+    const model = toProposalViewProps({ ...proposal, command: "schedule_packaging_run", rows: [
       { field: "brandId", value: "Hazy IPA" },
       { field: "outputs[0].skuId", value: "Hazy IPA · Case" }, { field: "outputs[1].skuId", value: "Hazy IPA · Sixtel" },
-      { field: "outputs[0].qtyPlanned", value: 24 }, { field: "outputs[1].qtyPlanned", value: 6 },
-      { field: "plannedOn", value: "2026-11-03" },
+      { field: "outputs[0].qtyPlanned", value: 24, packageUnit: "case" }, { field: "outputs[1].qtyPlanned", value: 1, packageUnit: "keg" },
+      { field: "plannedOn", dateKind: "date", value: "2026-11-03" },
     ] });
-    expect(rows).toEqual([
-      expect.objectContaining({ field: "brandId", label: "Brand", value: "Hazy IPA" }),
-      { field: "outputs[0]", label: "Outputs 1: Hazy IPA · Case", value: [{ label: "Qty planned", value: "24" }] },
-      { field: "outputs[1]", label: "Outputs 2: Hazy IPA · Sixtel", value: [{ label: "Qty planned", value: "6" }] },
-      expect.objectContaining({ field: "plannedOn", label: "Planned on", value: "2026-11-03" }),
-    ]);
+    for (const page of [createElement(ProposalView, { model }), createElement(ProposalsView, { rows: [{ id: "p", model }] })]) {
+      const text = renderToStaticMarkup(page).replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
+      expect(text).toContain("Schedule packaging run Hazy IPA");
+      expect(text).toContain("Packages Case 24 cases Sixtel 1 keg");
+      expect(text).not.toMatch(/Outputs|quantity|Qty planned/i);
+    }
+  });
+
+  it("does not hide a different beer or the previous amount under the scheduled beer", () => {
+    const model = toProposalViewProps({ ...proposal, command: "schedule_packaging_run", rows: [
+      { field: "brandId", value: "Hazy IPA" }, { field: "outputs[0].skuId", value: "Lager · Case" },
+      { field: "outputs[0].qtyPlanned", value: 1, before: 3, packageUnit: "case" },
+    ] });
+    const text = renderToStaticMarkup(createElement(ProposalCard, { model })).replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
+    expect(text).toContain("Lager · Case was 3 cases now 1 case");
   });
 
   it("keeps every field of a list item, whatever it nests, and skips an empty record when naming it", () => {
@@ -188,8 +254,8 @@ describe("toProposalViewProps", () => {
       { field: "ship[0].skuId", value: null }, { field: "ship[0].lineId", value: "Hazy · Sixtel on ORD-0007" }, { field: "ship[0].unitPriceCents", value: 4500, unit: "cents" },
       { field: "ship[0].sources[0].lotId", value: "L-1" }, { field: "ship[0].sources[0].qty", value: 3 },
     ] });
-    expect(rows).toEqual([{ field: "ship[0]", label: "Ship 1: Hazy · Sixtel on ORD-0007", value: [
-      { label: "Sku", value: "None" }, { label: "Unit price", value: "$45.00" }, { label: "Sources 1 lot", value: "L-1" }, { label: "Sources 1 qty", value: "3" },
+    expect(rows).toEqual([{ field: "ship[0]", group: "To ship", label: "Hazy · Sixtel on ORD-0007", value: [
+      { label: "SKU", value: "None" }, { label: "Unit price", value: "$45.00" }, { label: "Source 1 · Lot", value: "L-1" }, { label: "Source 1 · Quantity", value: "3" },
     ] }]);
   });
 
@@ -198,23 +264,22 @@ describe("toProposalViewProps", () => {
       { field: "lines[0].materialId", value: "Citra" }, { field: "lines[0].lotCode", value: "L-1 · Unit cost $8.25" }, { field: "lines[0].unitCostCents", value: 900, unit: "cents" },
     ] });
     const html = renderToStaticMarkup(createElement(ProposalCard, { model }));
-    expect(html.match(/<span class="block"><span class="font-medium text-foreground">[^<]*<\/span>[^<]*<\/span>/g)?.map(line => line.replace(/<[^>]+>/g, "")))
+    expect(html.match(/<dl\b.*?<\/dl>/g)?.map(line => line.replace(/<[^>]+>/g, " ").trim().replace(/\s+/g, " ")))
       .toEqual(["Lot code L-1 · Unit cost $8.25", "Unit cost $9.00"]);
-    expect(html).toContain("[&amp;_[data-slot=item-description]]:line-clamp-none");
   });
 
   it("names a list item with no record by its place in the list, and leaves a list of plain values alone", () => {
     const { rows } = toProposalViewProps({ ...proposal, rows: [
       { field: "lines[1].qty", value: 2 }, { field: "tapNumbers[0]", value: 4 }, { field: "stops", value: [] },
     ] });
-    expect(rows.map(({ label, value }) => [label, value])).toEqual([["Lines 2", [{ label: "Qty", value: "2" }]], ["Tap numbers 1", "4"], ["Stops", ""]]);
+    expect(rows.map(({ label, value }) => [label, value])).toEqual([["Item 2", [{ label: "Quantity", value: "2" }]], ["Tap numbers", "4"], ["Stops", "None"]]);
   });
 
   it("keeps an unnamed record's place and kind, so a person knows what to check", () => {
     const model = toProposalViewProps({ ...proposal, rows: [
       { field: "lines[0].skuId", value: "Unrecognised record 8f3a", warning: true }, { field: "lines[0].qty", value: 2 },
     ] });
-    expect(model.rows).toEqual([{ field: "lines[0]", label: "Lines 1", value: [{ label: "Sku", value: "Unrecognised record 8f3a" }, { label: "Qty", value: "2" }] }]);
+    expect(model.rows).toEqual([{ field: "lines[0]", group: "Items", label: "Item 1", value: [{ label: "SKU", value: "Unrecognised record 8f3a" }, { label: "Quantity", value: "2" }] }]);
     expect(model.note?.role).toBe("alert");
   });
 
@@ -223,30 +288,30 @@ describe("toProposalViewProps", () => {
       { field: "water.profileId", value: "Soft" }, { field: "water.additions[0].materialId", value: "Gypsum" }, { field: "water.additions[1].materialId", value: "Salt" },
       { field: "water.additions[0].qty", value: 5 }, { field: "water.additions[1].qty", value: 1 },
     ] });
-    expect(rows.map(({ label, value }) => [label, value])).toEqual([
-      ["Water profile", "Soft"], ["Water additions 1: Gypsum", [{ label: "Qty", value: "5" }]], ["Water additions 2: Salt", [{ label: "Qty", value: "1" }]],
+    expect(rows.map(row => [row.label, row.quantity?.value ?? row.value])).toEqual([
+      ["Water profile", "Soft"], ["Gypsum", "5"], ["Salt", "1"],
     ]);
+    expect(rows[1].group).toBe("Water additions");
   });
 
   it("says which list an item is in, so refused units do not read as delivered", () => {
     const { rows } = toProposalViewProps({ ...proposal, rows: [{ field: "refused[0].orderLineId", value: "Hazy IPA · Case on ORD-0007" }, { field: "refused[0].qty", value: 2 }] });
-    expect(rows[0].label).toBe("Refused 1: Hazy IPA · Case on ORD-0007");
+    expect(rows[0]).toMatchObject({ group: "Refused", label: "Hazy IPA · Case on ORD-0007" });
   });
 
   it("keeps a list in its proposed order when its items fill different fields", () => {
     const { rows } = toProposalViewProps({ ...proposal, rows: [
       { field: "note", value: "Friday" }, { field: "lines[1].skuId", value: "Hazy IPA · Case" }, { field: "lines[10].skuId", value: "Pale Ale · Case" }, { field: "lines[0].materialId", value: "Citra" }, { field: "reason", value: "Restock" },
     ] });
-    expect(rows.map(row => row.label)).toEqual(["Note", "Lines 1: Citra", "Lines 2: Hazy IPA · Case", "Lines 11: Pale Ale · Case", "Reason"]);
+    expect(rows.map(row => row.label)).toEqual(["Note", "Citra", "Hazy IPA · Case", "Pale Ale · Case", "Reason"]);
   });
 
   it("names a list item by what it holds, not where it is, unless a place is all it names", () => {
     const { rows } = toProposalViewProps({ ...proposal, rows: [
       { field: "lines[0].binId", value: "Cooler" }, { field: "lines[0].skuId", value: "Hazy IPA · Case" }, { field: "lines[1].binId", value: "Cooler" }, { field: "lines[1].qty", value: 3 },
     ] });
-    expect(rows.map(({ label, value }) => [label, value])).toEqual([
-      ["Lines 1: Hazy IPA · Case", [{ label: "Bin", value: "Cooler" }]], ["Lines 2: Cooler", [{ label: "Qty", value: "3" }]],
-    ]);
+    expect(rows[0]).toMatchObject({ label: "Hazy IPA · Case", value: [{ label: "Bin", value: "Cooler" }] });
+    expect(rows[1]).toMatchObject({ label: "Cooler", quantity: { value: "3" } });
   });
 
   it("names a record field without its id suffix, because the value is the record's name", () => {
@@ -257,8 +322,8 @@ describe("toProposalViewProps", () => {
   });
 
   it("writes command names in the undo line as words, because a person reads it", () => {
-    expect(toProposalViewProps({ ...proposal, undo: "Reverse with delete_bin while the bin has no recorded stock." }).undo)
-      .toBe("Reverse with delete bin while the bin has no recorded stock.");
+    expect(toProposalViewProps({ ...proposal, command: "update_bin", undo: "Rename it back with update_bin." }).undo)
+      .toBe("Rename it back with update bin.");
   });
 
   it("warns before approval when a record could not be named", () => {
@@ -279,7 +344,7 @@ describe("toProposalViewProps", () => {
   });
 
   it("says an approval ran the person's edited version", () => {
-    expect(toProposalViewProps({ ...proposal, status: "committed", edited: true }).note).toEqual({ text: "Approved with your changes and saved.", role: "note" });
+    expect(toProposalViewProps({ ...proposal, status: "committed", edited: true }).note).toMatchObject({ text: "Approved with your changes and saved.", role: "status" });
   });
 
   it("says why it failed", () => {
@@ -294,8 +359,7 @@ describe("toProposalViewProps", () => {
       { field: "lines[0].qty", value: 2 }, { field: "alias", value: null }, { field: "rush", value: true },
     ] });
     expect(rows.map(row => row.edit)).toEqual([
-      undefined, { kind: "text", text: "Akis" }, { kind: "number", text: "5.2" },
-      { kind: "money", text: "45.00" }, undefined, undefined, undefined, undefined,
+      undefined, { kind: "text", text: "Akis" }, { kind: "number", text: "5.2", unit: "%" }, { kind: "money", text: "45.00" }, undefined, undefined, undefined, undefined,
     ]);
     expect(toProposalViewProps({ ...proposal, rows: [{ field: "alias", value: "" }] }).rows[0].edit).toBeUndefined();
   });
@@ -341,16 +405,16 @@ describe("a change that replaces every line", () => {
   it("shows what a changed line was, and a row for each line removed", () => {
     const model = toProposalViewProps({ ...proposal, rows });
     expect(model.rows.slice(2)).toEqual([
-      { field: "lines[0]", label: "Lines 1: Citra", value: [
-        { label: "Qty ordered", value: "8 purchase units", was: "12 purchase units" }, { label: "Unit cost", value: "Contract price, if it has one", was: "$0.0825" },
+      { field: "lines[0]", group: "Items", label: "Citra", quantity: { value: "8 purchase units", was: "12 purchase units" }, value: [
+        { label: "Unit cost", value: "Contract price, if it has one", was: "$0.0825" },
       ] },
-      { field: "lines[1]", label: "Lines 2: Mosaic", value: [{ label: "Qty ordered", value: "5 purchase units", unchanged: true }] },
-      { field: "removed[0]", label: "Removed: Pilsner malt", value: "None", was: "10 purchase units" },
+      { field: "lines[1]", label: "Mosaic", quantity: { value: "5 purchase units", unchanged: true }, value: [] },
+      { field: "removed[0]", label: "Pilsner malt", removed: "10 purchase units", value: [] },
     ]);
     expect(model.note).toBeNull();
-    const text = renderToStaticMarkup(createElement(ProposalCard, { model })).replace(/<[^>]+>/g, "");
-    expect(text).toContain("Qty ordered was 12 purchase unitsnow 8 purchase units");
-    expect(text).toContain("Removed: Pilsner maltwas 10 purchase unitsnow None");
+    const text = renderToStaticMarkup(createElement(ProposalCard, { model })).replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
+    expect(text).toContain("Citra was 12 purchase units now 8 purchase units");
+    expect(text).toContain("Pilsner malt was 10 purchase units Removed");
   });
 
   it("does not call a field unread when only the lines have a before", () => {
@@ -373,6 +437,46 @@ describe("a change that replaces every line", () => {
     expect(toProposalViewProps({ ...proposal, rows: [unread] }).note).toEqual({ text, role: "alert" });
     expect(toProposalViewProps({ ...proposal, rows: [{ ...unread, warning: true }] }).note)
       .toEqual({ text: `${text} Some records could not be named. Check them before you approve.`, role: "alert" });
+  });
+});
+
+describe("dates on an approval card", () => {
+  it("shows both dates, keeps a cleared date visible and sends only a changed calendar day", () => {
+    const model = toProposalViewProps({ ...proposal, rows: [
+      { field: "startsOn", dateKind: "date", before: "2026-12-31", value: "2027-01-01" },
+      { field: "endsOn", dateKind: "date", before: "2027-12-31", value: null },
+    ] });
+    expect(model.rows[0]).toMatchObject({ was: "Dec 31, 2026", value: "Jan 1, 2027" });
+    expect(model.rows[1]).toEqual({ field: "endsOn", label: "Ends on", was: "Dec 31, 2027", value: "None" });
+    const html = renderToStaticMarkup(createElement(ProposalCard, { model, editing: { values: {}, change: () => {} } }));
+    expect(html).toContain("Was Dec 31, 2026");
+    expect(html).toContain("Jan 1, 2027");
+    const editing = { values: { startsOn: "2027-01-02" }, change: () => {} };
+    const revised = renderToStaticMarkup(createElement(ProposalCard, { model, editing }));
+    expect(revised).toContain("Proposed: Jan 1, 2027");
+    expect(revised).toContain("Was Dec 31, 2026");
+    expect(proposalEdits(model.rows, { startsOn: "2027-01-01" })).toEqual({ edits: {} });
+    expect(proposalEdits(model.rows, { startsOn: "2027-01-02" })).toEqual({ edits: { startsOn: "2027-01-02" } });
+  });
+
+  it("distinguishes the two occurrences of a repeated hour without flagging a change of offset notation", () => {
+    const { rows } = toProposalViewProps({ ...proposal, rows: [
+      { field: "startedAt", dateKind: "datetime", before: "2026-11-01T05:30:00Z", value: "2026-11-01T06:30:00Z" },
+      { field: "at", dateKind: "datetime", before: "2026-11-01T06:30:00Z", value: "2026-11-01T01:30:00-05:00" },
+    ] });
+    expect(rows[0]).toMatchObject({ value: "Nov 1, 2026, 1:30 AM", was: "Nov 1, 2026, 1:30 AM (a different time)" });
+    expect(rows[1]).toMatchObject({ value: "Nov 1, 2026, 1:30 AM", unchanged: true });
+  });
+
+  it("edits the brewery clock, preserving the original instant and rejecting ambiguous or missing hours", () => {
+    const { rows } = toProposalViewProps({ ...proposal, rows: [
+      { field: "at", dateKind: "datetime", value: "2026-11-01T01:30:00.123-05:00" },
+    ] });
+    expect(rows[0]).toMatchObject({ value: "Nov 1, 2026, 1:30 AM", edit: { text: "2026-11-01T01:30:00" } });
+    expect(proposalEdits(rows, { at: "2026-11-01T01:30" })).toEqual({ edits: {} });
+    expect(proposalEdits(rows, { at: "2026-11-01T01:45" })).toMatchObject({ error: expect.stringContaining("twice") });
+    expect(proposalEdits(rows, { at: "2026-03-08T02:30" })).toMatchObject({ error: expect.stringContaining("does not exist") });
+    expect(proposalEdits(rows, { at: "2026-11-01T02:30" })).toEqual({ edits: { at: "2026-11-01T07:30:00.000Z" } });
   });
 });
 
@@ -402,7 +506,7 @@ describe("proposalEdits", () => {
 
   it("refuses a blank field, a word in a number and too many cents", () => {
     expect(proposalEdits(rows, { name: " " })).toEqual({ error: "Enter Name, or decline the change." });
-    expect(proposalEdits(rows, { abv: "five" })).toEqual({ error: "Enter a number for Abv." });
+    expect(proposalEdits(rows, { abv: "five" })).toEqual({ error: "Enter a number for ABV." });
     expect(proposalEdits(rows, { unitPriceCents: "1.234" })).toEqual({ error: "Enter dollars and cents, with at most two decimal places." });
   });
 });

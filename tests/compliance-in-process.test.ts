@@ -31,6 +31,38 @@ async function historicalPackaging(initialBbl = 1, laterBbl = 4, laterOn = "2025
 }
 
 describe("period-end beer in process (#1640)", () => {
+  it("lowers past-month production and in-process together from 100 to 10", async () => {
+    const brewery = await makeBrewery();
+    const owner = await makeStaffCtx(brewery.id);
+    const vessel = await ins("vessels", { brewery_id: brewery.id, name: "Reduced knockout", kind: "fermenter", capacity_bbl: 100 });
+    const batch = await runCommand("schedule_batch", { plannedOn: "2025-09-20", plannedBbl: 100 }, owner) as { id: string };
+    const brew = await runCommand("record_brew_day", { batchId: batch.id, vesselId: vessel.id, brewedOn: "2025-09-20", initialBbl: 100, actuals: [], confirmEmpty: true }, owner) as { record: { id: string } };
+    await runCommand("correct_brew_record", { recordId: brew.record.id, reason: "Extra zero", initialBbl: 10, actuals: [], confirmEmpty: true }, owner);
+    expect((await runCommand("generate_compliance_report", SEPTEMBER, owner) as Report).figures).toMatchObject({ beerProduced: 10, inProcess: 10 });
+  });
+
+  it("lets a backdated packaging close draw the corrected knockout before it was entered", async () => {
+    const f = await historicalPackaging();
+    const recordId = sql(`select id from brew_records where occupancy_id='${f.occupancyId}' and turn=1`, true)[0];
+    await runCommand("correct_brew_record", { recordId, reason: "Missing knockout", initialBbl: 10, actuals: [], confirmEmpty: true }, f.owner);
+    const input = await f.startRun();
+    await runCommand("close_packaging_run", { ...input, bblDrawn: 4, outputs: [{ skuId: f.catalog.skuId, qtyActual: 8 }] }, f.owner);
+    expect((await runCommand("generate_compliance_report", SEPTEMBER, f.owner) as Report).figures).toMatchObject({ beerProduced: 10, inProcess: 6, packaged: 4 });
+  });
+
+  it("rejects a knockout reduction that overdraws a past day even when a later turn hides it today", async () => {
+    const f = await historicalPackaging(10, 5, "2025-10-05");
+    const input = await f.startRun();
+    await runCommand("close_packaging_run", { ...input, bblDrawn: 8, outputs: [{ skuId: f.catalog.skuId, qtyActual: 16 }] }, f.owner);
+    const recordId = sql(`select id from brew_records where occupancy_id='${f.occupancyId}' and turn=1`, true)[0];
+    const before = sql(`select to_jsonb(br) from brew_records br where occupancy_id='${f.occupancyId}' order by id`, true);
+    const execution = { requestId: crypto.randomUUID(), correlationId: crypto.randomUUID() };
+    await expect(runCommand("correct_brew_record", { recordId, reason: "Recount", initialBbl: 5, actuals: [], confirmEmpty: true }, f.owner, execution)).rejects.toThrow(/negative tank volume on 2025-09-30/);
+    expect(sql(`select to_jsonb(br) from brew_records br where occupancy_id='${f.occupancyId}' order by id`, true)).toEqual(before);
+    expect(sql(`select count(*) from volume_adjustments where occupancy_id='${f.occupancyId}'`, true)).toEqual(["0"]);
+    expect(sql(`select count(*) from private.command_requests where request_id='${execution.requestId}'`, true)).toEqual(["0"]);
+  });
+
   it.each(["2025-09-29", "2025-10-15", "2025-10-31"])("refuses a first brew on %s without changing a filed October or using stock", async brewedOn => {
     const brewery = await makeBrewery();
     const owner = await makeStaffCtx(brewery.id);
@@ -206,7 +238,9 @@ describe("period-end beer in process (#1640)", () => {
     const vessel = await ins("vessels", { brewery_id: brewery.id, name: "Live tank", kind: "fermenter", capacity_bbl: 20 });
     const batch = await runCommand("schedule_batch", { plannedOn: today, plannedBbl: 15 }, owner) as { id: string };
     await runCommand("record_brew_day", { batchId: batch.id, vesselId: vessel.id, brewedOn: today, initialBbl: 10, actuals: [], confirmEmpty: true }, owner);
-    await runCommand("record_brew_day", { batchId: batch.id, vesselId: vessel.id, brewedOn: tomorrow, initialBbl: 5, actuals: [], confirmEmpty: true }, owner);
+    const later = await runCommand("record_brew_day", { batchId: batch.id, vesselId: vessel.id, brewedOn: today, initialBbl: 5, actuals: [], confirmEmpty: true }, owner) as { record: { id: string } };
+    // Legacy future turns remain readable, though new brews cannot be dated ahead.
+    sql(`update brew_records set brewed_on='${tomorrow}' where id='${later.record.id}'`);
     for (const reportYear of [year, year + 1]) {
       const report = await runCommand("generate_compliance_report", { jurisdiction: "TTB", periodStart: `${reportYear}-01-01`, periodEnd: `${reportYear}-12-31` }, owner) as Report;
       expect(report.figures.inProcess).toBe(10);

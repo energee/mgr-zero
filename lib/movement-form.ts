@@ -15,6 +15,18 @@ export const MOVEMENT_TYPES = movementInput.shape.type.options;
 /** The kind options both lists show, index-aligned with MOVEMENT_TYPES. */
 export const MOVEMENT_KIND_LABELS = MOVEMENT_TYPES.map(sentenceCase);
 
+export const MOVEMENT_TYPE_HELP: Record<(typeof MOVEMENT_TYPES)[number], string> = {
+  opening_balance: "Initial stock when you start MGR",
+  production_in: "Finished beer in from production",
+  adjustment: "Difference found by a verified physical count, including missing stock",
+  depletion: "Taproom sale or consumption",
+  destruction: "Beer you meant to destroy",
+  loss: "Beer lost to breakage or a spill",
+  sample: "Beer pulled as a sample",
+  festival_removal: "Beer pulled for a festival",
+  return_in: "Sellable beer back into inventory",
+};
+
 /** Mirrors the DB CHECK (removal_shape): sale_removal and depletion each name a
  *  channel, and only depletion is staff-facing here (sale_removal comes from
  *  shipping). */
@@ -43,7 +55,7 @@ export function movementFieldErrors(type: string, quantity: string, state: strin
   const qty = numberNotationError(quantity) ?? qtyError(Number(quantity));
   return {
     ...(qty ? { qty } : {}),
-    ...(requiresDestState(type) && !US_STATE_CODES.some(code => code === state.trim().toUpperCase()) ? { destState: "Enter a US state code, such as PA." } : {}),
+    ...(requiresDestState(type) && !US_STATE_CODES.some(code => code === state.trim().toUpperCase()) ? { destState: "Choose a US destination state." } : {}),
   };
 }
 
@@ -59,7 +71,6 @@ export function movementReason(i: { type: string; skuId: string; locationId: str
   if (requiresChannel(i.type) && !i.saleChannelId) missing.push("a channel");
   if (errors.qty) missing.push(errors.qty === QTY_TOO_LARGE ? "a smaller quantity" : "a quantity above zero (up to two decimals)");
   if (errors.destState) missing.push("a US destination state");
-  // Picking the chosen day again in the calendar clears it.
   if (i.countedOn === "") missing.push("a counted date");
   return submitReason(missing);
 }

@@ -6,7 +6,7 @@ import { z } from "zod";
 import { POST } from "@/app/api/mcp/route";
 import { proposalModel, type StoredProposal } from "@/app/(app)/proposals/proposal-model";
 import { CommandError, defineCommand, runCommand, UncertainCommandError, type Ctx } from "@/lib/commands/registry";
-import { asUser, makeBrewery, makeStaff, sql } from "./helpers";
+import { asUser, ins, makeBrewery, makeStaff, seedCustomer, seedLocation, sql } from "./helpers";
 import { client, connectAgent } from "./agent-oauth";
 
 async function tool(token: string, name: string, args: Record<string, unknown>) {
@@ -85,6 +85,14 @@ describe("agent proposals", () => {
     expect(body.code).toBe("invalid_input");
   });
 
+  it("refuses a mismatched recipe total before requesting approval", async () => {
+    const { isError, body } = await tool(agent.token, "propose_command", { name: "create_recipe_version", input: {
+      recipeId: randomUUID(), ingredients: [{ materialId: randomUUID(), stage: "mash", perBblQty: 3.6667, basis: { qty: 550, bbl: 150 } }],
+    } });
+    expect(isError).toBe(true);
+    expect(body.code).toBe("invalid_input");
+  });
+
   it("checks pricing authority when proposing and again after a role change", async () => {
     const member = await makeStaff(breweryId, ["sales", "warehouse"]);
     const bot = await connectAgent(member.email);
@@ -106,6 +114,25 @@ describe("agent proposals", () => {
   it("refuses a command the person's roles do not allow", async () => {
     const warehouse = await connectAgent((await makeStaff(breweryId, "warehouse")).email);
     expect((await tool(warehouse.token, "propose_command", { name: "proposal_probe", input: { note: "x" } })).body.code).toBe("permission_denied");
+  });
+
+  // #2879: cancel_order lists Warehouse, but the database lets it cancel only a taproom transfer.
+  it("lets a Warehouse person's agent propose cancelling a taproom transfer, and refuses a customer's order at once", async () => {
+    const warehouse = await makeStaff(breweryId, "warehouse");
+    const { token } = await connectAgent(warehouse.email);
+    const customer = await seedCustomer(breweryId);
+    const from = await seedLocation(breweryId, { name: "Dock" }), taproom = await seedLocation(breweryId, { name: "Taproom", uses: ["taproom"] });
+    const order = { brewery_id: breweryId, status: "submitted", from_location_id: from.id, sale_channel_id: customer.saleChannelId, created_by: person.id };
+    const customerOrder = await ins("orders", { ...order, kind: "wholesale", customer_id: customer.customerId, ship_to_id: customer.shipToId });
+    const transfer = await ins("orders", { ...order, kind: "taproom_transfer", to_location_id: taproom.id });
+    const cancel = (orderId: string) => tool(token, "propose_command", { name: "cancel_order", input: { orderId, reason: "Typed twice" } });
+
+    expect(await cancel(customerOrder.id)).toMatchObject({ isError: true, body: { code: "permission_denied" } });
+    expect(sql(`select id from public.agent_proposals where actor_id='${warehouse.id}'`)).toEqual([]);
+
+    const { proposalId } = (await cancel(transfer.id)).body;
+    expect(await approve(proposalId, { db: await asUser(warehouse.email), userId: warehouse.id, breweryId, roles: ["warehouse"] })).toEqual({ status: "committed" });
+    expect(sql(`select status from public.orders where id='${transfer.id}'`)).toEqual(["cancelled"]);
   });
 
   it.each(["proposal_hidden_probe", "set_brewery_agents_enabled", "approve_agent_proposal", "update_staff_role", "connect_qbo", "set_qbo_beer_sales_mapping"])("refuses to propose %s", async (name) => {
@@ -212,6 +239,11 @@ describe("agent proposals", () => {
     expect(status.body.data).toMatchObject({ status: "failed", failure: "That is not allowed right now." });
   });
 
+  it("ends a change that names a missing record as failed, and says why (#2692)", async () => {
+    const { body } = await tool(agent.token, "propose_command", { name: "create_keg_pool", input: { name: "Rental sixtels", kind: "leased", vendorId: randomUUID() } });
+    expect(await approve(body.proposalId)).toEqual({ status: "failed", failure: "Something this uses no longer exists. Reload the page and choose again." });
+  });
+
   it("lists what is waiting for the person", async () => {
     const { proposalId } = await propose("inbox");
     const waiting = await runCommand("list_agent_proposals", {}, ctx) as { id: string; created_at: string }[];
@@ -251,7 +283,7 @@ describe("agent proposals", () => {
     });
     const model = await proposalModel(ctx, status, () => "Your agent", "UTC");
     expect(model.agentName).toBe("MGR connector");
-    expect(model.requesterName).toBe("Sam (sam@mgr.test)");
+    expect(model.requesterName).toBe("Sam");
     expect(model.slackThreadHref).toBe(`https://slack.com/archives/${slackChannel}/p1700000000123456`);
     expect(handler).not.toHaveBeenCalled();
 

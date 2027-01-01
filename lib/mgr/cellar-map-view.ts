@@ -1,6 +1,7 @@
 import type { VesselReading } from "./vessel-detail-view";
 import { currentFigures } from "./batches-view";
 import { breweryDate } from "@/lib/date-format";
+import type { TodayItem } from "@/lib/commands/today";
 
 /** The cookie holding the Cellar's saved Tiles / Rows choice: CellarLayout writes it, the Cellar page reads it. */
 export const CELLAR_LAYOUT_COOKIE = "cellar_layout";
@@ -16,12 +17,12 @@ export type CellarMapViewModel = {
    *  reading, fill or day, and its detail is its capacity: the view lists it on
    *  its group's Empty line, not as a tile. `day` is the days the beer has been
    *  in this tank ("Day 14"). `readToday` says the tank's newest reading was
-   *  taken today. A tile's readingHref is set only when it holds beer; it
+   *  taken today. `overdue` is Today's reading-overdue status. A tile's readingHref is set only when it holds beer; it
    *  draws an Add reading button beside the reading line. The inventory gives
    *  "" to draw the button inert. `layout` is the saved Tiles / Rows choice;
    *  none draws Tiles. */
   layout?: "Tiles" | "Rows"; backHref?: string; addHref?: string | null; readingHref?: string | null; actionsOff?: boolean; actionHint?: string; brewHref?: string;
-  tiles: { name: string; group: string; detail: string; day?: string; volume?: string; reading?: string; readToday?: boolean; warning?: boolean; fill?: number; href?: string; readingHref?: string }[];
+  tiles: { name: string; group: string; detail: string; day?: string; volume?: string; reading?: string; readToday?: boolean; overdue?: boolean; warning?: boolean; fill?: number; href?: string; readingHref?: string }[];
   detail?: { title: string; description: string; href?: string };
 };
 
@@ -58,7 +59,7 @@ function daysInTank(startedAt: string, timeZone: string, now: Date): number {
 type CellarReading = { text: string; at?: string };
 
 /** `timeZone` is the brewery's: with it each occupied tile says its days in the tank and whether it was read today; without it no tile does. */
-export function toCellarMapViewProps(vessels: (OrderedVessel & { capacity_bbl: number })[], occupancies: { vessel_id: string; occupancy_id: string; brand_name: string | null; started_at: string; bbl: number }[], readings: Record<string, CellarReading> = {}, hrefs: Record<string, string> = {}, readingHref?: (occupancyId: string) => string, timeZone?: string, now: Date = new Date()): CellarMapViewModel {
+export function toCellarMapViewProps(vessels: (OrderedVessel & { capacity_bbl: number })[], occupancies: { vessel_id: string; occupancy_id: string; brand_name: string | null; started_at: string; bbl: number }[], readings: Record<string, CellarReading> = {}, hrefs: Record<string, string> = {}, readingHref?: (occupancyId: string) => string, timeZone?: string, now: Date = new Date(), todayItems: Pick<TodayItem, "reason" | "subjectId">[] = []): CellarMapViewModel {
   // The map's top Reading button starts the day's round at the first tank not
   // read today; the sheet names its tank, and Save and next tank walks the
   // rest in tile order (#1508). The caller supplies the path — this never
@@ -67,6 +68,8 @@ export function toCellarMapViewProps(vessels: (OrderedVessel & { capacity_bbl: n
   // (actionsOff), and the one hint says why, so none is a silent dead end
   // (#715, #1115).
   const today = timeZone === undefined ? undefined : breweryDate(timeZone, now);
+  const overdue = new Set<string>();
+  for (const item of todayItems) if (item.reason === "fermentation_reading_overdue") overdue.add(item.subjectId);
   const actionsOff = occupancies.length === 0;
   // The map has the full cellar; a filtered occupancy query can only describe its matches.
   const actionHint = actionsOff ? "No tank holds beer, so there is nothing to read, transfer or add to." : undefined;
@@ -82,7 +85,7 @@ export function toCellarMapViewProps(vessels: (OrderedVessel & { capacity_bbl: n
       ...tile, detail: occupancy.brand_name ?? "No brand yet", day: timeZone === undefined ? undefined : `Day ${daysInTank(occupancy.started_at, timeZone, now)}`, volume: `${quantity} / ${capacity} bbl`,
       // A linked tile with no reading says nothing there: its Add reading link already does.
       reading: latest?.text ?? (link === undefined ? "No readings yet" : undefined), readToday: timeZone !== undefined && latest?.at !== undefined && breweryDate(timeZone, new Date(latest.at)) === today,
-      fill: capacity > 0 ? quantity / capacity * 100 : undefined, readingHref: link,
+      fill: capacity > 0 ? quantity / capacity * 100 : undefined, readingHref: link, overdue: overdue.has(occupancy.occupancy_id),
     };
   });
   const occupied = tiles.filter(tile => "volume" in tile);
@@ -93,7 +96,7 @@ export function toCellarMapViewProps(vessels: (OrderedVessel & { capacity_bbl: n
 // Each open occupancy's latest reading, keyed by occupancy id, from one
 // list_batches({ readings: true }) read — the batch list already embeds the
 // newest reading per open occupancy, so the cellar map never asks per tank (#700).
-// A tank with no reading and no ABV has no entry: the map says "No readings yet" there, or only Add reading when it links to Reading.
+// A tank with no reading and no ABV has no entry: the map says "No readings yet" there, or Add reading when linked, with Overdue when Today says it is due.
 // A tile is narrow, so it says only the beer's ABV so far ("5.4% ABV"), from
 // the same figures Batches shows; the reading itself, its age and Fermenting or
 // Finished are on Batches and Vessel detail. A tank whose only gravity is the
