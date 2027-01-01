@@ -55,6 +55,7 @@ defineCommand({
     occupancyId: z.string().uuid().optional(),
     outputs: outputs.optional(),
     startedAt: z.string().datetime().optional(),
+    requireUnstarted: z.boolean().optional().describe("Refuse the edit atomically if the run has started; use for planned packages and tank edits, not Add package on a started run"),
   }),
   roles: ["admin", "brewer", "warehouse"],
   handler: (ctx, i, execution) => unwrap(ctx.db.rpc("update_packaging_run", {
@@ -62,6 +63,7 @@ defineCommand({
     // null means "leave the outputs alone"; [] means "clear them".
     p_outputs: i.outputs === undefined ? null : rpcOutputs(i.outputs),
     p_started_at: i.startedAt ?? null, p_request_id: execution.requestId,
+    p_require_unstarted: i.requireUnstarted ?? false,
   })),
 });
 
@@ -96,12 +98,12 @@ const actualRows = (rows: z.infer<typeof packagingActual>[]) => rows.map(row => 
 
 defineCommand({
   name: "release_tank_for_packaging",
-  description: "Release a physically empty tank while its final packaging counts are pending; keeps the original tank stay and posts no stock or loss",
-  compensation: "Before reuse, undo a mistaken release with resolve_pending_packaging. Otherwise reconcile the package counts or confirm a full loss.",
+  description: "Release a physically empty tank, either at exactly zero after counts close or while its final counts are pending; keeps the original tank stay and posts no stock or loss. Zero requires no unfinished run and leaves no reconciliation pending.",
+  compensation: "For a positive balance before reuse, undo a mistaken release with resolve_pending_packaging. Otherwise reconcile the package counts or confirm a full loss. A zero-balance release cannot be undone; barrels drawn cannot be lowered afterwards.",
   input: z.object({
     occupancyId: z.string().uuid(),
     emptiedOn: isoDate,
-    confirmInTankBbl: z.number().positive().describe("The current volume of this tank stay confirmed as awaiting packaging reconciliation; no loss is posted"),
+    confirmInTankBbl: z.number().nonnegative().describe("The exact current tank balance; 0 frees an already-counted empty tank without pending reconciliation, while a positive balance awaits packaging reconciliation. No loss is posted."),
   }),
   roles: ["admin", "brewer"],
   handler: (ctx, i, execution) => unwrap(ctx.db.rpc("release_tank_for_packaging", {

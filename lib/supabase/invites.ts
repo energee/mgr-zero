@@ -1,7 +1,7 @@
 import "server-only";
 import { isAuthApiError, type AuthError } from "@supabase/supabase-js";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { CommandError, unwrap, type Ctx, type CommandExecution, type StaffRole } from "@/lib/commands/registry";
+import { CommandError, DeadlockError, unwrap, type Ctx, type CommandExecution, type StaffRole } from "@/lib/commands/registry";
 
 type InviteInput = { email: string } & ({ role: StaffRole; customerId?: never } | { customerId: string; role?: never });
 type InviteClaim = { id: string; email: string; authToken: string; userId: string | null; state: string };
@@ -32,8 +32,9 @@ async function invite(ctx: Ctx, input: InviteInput, execution: CommandExecution,
     p_brewery: ctx.breweryId, p_email: input.email, p_kind: input.role ? "staff" : "customer",
     p_role: input.role ?? null, p_customer: input.customerId ?? null, p_request_id: execution.requestId,
   })) as Promise<InviteClaim>;
+  let request: InviteClaim | undefined;
   try {
-    let request = await claim(); // Database derives the actor and checks current role before Auth.
+    request = await claim(); // Database derives the actor and checks current role before Auth.
     if (request.state === "pending_consent") return { inviteId: request.id, state: request.state };
     if (!request.userId) {
       const { error } = await createAdminClient().auth.admin.inviteUserByEmail(request.email, {
@@ -54,7 +55,8 @@ async function invite(ctx: Ctx, input: InviteInput, execution: CommandExecution,
   } catch (error) {
     // Best effort only: a disconnected DB must not hide the original failure.
     await Promise.resolve(ctx.db.rpc("record_invite_failure", { p_request_id: execution.requestId })).catch(() => null);
-    if (error instanceof CommandError) throw error;
+    // After the claim the email may be out, and only this same request can finish the invitation (#2822).
+    if (error instanceof CommandError && !(request && error instanceof DeadlockError)) throw error;
     throw inviteAuthFailure(null);
   }
 }

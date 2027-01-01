@@ -99,8 +99,8 @@ describe("portal offers", () => {
     const planned = await release({ batchId: await planBatch(sku.brandId), shipsFrom: "2030-01-16", lines: [{ skuId: sku.skuId, qty: 30 }] });
     const items = await runCommand("portal_catalog", {}, buyer) as { skuId: string; releases: { releaseId: string; fromBatch: boolean }[] }[];
     const offers = items.find((i) => i.skuId === sku.skuId)!.releases;
-    expect(offers.find((o) => o.releaseId === stock.id)).toMatchObject({ fromBatch: false });
-    expect(offers.find((o) => o.releaseId === planned.id)).toMatchObject({ fromBatch: true });
+    expect(offers.find((o) => o.releaseId === stock.id)).toMatchObject({ fromBatch: false, batchId: null });
+    expect(offers.find((o) => o.releaseId === planned.id)).toMatchObject({ fromBatch: true, batchId: expect.any(String) });
   });
 
   it("lowers the stock badge by what a stock release still claims", async () => {
@@ -203,6 +203,17 @@ describe("submitting against a release", () => {
     // The draft path checks the same rules when the buyer submits it.
     const draft = await runCommand("portal_create_order", { shipToId, lines: [{ skuId: hidden.skuId, qty: 1 }] }, buyer) as { order_id: string };
     await expect(runCommand("portal_submit_order", { orderId: draft.order_id }, buyer)).rejects.toThrow(/not orderable from stock/);
+  });
+
+  it("refuses a new review and an earlier quote after another order takes the last package (#2922)", async () => {
+    const sku = await pricedSku("Last Lager");
+    const r = await release({ batchId: await planBatch(sku.brandId), shipsFrom: "2030-01-16", lines: [{ skuId: sku.skuId, qty: 1 }] });
+    const lines = [{ skuId: sku.skuId, qty: 1, releaseId: r.id }];
+    const review = () => runCommand("portal_quote_order", { shipToId, requestedShipDate: "2030-02-01", lines }, buyer);
+    const { quoteId } = await review() as { quoteId: string };
+    await submit(lines);
+    await expect(review()).rejects.toThrow(/left/);
+    await expect(runCommand("portal_submit_quote", { quoteId }, buyer)).rejects.toThrow(/left/);
   });
 
   it("cannot oversell a release with concurrent submits", async () => {

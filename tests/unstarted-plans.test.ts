@@ -85,6 +85,33 @@ it("cancelled runs stop demanding beer and no longer block completion, without d
   await expect(runCommand("reschedule_packaging_run", { runId: started.id, plannedOn: day }, ctx)).rejects.toThrow(/physical work/);
 });
 
+it("guards stale plan edits without breaking started output updates or exact replays", async () => {
+  const batch = await scheduleBatch();
+  const vessel = await runCommand("upsert_vessel", { name: "Guarded plan tank", kind: "fermenter", capacityBbl: 20 }, owner) as { id: string };
+  const brewed = await runCommand("record_brew_day", { actuals: [], confirmEmpty: true, batchId: batch.id, vesselId: vessel.id, initialBbl: 10, brewedOn: day }, ctx) as { occupancy: { id: string } };
+  const run = await scheduleRun(brewed.occupancy.id);
+  const edit = { runId: run.id, requireUnstarted: true, outputs: [{ skuId: catalog.skuId, qtyPlanned: 11 }] };
+  const replay = execution();
+  const saved = await runCommand("update_packaging_run", edit, ctx, replay);
+  await runCommand("update_packaging_run", { runId: run.id, startedAt: new Date().toISOString() }, ctx);
+  await runCommand("update_packaging_run", { runId: run.id, outputs: [{ skuId: catalog.skuId, qtyPlanned: 12 }] }, ctx);
+  await expect(runCommand("update_packaging_run", edit, ctx)).rejects.toThrow(/already started/);
+  expect(await runCommand("get_packaging_run", { runId: run.id }, ctx)).toMatchObject({ outputs: [{ qty_planned: 12 }] });
+  expect(await runCommand("update_packaging_run", edit, ctx, replay)).toEqual(saved);
+  await expect(runCommand("update_packaging_run", { ...edit, requireUnstarted: false }, ctx, replay)).rejects.toThrow();
+});
+
+it("can update only packages after an unstarted run's source has been emptied", async () => {
+  const batch = await scheduleBatch();
+  const vessel = await runCommand("upsert_vessel", { name: "Old planned source", kind: "fermenter", capacityBbl: 20 }, owner) as { id: string };
+  const target = await runCommand("upsert_vessel", { name: "New planned source", kind: "brite", capacityBbl: 20 }, owner) as { id: string };
+  const brewed = await runCommand("record_brew_day", { actuals: [], confirmEmpty: true, batchId: batch.id, vesselId: vessel.id, initialBbl: 10, brewedOn: day }, ctx) as { occupancy: { id: string } };
+  const run = await scheduleRun(brewed.occupancy.id);
+  await runCommand("record_cellar_transfer", { fromOccupancyId: brewed.occupancy.id, toVesselId: target.id, volumeBbl: 10 }, ctx);
+  await runCommand("update_packaging_run", { runId: run.id, requireUnstarted: true, outputs: [{ skuId: catalog.skuId, qtyPlanned: 14 }] }, ctx);
+  expect(await runCommand("get_packaging_run", { runId: run.id }, ctx)).toMatchObject({ run: { occupancy_id: brewed.occupancy.id }, outputs: [{ qty_planned: 14 }] });
+});
+
 it("refuses foreign plans and uses existing production permissions at the RPC boundary", async () => {
   const batch = await scheduleBatch();
   const run = await scheduleRun();

@@ -299,6 +299,22 @@ describe("import_csv rows", () => {
     await new Promise(r => setTimeout(r, 1500));
     expect(calls, "workers stop after the failure").toBeLessThan(rows.length);
   });
+  it("reports a deadlocked row as uncertain, so the same batch can be retried without a second copy (#2822)", async () => {
+    const tag = crypto.randomUUID().slice(0, 8);
+    const rows = ["A", "B"].map(n => ({ name: `Deadlock ${tag} ${n}`, type: "retailer", state: "PA", saleChannelId: channel }));
+    const rpc = ctx.db.rpc.bind(ctx.db);
+    const db = Object.assign(Object.create(ctx.db), {
+      rpc: async (fn: string, args: { p_row_n?: number }) => {
+        if (fn !== "import_csv_row" || args.p_row_n !== 1) return rpc(fn as never, args as never);
+        await expect.poll(async () => (await admin.from("customers").select("id").eq("name", rows[0].name)).data).toHaveLength(1);
+        return { data: null, error: { message: "deadlock detected", code: "40P01" } };
+      },
+    });
+    const execution = { requestId: crypto.randomUUID(), correlationId: crypto.randomUUID() };
+    await expect(runCommand("import_csv", { kind: "customers", rows }, { ...ctx, db }, execution)).rejects.toMatchObject({ outcomeUnknown: true });
+    expect(await runCommand("import_csv", { kind: "customers", rows }, ctx, execution)).toMatchObject({ committed: 2, blocked: 0 });
+    expect((await admin.from("customers").select("id").like("name", `Deadlock ${tag}%`)).data).toHaveLength(2);
+  });
   it("imports ship-tos and channel price cells and reports duplicate creates explicitly", async () => {
     const customer = await execute("customers", [{ name: "Ship customer", type: "retailer", state: "PA", saleChannelId: channel }]);
     const customerId = customer.outcomes[0].result!.id;

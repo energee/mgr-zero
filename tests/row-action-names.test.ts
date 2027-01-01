@@ -33,6 +33,7 @@ import type { OrdersListRowView } from "@/lib/mgr/orders-list-view";
 import type { PackagingRunRowView, ReadyTankRowView } from "@/lib/mgr/packaging-runs-view";
 import type { TapInterval } from "@/lib/mgr/tap-board-state";
 import { finishedGoodsMovements } from "./fixtures/inventory";
+import { tapBoard } from "./fixtures/taproom";
 import { batchReleaseForms } from "@/lib/mgr/release-view";
 
 /** What a screen reader reads for each link and button whose name starts with one of `verbs`. */
@@ -141,6 +142,25 @@ describe("row actions name their row", () => {
     const state = { sheet: null, snapshot: { open: [tap("a", "1", "Cider"), tap("b", null, "Porter")], history: [] } };
     const view = createElement(TapBoardView, { state, skus: [], timeZone: "UTC", navigation: { locations: [{ value: "t", label: "Taproom" }], location: "t" } });
     expect(names(view, "Swap", "Kick")).toEqual(["Swap Tap 1 · Cider", "Kick Tap 1 · Cider", "Swap Porter", "Kick Porter"]);
+  });
+
+  it("names same-beer actions by local opening time and breaks guest ties by interval after refresh", () => {
+    const own = { ...tapBoard.snapshot.open[0], tap_number: null, sku_name: "Lantern Pils", opened_at: "2026-12-29T01:00:00Z" };
+    const guest = { ...own, sku_id: null, sku_name: null, label: "Guest cider" };
+    const open = [own, { ...own, id: "second", opened_at: "2026-12-29T02:00:00Z" }, { ...guest, id: "guest-1" }, { ...guest, id: "guest-2" }];
+    const actions = (rows: TapInterval[]) => names(createElement(TapBoardView, {
+      state: { sheet: null, snapshot: { open: rows, history: [] } }, skus: [], timeZone: "America/New_York",
+      navigation: { locations: [{ value: "t", label: "Taproom" }], location: "t" },
+    }), "Swap", "Kick");
+    const titles = [
+      "Lantern Pils · 0.5 bbl · opened Dec 28, 2026, 8:00 PM",
+      "Lantern Pils · 0.5 bbl · opened Dec 28, 2026, 9:00 PM",
+      "Guest cider · 0.5 bbl · opened Dec 28, 2026, 8:00 PM · reference guest-1",
+      "Guest cider · 0.5 bbl · opened Dec 28, 2026, 8:00 PM · reference guest-2",
+    ];
+    const verbs = (title: string) => [`Swap ${title}`, `Kick ${title}`];
+    expect(actions(open)).toEqual(titles.flatMap(verbs));
+    expect(actions(open.toReversed().map(tap => ({ ...tap })))).toEqual(titles.toReversed().flatMap(verbs));
   });
 
   it("the forms a row opens: Count, Find COLA, Release for ordering and Record payment", () => {
