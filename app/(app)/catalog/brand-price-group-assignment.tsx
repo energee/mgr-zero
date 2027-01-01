@@ -8,21 +8,26 @@ import { useCommandForm } from "@/lib/commands/use-command-form";
 import { UNPRICED } from "@/lib/mgr/brand-view";
 import { submitReason } from "@/lib/mgr/submit-reason";
 
+type Brand = { id: string; name: string; price_group_id: string | null };
+
 export function BrandPriceGroupAssignment({ brands, groups }: {
-  brands: { id: string; name: string; price_group_id: string | null }[];
+  brands: Brand[];
   groups: { id: string; name: string }[];
 }) {
   // Keep the brand the picker was filled from, even if the page refreshes while the dialog is open.
-  const [selected, setSelected] = useState<(typeof brands)[number]>();
+  const [selected, setSelected] = useState<Brand>();
+  // The dialog can reopen before router.refresh replaces the list that preceded this save.
+  const [saved, setSaved] = useState<{ list: Brand[]; row: Brand }>();
   const brandId = selected?.id ?? "";
   const [groupId, setGroupId] = useState<string>(UNPRICED);
   const form = useCommandForm("set_brand_price_group", {
     build: () => ({ brandId, priceGroupId: groupId === UNPRICED ? null : groupId, expected: { price_group_id: selected?.price_group_id } }),
+    onSuccess: row => setSaved({ list: brands, row: row as Brand }),
     reset: () => { setSelected(undefined); setGroupId(UNPRICED); },
     target: brandId,
   });
   function selectBrand(id: string) {
-    const brand = brands.find(brand => brand.id === id);
+    const brand = saved?.list === brands && saved.row.id === id ? saved.row : brands.find(brand => brand.id === id);
     setSelected(brand);
     setGroupId(brand?.price_group_id ?? UNPRICED);
   }
