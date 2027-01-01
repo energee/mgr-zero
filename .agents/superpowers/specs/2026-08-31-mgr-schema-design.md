@@ -317,7 +317,11 @@ keg SKU. Empties at the brewery are derived: `fleet_total − at_customers − f
 
 **Physical keg events (owner amendment 2026-10-11, #815).**
 - `ship_order` posts Shipped for returnable keg lines. Full kegs that come back with beer post
-  Returned at the beer's return bin.
+  Returned at the beer's return bin, capped at the customer's recorded holding for that pool and size
+  under the keg ledger lock (#2749). This cap never reduces the beer credit, deposit refund or beer stock.
+- If a previously Lost shell is physically back in the bin but missing from its shell count after
+  the beer return, staff record Found without a customer for that missing quantity. Found restores
+  bin stock but does not reverse customer Lost history or clear a deposit mismatch after a refund.
 - The shipped event freezes `keg_shells` per line. Returns use that snapshot, never the current SKU
   or the deposit lines. Buyer projections omit the payload.
 - A deposit refund posts Returned in the same transaction only when the empties arrive with it

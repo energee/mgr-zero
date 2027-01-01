@@ -1,19 +1,16 @@
 import assert from "node:assert/strict";
-import { execFileSync, spawn } from "node:child_process";
-import { mkdirSync, writeFileSync } from "node:fs";
-import { loadEnv } from "vite";
-Object.assign(process.env, loadEnv("test", process.cwd(), ""));
-assert.equal(process.env.MGR_TEST_STACK, "1");
-assert.equal(new URL(process.env.NEXT_PUBLIC_SUPABASE_URL!).port, "54351");
+import { spawn } from "node:child_process";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { resolveTestEnv } from "../scripts/test-env.mjs";
+import { localApp } from "./local-app";
+
 const PORT = 3104;
-const BASE = `http://localhost:${PORT}`;
+const BASE = `http://127.0.0.1:${PORT}`;
+Object.assign(process.env, resolveTestEnv({}, readFileSync(".env.test.local", "utf8")), { APP_URL: BASE });
 const SHOTS = "/tmp/mgr-remainder-evidence";
 mkdirSync(SHOTS, { recursive: true });
-function ab(...args: string[]) {
-  const result = JSON.parse(execFileSync("bunx", ["agent-browser", "--session", "taproom-intervals", ...args, "--json"], { encoding: "utf8", timeout: 35000, stdio: ["ignore", "pipe", "pipe"] }));
-  assert(result.success, result.error);
-  return result.data as { result?: unknown; text?: string };
-}
+const { browser: ab, open, close } = localApp("inventory-reversal", BASE);
+const hasReversal = "Array.from(document.querySelectorAll('button')).some(b => b.textContent.startsWith('Reverse movement'))";
 function noOverflow() {
   assert.equal(ab("eval", "document.documentElement.scrollWidth <= document.documentElement.clientWidth").result, true);
 }
@@ -32,17 +29,17 @@ async function main() {
     const row = await runCommand("record_movement", { skuId: cat.skuId, locationId: loc.id, binId: loc.binId, qty, type }, ctx) as { id: string };
     originals.push(row.id);
   }
-  // Restore enough exact stock for the positive-adjustment reversal.
-  await runCommand("record_movement", { skuId: cat.skuId, locationId: loc.id, binId: loc.binId, qty: 1, type: "opening_balance" }, ctx);
-  const server = spawn("bun", ["run", "dev", "--", "-p", String(PORT)], { detached: true, env: process.env, stdio: ["ignore", "pipe", "pipe"] });
+  // Restore enough stock and leave one reversible entry for the Sales check.
+  const remaining = await runCommand("record_movement", { skuId: cat.skuId, locationId: loc.id, binId: loc.binId, qty: 1, type: "adjustment" }, ctx) as { id: string };
+  const server = spawn("bun", ["run", "dev", "--", "--hostname", "127.0.0.1", "-p", String(PORT)], { detached: true, env: process.env, stdio: ["ignore", "pipe", "pipe"] });
   let serverLog = "";
   server.stdout?.on("data", data => { serverLog += data.toString(); });
   server.stderr?.on("data", data => { serverLog += data.toString(); });
   const login = (email: string) => {
     ab("open", `${BASE}/login`); ab("snapshot", "-i");
     ab("find", "label", "Email", "fill", email);
-    ab("find", "label", "Password", "fill", "test-password-1");
-    ab("find", "role", "button", "click", "--name", "Sign in");
+    ab("find", "label", "Password", "fill", "test-password-1", "--exact");
+    ab("find", "role", "button", "click", "--name", "Sign in", "--exact");
     ab("wait", "--url", "**/");
   };
   try {
@@ -53,11 +50,18 @@ async function main() {
       await new Promise(r => setTimeout(r, 500));
     }
     assert(ready, "server did not start");
-    assert(serverLog.includes(`localhost:${PORT}`), "verify owned server port");
+    assert(serverLog.includes(BASE), "verify owned server port");
+    // Compile the protected routes before the browser's sign-in and navigation deadlines.
+    for (const path of ["/", "/inventory", `/inventory/${cat.skuId}`]) {
+      const response = await fetch(`${BASE}${path}`, { redirect: "manual" });
+      assert(response.status < 500, `Cannot load ${path}: ${response.status}`);
+      await response.body?.cancel();
+    }
     login(staff.email);
-    ab("open", `${BASE}/inventory`); ab("snapshot", "-i");
-    ab("find", "role", "link", "click", "--name", "Review", "--exact");
-    ab("wait", "--url", `**/inventory/${cat.skuId}`);
+    ab("set", "viewport", "1440", "900");
+    open("/inventory");
+    ab("click", `table a[href="/inventory/${cat.skuId}"]`);
+    ab("wait", `#movement-${remaining.id} button`);
     for (const [index, width] of [1440, 375].entries()) {
       ab("set", "viewport", String(width), "900"); ab("snapshot", "-i"); noOverflow();
       ab("screenshot", `${SHOTS}/reversal-${width}-detail.png`, "--full");
@@ -72,11 +76,15 @@ async function main() {
       assert(readback[0].endsWith(loc.binId));
       writeFileSync(`${SHOTS}/reversal-${width}-readback.txt`, readback.join("\n"));
     }
-    ab("click", `#movement-${originals[0]} a`); ab("snapshot", "-i");
-    assert((ab("get", "text", "body").text ?? "").includes("Open original"));
-    ab("close"); login(sales.email);
-    ab("open", `${BASE}/inventory/${cat.skuId}`); ab("snapshot", "-i");
-    assert.equal(ab("eval", "Array.from(document.querySelectorAll('button')).some(b=>b.textContent==='Reverse movement')").result, false);
+    assert.equal(ab("eval", hasReversal).result, true);
+    ab("click", `#movement-${originals[0]} a`);
+    ab("wait", "--url", `**/inventory/${cat.skuId}?movement=${originals[0]}`);
+    ab("wait", "--text", "Open original");
+    close(); login(sales.email);
+    open(`/inventory/${cat.skuId}`);
+    ab("wait", `#movement-${remaining.id}`);
+    assert.match(ab("get", "text", `#movement-${remaining.id}`).text, /Read only/);
+    assert.equal(ab("eval", hasReversal).result, false);
     noOverflow(); ab("screenshot", `${SHOTS}/reversal-sales.png`, "--full");
     console.log("Passed desktop/phone exact reversal, linked history, Sales readonly, no overflow and SQL readback.");
   } catch (error) {
@@ -84,7 +92,7 @@ async function main() {
     ab("screenshot", `${SHOTS}/reversal-browser-failure.png`, "--full");
     throw error;
   } finally {
-    try { ab("close"); } catch { /* close owned browser */ }
+    try { close(); } catch { /* close owned browser */ }
     if (server.pid) { try { process.kill(-server.pid, "SIGTERM"); } catch { /* already stopped */ } }
     writeFileSync(`${SHOTS}/reversal-server.log`, serverLog);
   }

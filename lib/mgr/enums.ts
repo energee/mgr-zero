@@ -37,6 +37,8 @@ export const KEG_EVENT_REASONS = ["acquired", "retired", "shipped", "returned", 
 
 // Customer rejection reasons; unattempted stops use leave_delivery_for_later.
 export const REFUSAL_REASONS = ["customer_refused", "damaged", "wrong_item", "other"] as const;
+/** Older stops retain "closed" even though drivers can no longer choose it. */
+export type RecordedRefusalReason = (typeof REFUSAL_REASONS)[number] | "closed";
 
 // Why a confirmed or picked order's lines changed (adjust_order_lines, Phase C of
 // docs/plans/portal-release-windows.md). other needs a note; a submitted

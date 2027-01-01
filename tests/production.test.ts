@@ -6,7 +6,7 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { admin, makeBrewery, makeStaffCtx, seedCatalog, seedMaterial, sql } from "./helpers";
 import { runCommand } from "@/lib/commands/registry";
-import { recipeGravity } from "@/lib/recipe-gravity";
+import { recipeGravity, sgToPlato } from "@/lib/recipe-gravity";
 import { recipeIbu, type RecipeIbu } from "@/lib/recipe-ibu";
 import "@/lib/commands/all";
 
@@ -16,8 +16,7 @@ let owner: Awaited<ReturnType<typeof makeStaffCtx>>;
 let malt: string;
 let hop: string;
 
-// A malt with a typed extract potential and a hop without one: the hop proves
-// the boil stage is excluded from gravity and that a null potential is tolerated.
+// A boil hop without extract potential contributes no gravity.
 beforeAll(async () => {
   b = await makeBrewery();
   ctx = await makeStaffCtx(b.id, "brewer");
@@ -48,6 +47,27 @@ describe("recipes and immutable versions", () => {
     const hopLine = { name: "Frozen alpha hop", category: "hop", stage: "boil", perBblQty: 1, unit: "lb", timingMinutes: 60 };
     expect(first.ibu).toEqual(recipeIbu({ ogPlato: first.ogPlato, lines: [{ ...hopLine, alphaAcid: 12.5 }] }));
     expect(first.ibu).not.toEqual(recipeIbu({ ogPlato: first.ogPlato, lines: [{ ...hopLine, alphaAcid: 9 }] }));
+  });
+
+  it("uses the gravity before whirlpool sugar for boil hops, but includes the sugar in OG", async () => {
+    const grain = await seedMaterial(b.id, { name: "Pilsner", category: "malt", extractPotential: 1.037 });
+    const bittering = await seedMaterial(b.id, { name: "Magnum", category: "hop", alphaAcid: 12 });
+    const sugar = await seedMaterial(b.id, { name: "Dextrose", category: "adjunct", extractPotential: 1.044 });
+    const recipe = await runCommand("create_recipe", { name: "Whirlpool IPA" }, ctx) as { id: string };
+    const ogPlato = sgToPlato(1 + (60 * 37 * 0.75 + 5 * 44) / 31 / 1000);
+    for (const [stage, ibu] of [["whirlpool", 103], ["boil", 97]] as const) {
+      await runCommand("create_recipe_version", {
+        recipeId: recipe.id, mashSchedule: [{ name: "Rest", kind: "infusion", tempF: 152, minutes: 60 }],
+        brewhouseEfficiency: 0.75, yeastAttenuation: 0.78,
+        ingredients: [
+          { materialId: grain, perBblQty: 60, stage: "mash" },
+          { materialId: bittering, perBblQty: 1, stage: "boil", timingMinutes: 60 },
+          { materialId: sugar, perBblQty: 5, stage },
+        ],
+      }, ctx);
+      const saved = await runCommand("get_recipe", { recipeId: recipe.id }, ctx);
+      expect(saved).toMatchObject({ ogPlato: expect.closeTo(ogPlato, 6), ibu: { kind: "estimate", ibu } });
+    }
   });
 
   it("get_recipe names the hop that has no alpha acid, and has no IBU before a version exists", async () => {

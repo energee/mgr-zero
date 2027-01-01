@@ -141,11 +141,11 @@ export function ReplenishmentView({
         cells: [shortfall.detail.title, <OnHand key="on-hand" qty={shortfall.onHand} onTap={shortfall.onTap} />, shortfall.allocated,
           <span key="atp" className={shortfall.atp < 0 ? "text-destructive" : undefined}>{shortfall.atp}</span>,
           <details key="reservations" open={Boolean(model.skuFilter)} className="max-w-64 whitespace-normal wrap-anywhere">
-            <summary className="cursor-pointer font-medium underline underline-offset-4">Reservations</summary>
+            <summary className="cursor-pointer font-medium underline underline-offset-4">{E.verb("Reservations", shortfall.detail.title)}</summary>
             <div className="mt-2 flex w-64 max-w-full flex-col gap-2">
               {E.num(shortfall.detail.atp, shortfall.detail.atpDetail)}
               {shortfall.detail.rows.map((row) => <Fragment key={row.key}>
-                {E.row(row.title, row.detail, E.act("Review", row.tone, row.href))}
+                {E.row(row.title, row.detail, E.act(E.verb("Review", `${row.title} · ${shortfall.detail.title}`), row.tone, row.href))}
               </Fragment>)}
             </div>
           </details>],

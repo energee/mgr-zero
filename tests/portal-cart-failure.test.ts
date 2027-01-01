@@ -33,6 +33,17 @@ it.each([undefined, "portal_create_order", "portal_update_draft_order", "portal_
   expect(canRetirePortalFailure(command, 409, true, "conflict", "quote expired; review the order again")).toBe(false);
 });
 
+it.each(["portal_update_draft_order", "portal_submit_quote"] as const)("retires replay-first baseline refusals for %s, even on a retry", command => {
+  for (const message of [
+    "This draft was changed after you opened it. Reload the page, then make your change again.",
+    "Reload this draft before you change it. A draft save or checkout must send expectedLines, the lines as last read.",
+  ]) {
+    expect(canRetirePortalFailure(command, 409, true, "conflict", message)).toBe(true);
+    expect(canRetirePortalFailure(command, 409, true, "context_changed", message)).toBe(false);
+    expect(canRetirePortalFailure(command, 500, true, "internal", message)).toBe(false);
+  }
+});
+
 it("keeps the existing first-refusal rules without allowing a changed actor", () => {
   expect(canRetirePortalFailure("portal_create_order", 400, false, "invalid_input", "Invalid quantity")).toBe(true);
   expect(canRetirePortalFailure("portal_submit_quote", 429, false, "rate_limited", "Rate limited")).toBe(true);

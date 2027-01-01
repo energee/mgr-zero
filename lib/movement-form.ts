@@ -71,7 +71,6 @@ export function movementReason(i: { type: string; skuId: string; locationId: str
   if (requiresChannel(i.type) && !i.saleChannelId) missing.push("a channel");
   if (errors.qty) missing.push(errors.qty === QTY_TOO_LARGE ? "a smaller quantity" : "a quantity above zero (up to two decimals)");
   if (errors.destState) missing.push("a US destination state");
-  // Picking the chosen day again in the calendar clears it.
   if (i.countedOn === "") missing.push("a counted date");
   return submitReason(missing);
 }

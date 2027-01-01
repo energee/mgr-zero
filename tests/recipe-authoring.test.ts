@@ -56,6 +56,42 @@ it.each([
   ingredient({ stage }).view.onChange!({ materialId });
   expect(ingredient({ stage }).view.fields.stage).toBe(expected);
 });
+it.each([
+  ["mash", "hop", "3"], ["mash", "yeast", ""], ["fermentation", "hop", "3"],
+] as const)("returns malt to the %s list's stage after picking %s", (stage, materialId, timing) => {
+  const props = { stage };
+  ingredient(props).view.onChange!({ materialId });
+  ingredient(props).view.onChange!({ timing: "3" });
+  ingredient(props).view.onChange!({ materialId: "malt" });
+  expect(ingredient(props).view.fields).toMatchObject({ stage, timing });
+});
+it("saves malt on Mash after Save and add another on a boil hop", () => {
+  ingredient().view.onChange!({ materialId: "hop", perBblQty: "1" });
+  ingredient().view.onSaveAnother!();
+  ingredient().view.onChange!({ materialId: "malt", perBblQty: "2" });
+  ingredient().view.onSave!();
+  expect(state.save).toHaveBeenLastCalledWith({ materialId: "malt", perBblQty: "2", stage: "mash", timingMinutes: "" });
+});
+it.each(["whirlpool", "boil"] as const)("keeps a manual %s for another hop but not for malt", stage => {
+  ingredient().view.onChange!({ materialId: "hop", perBblQty: "1" });
+  ingredient().view.onChange!({ stage });
+  ingredient().view.onSaveAnother!();
+  expect(ingredient().view.fields.stage).toBe(stage);
+  ingredient().view.onChange!({ materialId: "hop", perBblQty: "2" });
+  expect(ingredient().view.fields.stage).toBe(stage);
+  ingredient().view.onSaveAnother!();
+  ingredient().view.onChange!({ materialId: "malt" });
+  expect(ingredient().view.fields.stage).toBe("mash");
+  ingredient().view.onChange!({ materialId: "yeast" });
+  expect(ingredient().view.fields.stage).toBe("fermentation");
+});
+it("honors a stage chosen on the new line before picking malt", () => {
+  ingredient().view.onChange!({ materialId: "hop", perBblQty: "1", stage: "whirlpool" });
+  ingredient().view.onSaveAnother!();
+  ingredient().view.onChange!({ stage: "boil" });
+  ingredient().view.onChange!({ materialId: "malt" });
+  expect(ingredient().view.fields.stage).toBe("boil");
+});
 it("keeps an explicitly chosen stage, even when it is changed back to the starting stage", () => {
   ingredient().view.onChange!({ stage: "whirlpool" });
   ingredient().view.onChange!({ stage: "mash" });

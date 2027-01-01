@@ -1,5 +1,5 @@
 // components/mgr/views/run-closed.tsx — a closed run's planned facts and close day, committed lot, actual output, count correction history and material history;
-// first, when its tank holds only a small heel, the prompt with the Complete batch slot.
+// first, tank-release or small-heel completion guidance with its available actions.
 import type { ReactNode } from "react";
 import Link from "next/link";
 import type { StaffRole } from "@/lib/commands/registry";
@@ -24,7 +24,7 @@ export function RunClosedView({
   model: RunClosedViewModel;
   roles?: readonly StaffRole[];
   action?: ReactNode | null;
-  /** Complete batch for the run's batch, drawn under model.heel. */
+  /** Free tank and/or Complete batch, drawn under model.heel. */
   complete?: ReactNode;
 }) {
   const lotHref = model.lot ? `/compliance/lots/${model.lot.id}` : undefined;

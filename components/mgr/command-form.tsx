@@ -126,6 +126,7 @@ export function CommandForm({
   footer,
   children,
   wide = false,
+  opener: callersOpener,
 }: {
   open: boolean;
   /** A two-column body (the portal brand sheet): a wider dialog from sm up. The phone sheet is unchanged. */
@@ -133,6 +134,8 @@ export function CommandForm({
   onOpenChange?: (open: boolean) => void;
   /** Omit when the caller controls `open` itself (Tap keg). Either way, closing refocuses the control that had focus when the form opened. */
   trigger?: React.ReactNode;
+  /** Holds the control that closing refocuses. Pass a ref to change it while the form is open: a link in the phone's order sheet sends focus to the beer it leads to. */
+  opener?: React.RefObject<HTMLElement | null>;
   title: React.ReactNode;
   /** Stays on screen; the body scrolls. For a verb outside the form it submits, or a body with other saves in it (Edit
    *  format), whose rows then stay in place. A form that ends in its own action row needs no footer (PINNED_ROW). */
@@ -143,7 +146,8 @@ export function CommandForm({
   const body = (bleed: string) => <div className={cn("min-h-0 flex-1 overflow-y-auto px-4 py-1", !footer && PINNED_ROW, bleed)}>{children}</div>;
   const foot = (bleed: string) => footer && <div className={cn("shrink-0 border-t px-4 pt-2", bleed)}>{footer}</div>;
   const mobile = useIsMobile();
-  const opener = useRef<HTMLElement | null>(null);
+  const ownOpener = useRef<HTMLElement | null>(null);
+  const opener = callersOpener ?? ownOpener;
   // Radix's own close handler focuses the trigger. It is stopped when the opener took focus back, and when there is
   // no trigger to focus; otherwise (no opener to return to) the trigger is the right place.
   const returnFocus = {

@@ -28,7 +28,7 @@ import { shiftDays } from "@/lib/mgr/release-view";
 import { fermentationReadingInput, fermentationReadingOfflinePolicy, MASH_PH_BOUNDS, READING_BOUNDS, readingReplacementInput } from "@/lib/composer/offline-policy";
 import { isoDate, breweryToday, completeRows, defineCommand, defineQuery, inChunks, PAGE_SIZE, unwrap, rows, CommandError, type Ctx, latestOf } from "./registry";
 import { batchPackagingSummary, brandNames } from "./packaging";
-import { kettlePointsPerBbl, measuredGravity, potentialPointsPerBbl, recipeGravity, type RecipeGravityIngredient } from "@/lib/recipe-gravity";
+import { kettlePointsPerBbl, measuredGravity, potentialPointsPerBbl, recipeGravity, recipeGravityWithBoil, type RecipeGravityIngredient } from "@/lib/recipe-gravity";
 import { recipeIbu, type IbuLine } from "@/lib/recipe-ibu";
 import { escapeRegex, quotedRegex } from "@/lib/escape-regex";
 import { recipeDescription, recipeTitle, type TitledRecipe } from "@/lib/mgr/labels";
@@ -413,7 +413,7 @@ defineQuery({
         .eq("recipe_version_id", version.id).order("sort").order("id").range(start, start + PAGE_SIZE - 1)),
     ]);
 
-    const predicted = recipeGravity({
+    const { predicted, boilPlato } = recipeGravityWithBoil({
       brewhouseEfficiency: num(version.brewhouse_efficiency),
       yeastAttenuation: num(version.yeast_attenuation),
       ingredients: gravityLines(ingredients),
@@ -421,7 +421,7 @@ defineQuery({
     return {
       recipe, ...lineage, version, versions, ingredients, waterAdditions,
       ...(predicted ?? { ogPlato: null, fgPlato: null, abv: null }),
-      ibu: recipeIbu({ ogPlato: predicted?.ogPlato ?? null, lines: ibuLines(ingredients) }),
+      ibu: recipeIbu({ ogPlato: boilPlato, lines: ibuLines(ingredients) }),
     };
   },
 });
@@ -486,11 +486,10 @@ async function transferStarts(ctx: Ctx, batchIds: string[]) {
 const brewedBatches = <Columns extends string>(ctx: Ctx, columns: Columns) => ctx.db.from("batches").select(columns, { count: "exact" })
   .eq("brewery_id", ctx.breweryId).not("brewed_on", "is", null)
   .order("brewed_on", { ascending: false }).order("batch_no", { ascending: false }).order("id");
-/** The lines of these copies that recipe-gravity counts, whole: every mash line, and every boil line with an extract
- *  potential (a kettle sugar). The grain bill (gristKey) is the mash lines among them. */
+/** Load every mash line, plus boil and whirlpool lines with extract. Only mash lines define the grain bill. */
 const extractLinesOf = (ctx: Ctx, copies: string[]) => inChunks(copies, chunk => completeRows("Recipe extract lines", start => ctx.db.from("recipe_ingredients")
   .select("recipe_version_id, material_id, per_bbl_qty, extract_snapshot, stage, materials(base_uom)", { count: "exact" })
-  .eq("brewery_id", ctx.breweryId).or("stage.eq.mash,and(stage.eq.boil,extract_snapshot.not.is.null)").in("recipe_version_id", chunk)
+  .eq("brewery_id", ctx.breweryId).or("stage.eq.mash,and(stage.in.(boil,whirlpool),extract_snapshot.not.is.null)").in("recipe_version_id", chunk)
   .order("id").range(start, start + PAGE_SIZE - 1)));
 /** Every gravity reading of these batches, in the order taken. */
 const gravityReadingsOf = (ctx: Ctx, batchIds: string[]) => inChunks(batchIds, chunk => completeRows("Fermentation readings", start => ctx.db.from("fermentation_readings")
