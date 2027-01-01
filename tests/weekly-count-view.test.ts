@@ -8,6 +8,7 @@ import { countDraftFromSnapshot, correctionStateFromReceipt, updateCorrectionRea
 import type { StaffRole } from "@/lib/commands/registry";
 import type * as CommandFormModule from "@/components/mgr/command-form";
 import { BinCountForm } from "@/app/(app)/locations/bin-count-form";
+import { CommandQueryProvider } from "@/components/mgr/query-provider";
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
 vi.mock("@/lib/commands/use-command-form", () => ({ useCommandForm: () => ({ open: true }) }));
@@ -27,13 +28,14 @@ it.each([
   type KeyEvent = { key: string; target: { tagName: string }; preventDefault: () => void };
   let onKeyDown: ((event: KeyEvent) => void) | undefined;
   // Render with real React hooks, retaining the form's event handler before HTML serialization.
-  renderToStaticMarkup(createElement(function CountForm() {
+  function CountForm() {
     const view = draw();
     Children.forEach(view.props.children, child => {
       if (isValidElement<{ onKeyDown?: typeof onKeyDown }>(child) && child.type === "form") onKeyDown = child.props.onKeyDown;
     });
     return null;
-  }));
+  }
+  renderToStaticMarkup(createElement(CommandQueryProvider, { scope: { actorId: "actor", breweryId: "brewery" } }, createElement(CountForm)));
   const stops = (key: string, tagName: string) => {
     const preventDefault = vi.fn();
     onKeyDown?.({ key, target: { tagName }, preventDefault });
