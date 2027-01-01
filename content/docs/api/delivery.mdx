@@ -24,19 +24,32 @@ depends on `needs_credit` in `list_refused_returns`:
   (Admin or Warehouse). This includes on-delivery refusals and invoices
   written off in MGR or voided or deleted in QuickBooks.
 
-When beer was marked refused by mistake, `correct_refused_delivery` (Admin only)
-records how much of it was really delivered. It takes only refused beer that is
-not checked in, credited or on a reorder that has not shipped. It moves no stock,
-and the stop keeps the outcome the driver recorded. An invoice issued at shipment
-never changes. If it was written off, voided or deleted (`needs_credit` is false), the
-correction bills nothing. To charge for the beer, use `check_in_refused_return` and
-ship it on a new order instead. `reorder_refused_delivery` drafts that order, once per
-original order, with everything still refused.
+When beer was marked refused by mistake, an Admin records how much of it was really
+delivered with `correct_refused_delivery`. Send the stop's `deliveryId`, `lines` as
+`{ orderLineId, qty }` objects, and a `reason` of 1 to 500 characters.
 
-On an on-delivery invoice the call adds the beer to the stop's invoice at the order's
-prices, or creates that invoice after a full refusal. If that invoice was sent to
-QuickBooks, paid, credited, written off or is dated in or before a filed period, the call returns
-`400 bad_request` with the reason and changes nothing.
+- **Who:** Admin only. Other roles get `403 permission_denied`.
+- **Before you call:** read `get_delivery_stop` for the finished customer stop's lines
+  and `list_refused_returns` for each line's `outstanding_qty`. Send each corrected
+  line once. Use a positive `qty` with at most two decimal places, whole for kegs.
+  Exclude beer already checked in, credited or reserved on an open reorder.
+- **Result:** `data.delivery_id` identifies the stop. `data.invoice_id` identifies its
+  invoice after the correction, or is `null` if there is none. No stock moves, and
+  the stop keeps the driver's original outcome.
+- **Errors:** `400 bad_request` with no change if the stop is unfinished, a line is
+  not on the order, or the quantity exceeds what can still be corrected. An
+  on-delivery invoice cannot change if it was sent to QuickBooks, has a payment or
+  credit, was written off, or is dated on or before the end of a filed period.
+- **Retry:** follow [Idempotency & retries](/docs/api#idempotency). A correction cannot
+  be undone.
+
+An invoice issued at shipment never changes. If it was written off, voided or
+deleted and the beer must be billed, use `check_in_refused_return` **instead of**
+correcting the refusal, then ship the beer on a new order. `reorder_refused_delivery`
+drafts an order once per original order with everything still refused.
+
+For a wholesale order invoiced on delivery, the correction adds the beer to the
+stop's invoice at the order's prices or creates that invoice after a full refusal.
 
 `get_delivery_stop` returns the `refused` and `corrected` quantity of each line,
 and `corrections` with each correction's time, reason and lines.

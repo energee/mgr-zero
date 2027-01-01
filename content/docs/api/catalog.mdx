@@ -35,6 +35,8 @@ channel. There is no per-SKU exception. `clear_channel_price` empties the cell,
 which leaves those SKUs unpriced on that channel. A price group also owns the
 poured formats that every brand on it shares.
 
+`list_skus` with `saleChannelId` gives each active SKU priced on that channel its `unit_price_cents`, in integer cents. Only Admin, Sales and Pricing manager can read the grid. Any other role gets an empty list for that channel, with no error and no price.
+
 A sale channel's name is unique within its brewery after trimming whitespace and
 ignoring case. `upsert_sale_channel` returns `409 duplicate_channel_name` for a
 clash and changes nothing.

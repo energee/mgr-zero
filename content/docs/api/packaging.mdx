@@ -64,8 +64,13 @@ correction.
 ### Late counts
 
 These operations are for Admin or Brewer. `release_tank_for_packaging` ends the exact occupancy
-on `emptiedOn` without counting its confirmed balance as loss or stock. Batch completion and
-filings through the affected date are blocked until the counts are reconciled.
+on `emptiedOn` without counting its confirmed balance as loss or stock. A positive balance
+leaves counts pending and blocks batch completion and filings through the affected date
+until the counts are reconciled.
+
+With exactly zero barrels, the stay must have no unfinished packaging run. Releasing it
+leaves no pending counts and does not block completion or filing. `resolve_pending_packaging`
+cannot restore that stay, and an output correction cannot reduce the barrels drawn from it.
 
 1. **Find the stay.** `list_late_packaging_sources` lists pending stays. Pass `batchId` to include
    eligible ended stays and their separate recoverable losses. A pending stay's linked unfinished

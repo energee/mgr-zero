@@ -15,6 +15,12 @@ Portal orders are wholesale orders shipped from the brewery's warehouse, with th
 same lifecycle as [staff orders](/docs/api/orders). A portal user drafts, updates and
 submits. The brewery confirms, picks and ships.
 
+For [portal_suggested_order](#portal_suggested_order), send all positive selections
+in `cart`, including stock lines and every ship date. Omitting `cart` means it is
+empty. Refresh suggestions whenever a quantity or release changes. Ship dates are
+alternatives: adding beer on one date can reduce suggestions for another. Suggestions
+do not reserve beer. Submission checks the combined quantities again.
+
 To update a saved draft with `portal_update_draft_order`, or place it with
 `portal_submit_quote` and `orderId`, send `expectedLines`: the complete map of
 `portal_order.lines[].id` to `qty_ordered` that you read before editing.
@@ -25,6 +31,13 @@ before placing it. A new-cart checkout omits both `orderId` and `expectedLines`;
 later groups of a split draft do the same after its first order is placed.
 Keep the exact input and request ID for retries: completed requests replay their
 first result, including legacy requests that did not carry `expectedLines`.
+
+To discard a draft on the caller's customer account, send its `orderId` to
+`portal_discard_draft`. The order stays in history as `cancelled`. No email is
+sent. If the order is no longer a draft, `400 bad_request` names its status,
+such as `order is submitted` or `order is cancelled`. An order outside the
+account or brewery returns `400 bad_request` with `order not found`.
+[Retry with the original request ID](/docs/api#idempotency).
 
 `get_portal_account` returns `fulfillmentSource: null` if the brewery has not
 selected a shipping location or the selected location is no longer a warehouse.

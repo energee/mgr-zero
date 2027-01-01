@@ -19,6 +19,13 @@ changes the underlying records. Filing refuses not only an exact repeat of a
 period already on file but any period whose dates overlap one, in the same
 jurisdiction — the guard is a date range, not an equality check.
 
+To check older periods for activity, send `periods` to `list_compliance_active_periods`
+as an array of month (`YYYY-MM`), quarter (`YYYY-Q1` through `YYYY-Q4`) or year
+(`YYYY`) keys. The result lists only active periods. A period starting after today
+in the brewery's time zone is skipped. One malformed key fails the whole request
+with `400 invalid_input`. Send `[]` to scan nothing or omit `periods` to check
+recent periods of all three kinds.
+
 Completion-loss review lists each generic loss in the same period as the removal
 report. A completion dated with `completedOn` appears in that effective period,
 not the period when it was entered. Other losses use the brewery-local recording
@@ -52,14 +59,37 @@ original's figure. `openingStock` adds `opening_balance` movements. These four
 use the movement's `occurred_on` date and are already inside the lines' `in` or
 `out`. Saved filings from before these figures omit them.
 
-`list_compliance_transactions` returns `{ figures, filedFigures, rows }`, all read
-at one moment. Each row's `line` is its key in `figures` (`packaged`, one of the
-sums above, or a key of `removals`), or `null` for a move that changes no figure.
-`qty` and `bbl` carry the report's sign: beer out is positive. A row whose `line`
-is `null` is negative where beer leaves and positive where it arrives. Add up `bbl` by
-`line` for a figure before rounding; `figures` prints two decimals. `filedFigures`
-is `null` unless that exact period is filed, and may differ from `figures` when
-records changed afterwards.
+`list_compliance_transactions` is the row-level companion to the report. Send the
+same `jurisdiction`, `periodStart` and `periodEnd` as the report you are checking.
+Only admins may call it. It returns `{ figures, filedFigures, rows }`, all read at
+one moment.
+
+- `figures` holds the same figures as `generate_compliance_report`, without
+  `stateTransactions`.
+- `filedFigures` is `null` unless that exact period is filed. It may differ from
+  `figures` when records changed after filing.
+- `rows` lists finished-goods movements and cellar removals in date order.
+  It does not itemize invoices, beginning balances, beer in process or beer produced.
+  Each object has `countsOn`, `line`, `class`, `side`, `type`, `beer`, `package`,
+  `qty`, `bbl`, `state`, `document` and `customer`.
+- `class` is `keg`, `can` or `bottle`, or `cellar` for a removal straight from a
+  tank. A cellar row has `qty` `null`, so `bbl` is its only quantity.
+- `line` is the key in `figures` that the row adds to: `packaged`,
+  `returnedToBrewery`, `countOverage`, `openingStock`, `countShortage`, or a key
+  of `removals`. It is `null` for a move that changes no figure, such as a transfer
+  between locations.
+- `qty` and `bbl` carry the report's sign: beer out is positive. A row whose `line`
+  is `null` is negative where beer leaves and positive where it arrives.
+
+To check a figure, add up `bbl` over the rows with that `line`, then round the sum
+to two decimals and compare it with `figures`. The rows of a line add up to its
+figure before the report rounds it.
+
+Refusals use the standard envelope. A caller who is not an admin, including Sales,
+gets 403 `permission_denied`, and no row is read. A period that starts before the
+brewery's books-opened date gets 400 `bad_request` with the message `this period
+starts before the books opened on` and that date. The call writes nothing, so
+retrying after an error is safe.
 
 `search_colas` reads TTB's public COLA registry live, under the brewery's TTB
 registry number from Settings; nothing it returns is stored. It answers

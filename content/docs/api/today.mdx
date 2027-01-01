@@ -65,6 +65,13 @@ array is rejected before any search reads, repeats count toward that limit, and 
 repeated kind is searched once. Omit `kinds` or pass an empty array to search
 every kind your roles can open.
 
+To find an order by its customer PO, pass the start of that PO number as `q`. A
+numeric PO is matched as text, and an exact MGR order number still comes first.
+To find a batch, pass its intended brand or alias; a batch with no intended brand
+matches its recipe name. Batches come newest first, after the other matches in
+their group. Only Admin and Brewer receive batch results, because those roles
+can open a batch page.
+
 {/* ops:today */}
 
 ## append_chat_message [#append_chat_message]
