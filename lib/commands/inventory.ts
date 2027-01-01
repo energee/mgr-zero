@@ -72,7 +72,7 @@ defineCommand({
 });
 
 defineCommand({
-  name: "set_taproom_par", description: "Set par level for a SKU at a taproom",
+  name: "set_taproom_par", description: "Set a taproom par for an active SKU, or use zero to remove it. A switched-off SKU keeps its par and refuses changes until switched back on.",
   compensation: "Reverse with set_taproom_par and the previous quantity.",
   input: z.object({ locationId: z.string().uuid(), skuId: z.string().uuid(), parQty: z.number().nonnegative() }),
   roles: ["admin", "sales"],
@@ -91,7 +91,7 @@ defineCommand({
  * allocation, if any.
  */
 defineCommand({
-  name: "set_standing_allocation", description: "Set or release a standing taproom allocation (source 'taproom_standing') for a SKU at a location; returns an ATP soft warning",
+  name: "set_standing_allocation", description: "Set or release a standing taproom allocation (source 'taproom_standing') for a SKU at a location; returns an ATP soft warning. A hold on a switched-off SKU reserves existing stock without restoring sales or replenishment.",
   compensation: "Reverse with set_standing_allocation and the previous quantity, or 0 to release it.",
   input: z.object({ locationId: z.string().uuid(), skuId: z.string().uuid(), qty: z.number().nonnegative().describe("Units of the SKU to hold for this location; 0 releases the allocation") }),
   roles: ["admin", "sales"],

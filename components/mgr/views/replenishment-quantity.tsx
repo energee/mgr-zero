@@ -32,7 +32,7 @@ export type ReplenishmentQuantityViewProps = {
   kind: keyof typeof QUANTITY_KINDS;
   /** The taproom the par or allocation is for. */
   location: string;
-  skus: { id: string; name: string }[];
+  skus: { id: string; name: string; active: boolean }[];
   skuId: string;
   qty: string;
   onSku?: (id: string) => void;
@@ -47,9 +47,13 @@ export function ReplenishmentQuantityView({ kind, location, skus, skuId, qty, on
   const id = useId();
   const touched = useTouchedLines(!onQuantity || submitted);
   const spec = QUANTITY_KINDS[kind];
+  const switchedOff = kind === "standing" && skus.some(sku => sku.id === skuId && !sku.active);
   return <fieldset disabled={submitting} className="flex flex-col gap-4">
     {E.fld("Taproom", location)}
-    {E.pick("SKU", skuId, skus.map(sku => ({ value: sku.id, label: sku.name })), { id: `${id}-sku`, placeholder: "Select SKU", onChange: onSku, empty: kind === "par" ? { ...noSkus(catalogHref), text: "No active SKUs yet." } : noSkus(catalogHref) })}
+    {E.pick("SKU", skuId, skus.map(sku => ({
+      value: sku.id, label: sku.active ? sku.name : `${sku.name} · Switched off`,
+    })), { id: `${id}-sku`, placeholder: "Select SKU", onChange: onSku, empty: kind === "par" ? { ...noSkus(catalogHref), text: "No active SKUs yet." } : noSkus(catalogHref) })}
+    {switchedOff && E.info("This hold reserves existing stock. It does not make this package available for new sales or replenishment.")}
     {E.edit(spec.qtyLabel, qty, "number", undefined, { id: `${id}-qty`, min: 0, step: "any", onChange: onQuantity, required: true, error: touched.shown(0) ? replenishmentQuantityError(qty) : undefined, onBlur: () => touched.touch(0), help: spec.help, note: spec.note })}
   </fieldset>;
 }

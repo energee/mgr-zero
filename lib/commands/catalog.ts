@@ -65,10 +65,13 @@ defineCommand({
 defineCommand({
   name: "set_brand_price_group", description: "Assign a brand to a price group, or clear its assignment without editing other catalog fields",
   compensation: "Restore the previous price group with set_brand_price_group.",
-  input: z.object({ brandId: z.string().uuid(), priceGroupId: z.string().uuid().nullable().describe("The brand's price group; null leaves it unpriced") }),
+  input: z.object({
+    brandId: z.string().uuid(), priceGroupId: z.string().uuid().nullable().describe("The brand's price group; null leaves it unpriced"),
+    expected: z.strictObject({ price_group_id: z.string().uuid().nullable() }).optional().describe("The price_group_id last read from list_brands, including null for an unpriced brand. Omit expected to skip the outdated-save check."),
+  }),
   roles: ["admin", "pricing_manager"],
   handler: (ctx, i, execution) => unwrap(ctx.db.rpc("set_brand_price_group", {
-    p_brewery: ctx.breweryId, p_brand: i.brandId, p_price_group: i.priceGroupId, p_request_id: execution.requestId,
+    p_brewery: ctx.breweryId, p_brand: i.brandId, p_price_group: i.priceGroupId, p_request_id: execution.requestId, p_expected: i.expected,
   })),
 });
 

@@ -377,6 +377,7 @@ Assign a brand to a price group, or clear its assignment without editing other c
 | --- | --- | --- |
 | `brandId` | uuid | yes |
 | `priceGroupId` | uuid or null | yes |
+| `expected` | object | no |
 
 ```bash
 curl -X POST "$MGR_URL/api/command" \
@@ -415,6 +416,7 @@ Reassign a customer's sale channel without changing account details; the channel
 | --- | --- | --- |
 | `customerId` | uuid | yes |
 | `saleChannelId` | uuid | yes |
+| `expected` | object | no |
 
 ```bash
 curl -X POST "$MGR_URL/api/command" \
