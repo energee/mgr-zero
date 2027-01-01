@@ -38,9 +38,9 @@ import { gravityBlockers, LB_PER, type GravityBlocker, type RecipeGravityResult 
 import { ibuNote, recipeIbu, type RecipeIbu } from "@/lib/recipe-ibu";
 import { batNo } from "./doc-no";
 import { formatGravity, type GravityUnit } from "./gravity-unit";
-import { batchQty, fromPacks, hasPack, packText, perBblForPacks, splitPacks, type Pack } from "./pack-qty";
+import { batchQty, fromPacks, hasPack, packText, perBblForPacks, splitPacks, type Pack, type QuantityBasis } from "./pack-qty";
 import { plural } from "./plural";
-import { isNumber, numberNotationError, percent } from "./quantity-input";
+import { fromTicks, isNumber, numberNotationError, percent, storedBbl, toTicks } from "./quantity-input";
 import { sentenceCase } from "./labels";
 import { plannedBarrelsError } from "./schedule-batch-view";
 import { submitReason } from "./submit-reason";
@@ -51,7 +51,7 @@ import {
   type FermentationStage, type IngredientLine, type IngredientStage, type MashStep, type ProcessColumns, type RecipeMaterial, type WaterDraft,
 } from "./recipe-process-view";
 /** A line's per-bbl amount with its material's pack: its size (base units per pack), base unit and pack word (hasPack says whether it has one). */
-export type RecipePack = Pack & { perBbl: number };
+export type RecipePack = Pack & { perBbl: number; basis?: QuantityBasis };
 /** One ingredient line. `stage` says where it goes in; `amount` is per bbl ("40.9 lb"); `timing` is "60 min" or
  *  "day 3", or "", and `timingMinutes` the same as a number, or null (ingredientCells). `edit` (the live editor only)
  *  takes the line's name as a trigger and returns the Ingredient sheet it opens. `pack` lets the page read the line's
@@ -59,7 +59,7 @@ export type RecipePack = Pack & { perBbl: number };
  *  mash line's part of the grain bill by weight, from 0 to 1 (gristShares). */
 export type RecipeIngredientView = {
   key: string; title: string; stage: IngredientStage; amount: string; timing: string; timingMinutes: number | null;
-  edit?: (trigger: ReactNode) => ReactNode; pack?: RecipePack; onRound?: (perBbl: number) => void; share?: number;
+  edit?: (trigger: ReactNode) => ReactNode; pack?: RecipePack; onRound?: (perBbl: number, basis: QuantityBasis) => void; share?: number;
 };
 /** A line's stage, per-bbl amount to three significant digits and timing, the same on the editor and a saved copy. */
 export const ingredientCells = (stage: IngredientStage, timingMinutes: number | string | null, perBbl: number | string, unit?: string) => ({
@@ -86,7 +86,7 @@ export type RecipeNumberKey = (typeof RECIPE_NUMBERS)[number][0];
 export const BATCH_BBL_BOUNDS = { min: 0.001, max: 9_999_999.999 } as const;
 /** The batch size as a number, or 0 when the field is blank or holds a size a copy cannot store (zero, exponent
  *  notation): then no line reads an amount for the batch. The same rule as New batch's planned barrels. */
-export const batchSize = (text: string | undefined): number => (text !== undefined && isNumber(text) && !plannedBarrelsError(text) ? Number(text) : 0);
+export const batchSize = (text: string | undefined): number => (text !== undefined && isNumber(text) && !plannedBarrelsError(text) ? storedBbl(text) : 0);
 
 /** The recipe's water as the page reads it, each fact only when the sheet holds it: the target profile's name, the
  *  target mash pH, the mash and sparge water in gallons, and each addition by name. `source` is the source profile's
@@ -180,7 +180,7 @@ export type RecipeSnapshot = {
     boil_minutes: number | null; note: string | null;
     mash_schedule: MashStep[]; fermentation_schedule: FermentationStage[];
   }) | null;
-  ingredients: { id: string; material_id: string; per_bbl_qty: number; stage: string; timing_minutes: number | null; sort: number; extract_snapshot: number | null; materials: { base_uom: string } | null }[];
+  ingredients: { id: string; material_id: string; per_bbl_qty: number; basis?: QuantityBasis | null; stage: string; timing_minutes: number | null; sort: number; extract_snapshot: number | null; materials: { base_uom: string } | null }[];
   waterAdditions: { material_id: string; qty: number; unit: string; stage: string }[];
   ogPlato: number | null; fgPlato: number | null; abv: number | null; ibu: RecipeIbu;
 };
@@ -210,7 +210,7 @@ export function resizeRecipe(draft: RecipeDraft, batchBbl: string): RecipeDraft 
     numbers: { ...draft.numbers, preBoil: scaledVolume(preBoil, ratio, 3) },
     water: {
       ...water, mashGal: scaledVolume(water.mashGal, ratio, 2), spargeGal: scaledVolume(water.spargeGal, ratio, 2),
-      additions: water.additions.map(a => ({ ...a, qty: batchQty(a.qty, ratio) })),
+      additions: water.additions.map(a => ({ ...a, qty: fromTicks(toTicks(a.qty * ratio)) })),
     },
   };
 }
@@ -237,7 +237,7 @@ export function versionToDraft(s: RecipeSnapshot): RecipeDraft | null {
     batchBbl: text(v.batch_bbl),
     numbers: versionNumbers(v),
     notes: "",
-    lines: s.ingredients.map((i) => ({ materialId: i.material_id, perBblQty: text(i.per_bbl_qty), stage: i.stage as IngredientStage, timingMinutes: text(i.timing_minutes) })),
+    lines: s.ingredients.map((i) => ({ materialId: i.material_id, perBblQty: text(i.per_bbl_qty), basis: i.basis ?? undefined, stage: i.stage as IngredientStage, timingMinutes: text(i.timing_minutes) })),
     mashSchedule: v.mash_schedule,
     fermentationSchedule: v.fermentation_schedule,
     water: {
@@ -312,7 +312,7 @@ export function versionInput(recipeId: string, draft: RecipeDraft, final: boolea
   const { batchBbl, numbers, notes, water } = draft;
   const shared = {
     recipeId, expectedVersion, fermentationSchedule: draft.fermentationSchedule, note: notes || undefined,
-    ingredients: draft.lines.filter(lineReady).map((l) => ({ materialId: l.materialId, perBblQty: Number(l.perBblQty), stage: l.stage, timingMinutes: l.timingMinutes ? Number(l.timingMinutes) : undefined })),
+    ingredients: draft.lines.filter(lineReady).map((l) => ({ materialId: l.materialId, perBblQty: Number(l.perBblQty), basis: l.basis, stage: l.stage, timingMinutes: l.timingMinutes ? Number(l.timingMinutes) : undefined })),
   };
   if (final) return { ...shared, mashSchedule: [], process: { batchBbl: optionalNumber(batchBbl) } };
   return {
@@ -395,13 +395,16 @@ export function materialsNowGive(saved: RecipeFigures, now: RecipeFigures | null
 }
 
 /** The pack a line reads its batch amount with, at any stage: a positive amount and a known material; else none. */
-export function ingredientPack(perBbl: number, material: Pick<RecipeMaterial, "base_uom" | "purchase_uom_factor" | "pack_name"> | undefined): RecipePack | undefined {
+export function ingredientPack(perBbl: number, material: Pick<RecipeMaterial, "base_uom" | "purchase_uom_factor" | "pack_name"> | undefined, basis?: QuantityBasis | null): RecipePack | undefined {
   if (!(perBbl > 0) || !material) return undefined;
-  return { perBbl, factor: Number(material.purchase_uom_factor), unit: material.base_uom, packName: material.pack_name };
+  return { perBbl, basis: basis ?? undefined, factor: Number(material.purchase_uom_factor), unit: material.base_uom, packName: material.pack_name };
 }
 
 /** A line's amount for a batch of `bbl`: "23 bags" or "4 × 50 lb" when it is whole packs, else "220 lb" (packText). */
-export const batchTotalText = (p: RecipePack, bbl: number): string => packText(batchQty(p.perBbl, bbl), p);
+export function batchTotal(p: RecipePack, bbl: number) {
+  const qty = batchQty(p.perBbl, bbl, p.basis);
+  return { qty, amount: packText(qty, p) };
+}
 
 /** Each line's share of the grain bill by weight, from 0 to 1, in the lines' order: a mash line's pounds over all mash
  *  lines' pounds. Shares are the same at any batch size, so they are worked from the per-bbl amounts. A line that is
@@ -425,15 +428,16 @@ export function gristKey(mashLines: readonly { materialId: string; perBbl: numbe
 /** At `bbl`: whole when the total is already whole packs, else a Round choice down and up, each named as the line
  *  will read once chosen ("Round to 4 × 50 lb", or "Round to 18 bags" with a pack word) and carrying the per-bbl
  *  amount that gives that many packs (perBblForPacks). A total under one pack offers no choice: a hop using part
- *  of a 44 lb box is not meant to be a whole box. Null with no pack.
- *  ponytail: that rounding error grows with `bbl`; from about 100 bbl it can pass half a tick (950.0001 lb for 19 × 50 lb
- *  at 300 bbl), so the line still offers Round. Exact whole packs at that size need per_bbl_qty to keep more decimals. */
-export function packRounding(p: RecipePack, bbl: number): { whole: boolean; choices: { label: string; perBbl: number }[] } | null {
+ *  of a 44 lb box is not meant to be a whole box. Null with no pack. */
+export function packRounding(p: RecipePack, bbl: number): { whole: boolean; choices: { label: string; perBbl: number; basis: QuantityBasis }[] } | null {
   if (!hasPack(p)) return null;
-  const split = splitPacks(batchQty(p.perBbl, bbl), p.factor);
+  const split = splitPacks(batchQty(p.perBbl, bbl, p.basis), p.factor);
   if (split.packs === 0) return { whole: false, choices: [] };
   if (split.loose === 0) return { whole: true, choices: [] };
-  return { whole: false, choices: [split.packs, split.packs + 1].map((n) => ({ label: `Round to ${packText(fromPacks(n, 0, p.factor), p)}`, perBbl: perBblForPacks(n, p.factor, bbl) })) };
+  return { whole: false, choices: [split.packs, split.packs + 1].map((n) => {
+    const qty = fromPacks(n, 0, p.factor);
+    return { label: `Round to ${packText(qty, p)}`, perBbl: perBblForPacks(n, p.factor, bbl), basis: { qty, bbl } };
+  }) };
 }
 
 /** What get_recipe_outcomes returns for one brewed batch: its measured figures beside what its own copy (`version`)
@@ -650,7 +654,7 @@ export function toRecipePageModel(
     ingredients: ingredients.map((i, n) => ({
       key: i.id, title: material.name(i.material_id),
       ...ingredientCells(i.stage as IngredientStage, i.timing_minutes, i.per_bbl_qty, material.unit(i.material_id)),
-      pack: ingredientPack(Number(i.per_bbl_qty), material.get(i.material_id)),
+      pack: ingredientPack(Number(i.per_bbl_qty), material.get(i.material_id), i.basis),
       share: shares[n],
     })),
     batchBbl: draft.batchBbl,

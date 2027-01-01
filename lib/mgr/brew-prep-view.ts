@@ -22,9 +22,14 @@ export type BrewDayStage = (typeof BREW_DAY_STAGES)[number];
 /** The id of a planned batch's Reschedule or cancel fold; an overdue row on Batches links to it (#1582). */
 export const CHANGE_PLAN_ID = "change-plan";
 
+export const UNSCALED_WATER = "No recipe batch size: water, salts and pre-boil volume are not scaled.";
+
 /** One brew-day ingredient: the recipe's plan in base units and what was pulled. */
 export type BrewIngredient = {
+  /** Unique per row: the recipe line's or water addition's id on a line's first row. */
   key: string;
+  /** On an added source's row, the first row's key: one line's rows are drawn from several lots or bins (#2731). */
+  lineId?: string;
   name: string;
   /** The recipe line's material; a source is chosen among this material's stock. */
   materialId: string;
@@ -55,6 +60,9 @@ export type BrewPrepViewModel = {
   vesselId: string;
   vessels: BrewDayVessel[];
   ingredients: BrewIngredient[];
+  /** Planned salts and acids in recipe units, for pulling only; sources are confirmed on Brew day. */
+  waterAdditions?: BrewWaterAddition[];
+  unscaledWater?: boolean;
   /** Stock a line without its exact source can be pulled from (get_brew_day_plan sources). Absent (the inventory), Choose lot is a plain verb; given, it opens an inline pick, or is disabled when none of it is that material. */
   sources?: BrewMaterialSource[];
   /** What happens after knockout, totalled for the planned barrels (cellarPlanRows). */
@@ -97,6 +105,7 @@ export type BrewTimelineViewModel = {
   vessels: BrewDayVessel[];
   initialBbl: string;
   brewedOn: string;
+  today?: string;
   /** Record knockout and process now; reconcile ingredient use later without confirming zero. */
   ingredientsPending?: boolean;
   /** The brewer confirmed nothing was pulled: record_brew_day refuses an empty record without it. */
@@ -122,14 +131,20 @@ export const startAtPlan = (row: Omit<BrewIngredient, "packs" | "loose">): BrewI
 const lineSource = (s: BrewMaterialSource): BrewIngredient["source"] =>
   ({ materialId: s.material_id, locationId: s.location_id, binId: s.bin_id, lotId: s.lot_id, lot: s.lot_code, bin: `${s.location_name} / ${s.bin_name}` });
 
-/** Prep's lines for `plannedBbl`: a saved pull's amount and source, confirmed, so Brew day does not ask for it again
- *  (#1508). A line with no pull takes the only matching source (brewPlanActuals' rule) and starts at plan, or at zero once
+/** The recipe line or water addition a row is drawn for. */
+const lineOf = (row: BrewIngredient) => row.lineId ?? row.key;
+
+/** Every row of this row's line, in order: the line's own row, then each added source. */
+const lineRows = (row: BrewIngredient, rows: BrewIngredient[]) => rows.filter(other => lineOf(other) === lineOf(row));
+
+/** Prep's lines for `plannedBbl`: each saved pull's amount and source, confirmed, so Brew day does not ask for it again
+ *  (#1508). A line pulled from several sources has a row for each. A line with no pull takes the only matching source (brewPlanActuals' rule) and starts at plan, or at zero once
  *  Prep is saved: a saved Prep leaves off only lines pulled to zero. */
 export function brewIngredients(plan: BrewPlan, pulls: BrewPull[], sources: BrewMaterialSource[], plannedBbl: number): BrewIngredient[] {
-  return brewDayLines(plan).map(line => {
+  return brewDayLines(plan).flatMap((line): BrewIngredient | BrewIngredient[] => {
     const row = { key: line.id, name: line.materialName, materialId: line.material_id, stage: line.stage, plan: plannedIngredientQty(line, plannedBbl), unit: line.unit, packSize: line.purchaseUomFactor ?? 1 };
-    const pull = pulls.find(saved => saved.recipe_ingredient_id === line.id);
-    if (pull) return { ...row, source: lineSource(pull), ...packFields(pull.qty, row.packSize), confirmed: true };
+    const saved = pulls.filter(pull => pull.recipe_ingredient_id === line.id);
+    if (saved.length) return saved.map((pull, index) => ({ ...row, ...(index > 0 && { key: `${line.id}:${index}`, lineId: line.id }), source: lineSource(pull), ...packFields(pull.qty, row.packSize), confirmed: true }));
     const only = soleSource(sources, line.material_id);
     const unpulled = { ...row, source: only ? lineSource(only) : null };
     return pulls.length ? { ...unpulled, ...packFields(0, row.packSize) } : startAtPlan(unpulled);
@@ -141,18 +156,20 @@ const WATER_STAGE: Record<string, BrewDayStage> = { mash: "mash", sparge: "mash"
 
 /** Scale additions to planned barrels before converting to stock units. Without a recipe size keep the entered dose.
  *  An incompatible unit (mL of a material stocked by weight) stays a reminder in the recipe unit for Correct turn. */
-export function waterAdditionRows(plan: BrewPlan, sources: BrewMaterialSource[], plannedBbl: number): { rows: BrewIngredient[]; reminders: BrewWaterAddition[] } {
-  const rows: BrewIngredient[] = [], reminders: BrewWaterAddition[] = [];
+export function waterAdditionRows(plan: BrewPlan, sources: BrewMaterialSource[], plannedBbl: number): { rows: BrewIngredient[]; reminders: BrewWaterAddition[]; planned: BrewWaterAddition[] } {
+  const rows: BrewIngredient[] = [], reminders: BrewWaterAddition[] = [], planned: BrewWaterAddition[] = [];
   const ratio = plan.version?.batch_bbl ? plannedBbl / plan.version.batch_bbl : 1;
   for (const addition of plan.waterAdditions ?? []) {
     const amount = addition.qty * ratio;
+    const scaled = { ...addition, qty: fromTicks(toTicks(amount)) };
+    planned.push(scaled);
     const qty = convertUom(amount, addition.unit, addition.baseUnit);
-    if (qty === null) { reminders.push({ ...addition, qty: fromTicks(toTicks(amount)) }); continue; }
+    if (qty === null) { reminders.push(scaled); continue; }
     const only = soleSource(sources, addition.material_id);
     rows.push({ ...startAtPlan({ key: addition.id, name: addition.materialName, materialId: addition.material_id, stage: WATER_STAGE[addition.stage],
       plan: fromTicks(toTicks(qty)), unit: addition.baseUnit, packSize: 1, source: only ? lineSource(only) : null }), water: true });
   }
-  return { rows, reminders };
+  return { rows, reminders, planned };
 }
 
 /** A later line's detail: "Dry hop · day 4 · 1.2 lb / bbl · 17.5 lb for 14.6 bbl". The total is left off unless `bbl` is above zero. */
@@ -185,13 +202,18 @@ const validAmounts = (row: BrewIngredient) => isPullAmount(row.packs) && isPullA
 export const needsSource = (row: BrewIngredient) => validAmounts(row) && row.source === null && pulledQty(row) !== 0;
 const pullReady = (row: BrewIngredient) => validAmounts(row) && !needsSource(row);
 
-/** What the lines still need: valid amounts per line, then sources. One missing source is named; several are counted,
- *  so the sticky phone footer stays one line instead of listing every ingredient (#1508). */
+/** One ingredient by name; several as a count, so the sticky phone footer stays one line (#1508). */
+function nameOrCount(rows: BrewIngredient[]): string {
+  const names = [...new Set(rows.map(row => row.name))];
+  return names.length === 1 ? names[0] : `${names.length} items`;
+}
+
+/** What the lines still need: valid amounts per line, then sources. */
 function pullNeeds(rows: BrewIngredient[]): string[] {
   const amounts = rows.filter(row => !validAmounts(row)).map(row => `pulled amounts of zero or more for ${row.name}`);
   const unsourced = rows.filter(needsSource);
   if (unsourced.length === 0) return amounts;
-  return [...amounts, `a source for ${unsourced.length === 1 ? unsourced[0].name : `${unsourced.length} items`}`];
+  return [...amounts, `a source for ${nameOrCount(unsourced)}`];
 }
 
 /** Why Done pulling is withheld. At least one sourced line must survive saving so reopening can distinguish Prep from an untouched plan. */
@@ -214,28 +236,38 @@ export function noStockNote(model: BrewPrepViewModel): string | null {
   return names.length ? `No stock to choose a source from for ${andList(names)}.` : null;
 }
 
-/** save_batch_pulls input: each sourced line at its pulled amount; a line with no source was pulled to zero and is left out. */
+/** save_batch_pulls input: each sourced row at its pulled amount; a row with no source was pulled to zero and is left out. */
 export function brewPullsPayload(model: BrewPrepViewModel) {
   return {
     vesselId: model.vesselId || null,
     lines: model.ingredients.flatMap(row => row.source
-      ? [{ recipeIngredientId: row.key, materialId: row.source.materialId, locationId: row.source.locationId, binId: row.source.binId, lotId: row.source.lotId, qty: pulledQty(row) }]
+      ? [{ recipeIngredientId: lineOf(row), materialId: row.source.materialId, locationId: row.source.locationId, binId: row.source.binId, lotId: row.source.lotId, qty: pulledQty(row) }]
       : []),
   };
 }
 
-export const isShort = (row: BrewIngredient) => toTicks(pulledQty(row)) < toTicks(row.plan);
+/** A line is short while all its rows together (`rows`) pull less than plan. */
+export const isShort = (row: BrewIngredient, rows = [row]) =>
+  lineRows(row, rows).reduce((sum, other) => sum + toTicks(pulledQty(other)), 0) < toTicks(row.plan);
 
-/** A pull line is amber until it has a source and reaches plan. */
-export const pullTone = (row: BrewIngredient): "w" | "ok" => !row.source || isShort(row) ? "w" : "ok";
+/** Everything `rows` draws from this row's source is more than that source holds. */
+const overStock = (row: BrewIngredient, rows: BrewIngredient[], sources: BrewMaterialSource[] | undefined) => {
+  const source = row.source && materialSourceKey(row.source);
+  return !fitsStock(stockDraws(rows).filter(draw => draw.source === source), sources);
+};
+
+/** A pull line is amber until it has a source, reaches plan and fits what the source holds. Without `sources` stock is unknown. */
+export const pullTone = (row: BrewIngredient, rows = [row], sources?: BrewMaterialSource[]): "w" | "ok" =>
+  !row.source || isShort(row, rows) || (sources && overStock(row, rows, sources)) ? "w" : "ok";
 
 /** A packs field is worth drawing when the material has a pack size and the plan reaches one pack, or packs are
  *  already entered; under one pack the line is just loose base units, so a packs stepper stuck at 0 is noise. */
 export const showsPacks = (row: BrewIngredient) => row.packSize !== 1 && (toTicks(row.plan) >= toTicks(row.packSize) || Number(row.packs) > 0);
 
-/** "plan 220 lb = 4 × 50 lb + 20 lb · lot · bin". */
+/** "plan 220 lb = 4 × 50 lb + 20 lb · lot · bin"; an added source's row leaves the plan to the line's first row. */
 export function pullDetail(row: BrewIngredient): string {
   const source = row.source ? `${row.source.lot ?? "untracked"} · ${row.source.bin}` : "no source chosen";
+  if (row.lineId) return source;
   return `plan ${withPacks(row.plan, row.packSize, row.unit)} · ${source}`;
 }
 
@@ -244,6 +276,36 @@ export const sourceChoices = (sources: BrewMaterialSource[], materialId: string)
   sources.filter(s => s.material_id === materialId).map(s => ({
     value: brewSourceKey(s), label: `${s.lot_code ?? "Untracked"} · ${s.location_name} / ${s.bin_name} · ${s.qty} ${s.unit} available`, source: lineSource(s) }));
 
+/** A material's stock, without the sources `rows` already use. */
+function unusedChoices(materialId: string, rows: BrewIngredient[], sources: BrewMaterialSource[]) {
+  const used = rows.flatMap(row => row.source ? [materialSourceKey(row.source)] : []);
+  return sourceChoices(sources, materialId).filter(choice => !used.includes(choice.value));
+}
+
+/** The sources a row can be moved to: its own, and any the line's other rows do not use. */
+export const rowChoices = (row: BrewIngredient, rows: BrewIngredient[], sources: BrewMaterialSource[]) =>
+  unusedChoices(row.materialId, lineRows(row, rows).filter(other => other.key !== row.key), sources);
+
+/** A row's heading: the ingredient, and from an added source on, which source of the line it is. */
+export function rowTitle(row: BrewIngredient, rows: BrewIngredient[]): string {
+  const index = lineRows(row, rows).findIndex(other => other.key === row.key);
+  return index > 0 ? `${row.name} · source ${index + 1}` : row.name;
+}
+
+/** Add another source is offered under a line's last row, once every row has a source and the stock has one the line does not use. */
+export function canAddSource(row: BrewIngredient, rows: BrewIngredient[], sources: BrewMaterialSource[] = []): boolean {
+  const line = lineRows(row, rows);
+  return line.at(-1)!.key === row.key && line.every(other => other.source) && unusedChoices(row.materialId, line, sources).length > 0;
+}
+
+/** `rows` with a row added below this row's line, to pull what is still missing from plan out of another lot or bin. */
+export function addSource(row: BrewIngredient, rows: BrewIngredient[]): BrewIngredient[] {
+  const line = lineRows(row, rows);
+  const missing = toTicks(row.plan) - line.reduce((sum, other) => sum + toTicks(pulledQty(other)), 0);
+  const added = { ...row, key: crypto.randomUUID(), lineId: lineOf(row), source: null, confirmed: false, ...packFields(fromTicks(Math.max(0, missing)), row.packSize) };
+  return rows.toSpliced(rows.indexOf(line.at(-1)!) + 1, 0, added);
+}
+
 /** Something is pulled above zero; until then Record needs the brewer to confirm no ingredients were used. */
 export const anyPulled = (model: BrewTimelineViewModel) => model.ingredients.some(row => pulledQty(row) > 0);
 
@@ -251,9 +313,10 @@ export const anyPulled = (model: BrewTimelineViewModel) => model.ingredients.som
 export const timelineStages = (model: BrewTimelineViewModel) =>
   TIMELINE_STAGES.map(stage => ({ ...stage, ingredients: model.ingredients.filter(row => row.stage === stage.stage) }));
 
-/** A folded stage's progress, "1 of 2 confirmed"; undefined for a stage with no ingredients. */
+/** A folded stage's progress, "1 of 2 confirmed", with "· short" when a line in it is below plan, since the fold hides
+ *  the amber line; undefined for a stage with no ingredients. */
 export const stageProgress = (rows: BrewIngredient[]) =>
-  rows.length ? `${rows.filter(row => row.confirmed).length} of ${rows.length} confirmed` : undefined;
+  rows.length ? `${rows.filter(row => row.confirmed).length} of ${rows.length} confirmed${rows.some(row => isShort(row, rows)) ? " · short" : ""}` : undefined;
 
 /** The timeline's Confirm all: every ingredient in every stage confirmed at the amount and source it shows (pass the whole
  *  ingredient list, not one stage's); timelineTone still flags any that can't record. */
@@ -271,27 +334,29 @@ export const knockoutReady = (model: BrewTimelineViewModel) => knockoutNeeds(mod
 const stockDraws = (rows: BrewIngredient[]) =>
   rows.flatMap(row => row.source && pulledQty(row) > 0 ? [{ source: materialSourceKey(row.source), qty: pulledQty(row) }] : []);
 
-/** A timeline row's tone: confirmed is green only with a source within stock, else amber; unconfirmed is amber when short,
- *  unsourced or over stock, else plain. */
-export function timelineTone(row: BrewIngredient, sources?: BrewMaterialSource[]): "ok" | "w" | "" {
-  const fits = pullReady(row) && fitsStock(stockDraws([row]), sources);
-  if (row.confirmed) return fits ? "ok" : "w";
-  return isShort(row) || !fits ? "w" : "";
+/** A timeline row's tone: amber when short, unsourced or over stock, confirmed or not (a saved Prep pull is confirmed, and
+ *  falls short when the planned barrels go up); else green once confirmed, plain before. Short never blocks recording. */
+export function timelineTone(row: BrewIngredient, sources?: BrewMaterialSource[], rows = [row]): "ok" | "w" | "" {
+  if (isShort(row, rows) || !pullReady(row) || overStock(row, rows, sources)) return "w";
+  return row.confirmed ? "ok" : "";
 }
 
 /** Pending ingredients bypass only ingredient checks; every mode still needs valid knockout facts and process readings. */
-export const timelineReason = (model: BrewTimelineViewModel) => submitReason([
-  ...(model.ingredientsPending ? [] : [
-    ...(model.ingredients.every(row => row.confirmed) ? [] : ["every ingredient confirmed"]),
-    ...pullNeeds(model.ingredients),
-    ...(fitsStock(stockDraws(model.ingredients), model.sources) ? [] : ["pulls within the stock on hand"]),
-    ...(anyPulled(model) || model.confirmEmpty ? [] : ["a pulled ingredient or Confirm no ingredients used"]),
-  ]),
-  ...(model.confirmEmpty && (model.ingredientsPending || anyPulled(model)) ? ["either ingredient use, confirmed zero, or Ingredients pending—not more than one"] : []),
-  ...(Object.keys(processErrors(model.process)).length ? ["process readings in range"] : []),
-  ...(parseGravity(model.startingGravity.text, model.startingGravity.unit) === INVALID_GRAVITY ? ["a valid starting gravity or a blank field"] : []),
-  ...knockoutNeeds(model),
-]);
+export function timelineReason(model: BrewTimelineViewModel) {
+  const overdrawn = model.ingredients.filter(row => overStock(row, model.ingredients, model.sources));
+  return submitReason([
+    ...(model.ingredientsPending ? [] : [
+      ...(model.ingredients.every(row => row.confirmed) ? [] : ["every ingredient confirmed"]),
+      ...pullNeeds(model.ingredients),
+      ...(overdrawn.length ? [`a smaller pull or another source for ${nameOrCount(overdrawn)}`] : []),
+      ...(anyPulled(model) || model.confirmEmpty ? [] : ["a pulled ingredient or Confirm no ingredients used"]),
+    ]),
+    ...(model.confirmEmpty && (model.ingredientsPending || anyPulled(model)) ? ["either ingredient use, confirmed zero, or Ingredients pending—not more than one"] : []),
+    ...(Object.keys(processErrors(model.process)).length ? ["process readings in range"] : []),
+    ...(parseGravity(model.startingGravity.text, model.startingGravity.unit) === INVALID_GRAVITY ? ["a valid starting gravity or a blank field"] : []),
+    ...knockoutNeeds(model),
+  ]);
+}
 
 /** Pending mode omits actuals and zero confirmation. Otherwise each positive pull needs its exact source. */
 export function timelineRecordPayload(model: BrewTimelineViewModel, batchId: string): [string, Record<string, unknown>] {
@@ -302,7 +367,7 @@ export function timelineRecordPayload(model: BrewTimelineViewModel, batchId: str
   const actuals = model.ingredients.filter(row => pulledQty(row) > 0).map(row => {
     if (!row.source) throw new Error("Choose an exact material source");
     const { materialId, locationId, binId, lotId } = row.source;
-    return { materialId, locationId, binId, lotId, ...(row.water ? {} : { recipeIngredientId: row.key }), stage: row.stage, qty: pulledQty(row) };
+    return { materialId, locationId, binId, lotId, ...(row.water ? {} : { recipeIngredientId: lineOf(row) }), stage: row.stage, qty: pulledQty(row) };
   });
   // brewRecordPayload's key order: a saved attempt is matched by its JSON (lib/commands/recovery.ts).
   return ["record_brew_day", { initialBbl: Number(model.initialBbl), actuals, process: observedProcess(model.process), confirmEmpty: Boolean(model.confirmEmpty), ...knockout }];

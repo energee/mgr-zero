@@ -14,7 +14,7 @@ describe("Slack guide sections", () => {
 
   it.each([
     ["brewer", "staff-guide#brew-day", "Record brew day"],
-    ["cellar", "staff-guide#transfer-beer", "Record remaining loss"],
+    ["cellar", "staff-guide#transfer-beer", "Record what is left as loss"],
     ["cellar", "staff-guide#record-an-addition", "Dry hop"],
     ["packaging", "staff-guide#packaging", "Barrels drawn"],
     ["warehouse", "staff-guide#record-a-movement", "Loss"],

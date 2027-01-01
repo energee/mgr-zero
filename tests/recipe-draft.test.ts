@@ -1,8 +1,8 @@
 // A recipe draft kept in this tab survives leaving the page, and an older base is flagged, not dropped.
 import { expect, it } from "vitest";
 import { readRecipeDraft, recipeDraftKey, shouldKeepDraft, writeRecipeDraft } from "@/lib/mgr/recipe-draft";
-import type { RecipeDraft } from "@/lib/mgr/recipe-view";
-import { EMPTY_WATER } from "@/lib/mgr/recipe-process-view";
+import { resizeRecipe, versionInput, type RecipeDraft } from "@/lib/mgr/recipe-view";
+import { EMPTY_WATER, packEntryFields, packsFieldText, totalEntry } from "@/lib/mgr/recipe-process-view";
 
 const draft: RecipeDraft = {
   batchBbl: "22",
@@ -18,6 +18,17 @@ function storage() {
   return { getItem: (k: string) => values.get(k) ?? null, setItem: (k: string, v: string) => { values.set(k, v); }, removeItem: (k: string) => { values.delete(k); } };
 }
 const key = "mgr:recipe-draft:actor:brewery:recipe";
+
+it("keeps the entered ten bags through resizing, draft recovery and save", () => {
+  const fields = packEntryFields("10", { factor: 55, unit: "lb", packName: "bag", batchBbl: 150 });
+  const resized = resizeRecipe({ ...draft, batchBbl: "150", lines: [{ ...draft.lines[0], ...fields }] }, "300");
+  const tab = storage();
+  writeRecipeDraft(tab, key, "v2", resized);
+  const restored = readRecipeDraft(tab.getItem(key), "v2")!.draft;
+  const line = restored.lines[0];
+  expect(packsFieldText(line.perBblQty, "", totalEntry("lb", 300), line.basis)).toBe("1100");
+  expect(versionInput("r", restored, false, 2).ingredients[0]).toMatchObject({ perBblQty: 3.666667, basis: { qty: 550, bbl: 150 } });
+});
 
 it("round-trips a draft on the same base version", () => {
   const tab = storage();

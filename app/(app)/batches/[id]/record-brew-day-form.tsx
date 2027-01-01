@@ -31,7 +31,7 @@ export function RecordBrewDayForm({ batchId, model, actions }: { batchId: string
   const view = values.recorded ? model : { ...values, completion: model.completion };
   return <>
     {pending && E.info("A brew record request may have completed. Use Retry saved request, or check the record before discarding it. Ingredient mode and amounts cannot change until its outcome is known.")}
-    <BrewDayView model={view} busy={disabled} error={error} actions={actions}
+    <BrewDayView model={view} busy={busy} disabled={disabled} error={error} actions={actions}
       onChange={patch => setValues(current => ({ ...current, ...patch }))}
       onRecord={() => { if (!disabled) void run(...brewRecordPayload(values, batchId)); }}
     />

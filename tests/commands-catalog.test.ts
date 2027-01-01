@@ -20,6 +20,28 @@ beforeAll(async () => {
 });
 
 describe("catalog commands", () => {
+  it("distinguishes an unpriced brand from an unchecked request and guards both assignment and clearing", async () => {
+    const manager = await makeStaffCtx(adminCtx.breweryId, "pricing_manager");
+    const { id } = await runCommand("upsert_brand", { name: "Example Lager" }, salesCtx) as { id: string };
+    const first = await seedPriceGroup(adminCtx.breweryId, "Example A", 41);
+    const second = await seedPriceGroup(adminCtx.breweryId, "Example B", 42);
+    const assign = { brandId: id, priceGroupId: first };
+    const execution = { requestId: crypto.randomUUID(), correlationId: crypto.randomUUID() };
+    const legacy = await runCommand("set_brand_price_group", assign, adminCtx, execution);
+    const conflict = { status: 409, message: "This brand was changed after you opened it. Reload the page, then make your change again." };
+    const fromEmpty = { ...assign, priceGroupId: second, expected: { price_group_id: null } };
+    await expect(runCommand("set_brand_price_group", fromEmpty, manager)).rejects.toMatchObject(conflict);
+    await runCommand("upsert_brand", { id, name: "Example Lager", description: "Updated" }, salesCtx);
+    const clear = { brandId: id, priceGroupId: null, expected: { price_group_id: first } };
+    await expect(runCommand("set_brand_price_group", clear, manager)).resolves.toMatchObject({ price_group_id: null, description: "Updated" });
+    await expect(runCommand("set_brand_price_group", { ...assign, expected: clear.expected }, adminCtx)).rejects.toMatchObject(conflict);
+    expect(await runCommand("set_brand_price_group", assign, adminCtx, execution)).toEqual(legacy);
+    await expect(runCommand("set_brand_price_group", { ...assign, expected: fromEmpty.expected }, adminCtx, execution)).rejects.toMatchObject({ status: 409 });
+    await expect(runCommand("set_brand_price_group", fromEmpty, manager)).resolves.toMatchObject({ price_group_id: second });
+    await expect(runCommand("set_brand_price_group", clear, adminCtx)).rejects.toMatchObject(conflict);
+    await expect(runCommand("set_brand_price_group", { ...assign, expected: { price_group_id: second } }, manager)).resolves.toMatchObject({ price_group_id: first });
+  });
+
   it("validates price-group Position before Postgres integer conversion (#1385)", async () => {
     await expect(runCommand("upsert_price_group", { name: "Out of range", position: 99999999999 }, adminCtx))
       .rejects.toMatchObject({ code: "invalid_input", status: 400 });

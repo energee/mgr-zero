@@ -9,7 +9,7 @@ import { readPortalQuoteTaxTokens } from "@/lib/supabase/integration-tokens";
 import "@/lib/commands/all";
 import {
   admin, asUser, makeBrewery, makeCustomerUser, makeStaffCtx,
-  DB, priceSku, seedCatalog, seedCustomer, seedLocation, sql,
+  DB, orderLineBaseline, priceSku, seedCatalog, seedCustomer, seedLocation, sql,
 } from "./helpers";
 
 describe("portal order quote", () => {
@@ -105,7 +105,7 @@ describe("portal order quote", () => {
       lines: [{ unitPriceCents: 9900 }],
     });
     const execution = { requestId: crypto.randomUUID(), correlationId: crypto.randomUUID() };
-    const input = { quoteId: quote.quoteId, orderId: draft.order_id };
+    const input = { quoteId: quote.quoteId, orderId: draft.order_id, expectedLines: orderLineBaseline(draft.order_id) };
     expect(await runCommand("portal_submit_quote", input, f.ctx, execution)).toEqual({ order_id: draft.order_id });
     expect((await admin.from("orders").select("sale_channel_id,status").eq("id", draft.order_id).single()).data)
       .toEqual({ sale_channel_id: channel.data!.id, status: "submitted" });
@@ -119,7 +119,7 @@ describe("portal order quote", () => {
     const f = await setup();
     const draft = await runCommand("portal_create_order", quoteInput(f), f.ctx) as { order_id: string };
     const quote = await runCommand("portal_quote_order", { ...quoteInput(f), requestedShipDate: null }, f.ctx) as PortalQuote;
-    await runCommand("portal_submit_quote", { quoteId: quote.quoteId, orderId: draft.order_id }, f.ctx);
+    await runCommand("portal_submit_quote", { quoteId: quote.quoteId, orderId: draft.order_id, expectedLines: orderLineBaseline(draft.order_id) }, f.ctx);
     expect((await admin.from("orders").select("requested_ship_date,status").eq("id", draft.order_id).single()).data)
       .toEqual({ requested_ship_date: null, status: "submitted" });
   });
@@ -131,7 +131,7 @@ describe("portal order quote", () => {
     await runCommand("set_portal_fulfillment_source", { locationId: source.id }, f.adminCtx);
     const quote = await runCommand("portal_quote_order", quoteInput(f), f.ctx) as PortalQuote;
     expect(quote.source.id).toBe(source.id);
-    await runCommand("portal_submit_quote", { quoteId: quote.quoteId, orderId: draft.order_id }, f.ctx);
+    await runCommand("portal_submit_quote", { quoteId: quote.quoteId, orderId: draft.order_id, expectedLines: orderLineBaseline(draft.order_id) }, f.ctx);
     expect((await admin.from("orders").select("from_location_id,status").eq("id", draft.order_id).single()).data)
       .toEqual({ from_location_id: source.id, status: "submitted" });
   });

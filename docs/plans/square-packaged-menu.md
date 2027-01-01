@@ -19,11 +19,16 @@ A Square location's menu publishes what its taproom bin can sell: draft pours an
   Pack format. An unpriced package is not published.
 - **A sale maps to the Case SKU** and adds no expected keg draw. Its volume is the
   Four Pack that was published, not the Case.
-- **Archive, never delete (owner, 2026-10-22).** A beer keeps one poured item and
-  one packaged item in Square for life. When a publish leaves an MGR-owned item at
+- **Archive, never delete (owner, 2026-10-22).** MGR keeps one poured item and
+  one packaged item in Square while they exist. When a publish leaves an MGR-owned item at
   no location, MGR archives it. It restores the same item when the beer returns.
   Square keeps an archived item's ID and order references; a delete does not.
   Catalog sync must treat an archived item as available, not missing.
+  Each confirmed item deletion rejects once and releases only that item's ownership link.
+  A corrected attempt creates a new item if offered, or omits it if sold out.
+  Multiple deleted items may need successive corrected attempts.
+  Sales retain their mappings and published serving sizes in MGR's history.
+  A deleted variation is recreated only if offered, without replacing its parent item.
 
 ## Known gap
 

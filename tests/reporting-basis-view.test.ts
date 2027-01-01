@@ -6,6 +6,7 @@ import { MonthlyComplianceView } from "@/components/mgr/views/monthly-compliance
 import { BrewerySettingsFormView } from "@/components/mgr/views/brewery-settings-form";
 import { monthlyComplianceAmended } from "./fixtures/monthly-compliance";
 import { basisCorrectionDemo, DEMO_TIME_ZONE } from "./fixtures/settings";
+import { toBasisHistory } from "@/lib/mgr/settings-view";
 import { toMonthlyComplianceViewProps } from "@/lib/mgr/monthly-compliance-view";
 import { getCommandDefinition } from "@/lib/commands/registry";
 import "@/lib/commands/all";
@@ -42,9 +43,25 @@ describe("reporting basis correction presentation", () => {
     expect(html.match(/Export state transactions/g)).toHaveLength(2);
   });
 
+  it("names only current brewery members and keeps audit IDs out of the form", () => {
+    const former = { ...basisCorrectionDemo, id: "previous", corrected_by: "former-user", reason: "Verify opening date" };
+    const history = toBasisHistory([basisCorrectionDemo, former], [
+      { userId: "other-user", name: "Other member" },
+      { userId: basisCorrectionDemo.corrected_by, name: "Taylor Reed" },
+    ]);
+    expect(history.map(row => row.actor)).toEqual(["Taylor Reed", "Former team member"]);
+    const html = renderToStaticMarkup(createElement(ReportingBasisView, { basis: null, history, timeZone: DEMO_TIME_ZONE }));
+    expect(html).toContain("Taylor Reed");
+    expect(html).toContain("Former team member");
+    expect(html).toContain(basisCorrectionDemo.reason);
+    expect(html).toContain(basisCorrectionDemo.corrected_at);
+    expect(html).not.toContain(basisCorrectionDemo.corrected_by);
+    expect(html).not.toContain(former.corrected_by);
+  });
+
   it("locks the ordinary field after filing and draws the correction form", () => {
-    const initial = { name: "Demo Brewing", timezone: DEMO_TIME_ZONE, ttb: "", phone: "", booksOpenedOn: "2026-01-01" };
-    const correction = renderToStaticMarkup(createElement(ReportingBasisView, { basis: "2026-01-01", history: [basisCorrectionDemo], timeZone: DEMO_TIME_ZONE }));
+    const initial = { name: "Demo Brewing", timezone: DEMO_TIME_ZONE, ttb: "", phone: "", invoiceAddress: "", booksOpenedOn: "2026-01-01" };
+    const correction = renderToStaticMarkup(createElement(ReportingBasisView, { basis: "2026-01-01", history: [], timeZone: DEMO_TIME_ZONE }));
     expect(correction).toContain("Correct reporting basis");
     expect(correction).toContain("Current books opened on");
     expect(correction).toContain("Reporting basis history");

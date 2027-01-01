@@ -10,8 +10,7 @@ import { toPackageBomViewProps } from "@/lib/mgr/package-bom-view";
 import { canComposeFormat, eligibleChildren } from "@/lib/format-edit-rules";
 import "@/lib/commands/all";
 import { FormatForm } from "../../format-form";
-import { formatVolume } from "@/lib/volume";
-import type { FormatSnapshot } from "@/lib/mgr/format-view";
+import { packageVolume, type FormatSnapshot } from "@/lib/mgr/format-view";
 import { PourForm } from "../../pour-form";
 import { FormatRowsForm } from "./rows-form";
 import { DeleteCommandButton } from "../../../delete-command-button";
@@ -30,12 +29,13 @@ type Detail = {
   formats: { id: string; name: string; basis: string; bbl_per_unit: string | null; composed: boolean }[];
   materials: { id: string; name: string; base_uom: string; active: boolean }[];
   usedAsChild: boolean;
+  hasActiveSku: boolean;
 };
 
 const getFormatPageData = cache(async function getFormatPageData(id: string) {
   const brewery = await getActiveBrewery();
   const ctx = await buildContext(brewery.id);
-  const data = await orNotFound(runCommand("get_format_composition", { formatId: id }, ctx)) as Detail;
+  const data = await orNotFound(runCommand("get_format_composition", { formatId: id }, ctx, "this format")) as Detail;
   const { basis, name, price_groups } = data.format;
   return { ctx, data, title: basis === "poured" ? `${price_groups?.name ?? "Price group"} · ${name}` : name };
 });
@@ -69,7 +69,8 @@ export default async function FormatPage({ params }: { params: Promise<{ id: str
       materials={<FormatRowsForm key={JSON.stringify(lines)} formatId={id} kind="bom" initial={lines} options={materialOptions} />}
       contents={composable ? <section className="pt-3"><h3 className="text-sm font-medium">Package contents</h3><div className="pt-3"><FormatRowsForm key={JSON.stringify(components)} formatId={id} kind="components" initial={components} options={children} /></div></section> : undefined}
     /> : undefined, "/catalog")}
-    <p className="text-sm text-muted-foreground">Shared format · {volume == null ? "No beer volume yet — add package contents" : `${formatVolume(volume)} of beer per package`}</p>
+    <p className="text-sm text-muted-foreground">Shared format · {volume == null ? "No beer volume yet — add package contents" : `${packageVolume(volume, data.format.package_type)} of beer per package`}</p>
+    {writable && !data.usedAsChild && !data.hasActiveSku && E.polite(<>No beer sells in this yet. Switch it on under Sells as on a {E.link("brand", "/catalog")}.</>)}
     {composable || components.length > 0 ? <section className="flex flex-col gap-3 border-t pt-5">
       {E.group("Package contents", E.help("Smaller packages inside this one, such as six four-packs in a case. Change them in Edit format.", "About Package contents"))}
       {components.length ? E.tbl(["Package", "Quantity"], components.map((c) => [data.formats.find((f) => f.id === c.id)?.name ?? c.id, c.qty]), ["l", "r"]) : E.blank("Add the packages inside to calculate the total volume")}

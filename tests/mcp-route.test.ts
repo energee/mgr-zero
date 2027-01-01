@@ -7,7 +7,7 @@ import { POST as routine } from "@/app/api/slack/mcp/route";
 import { GET as routineMetadata } from "@/app/.well-known/oauth-protected-resource/api/slack/mcp/route";
 import { claimSlackRun, recordSlackRun } from "@/lib/chat/jobs";
 import { API, client, connectAgent } from "./agent-oauth";
-import { admin, asUser, makeBrewery, makeStaff, sql } from "./helpers";
+import { admin, asUser, makeBrewery, makeStaff, seedCustomer, seedLocation, sql } from "./helpers";
 
 vi.mock(import("next/server"), async original => ({ ...await original(), after: vi.fn() }));
 vi.mock("@/lib/source", () => import("./guide-source"));
@@ -208,6 +208,8 @@ describe("/api/mcp", () => {
       // A run that has read MGR data cannot publish: the issue is public.
       githubStatus = 201;
       const afterQuery = await start("1900000400.000001");
+      const misspelled = await afterQuery("run_query", { name: "list_orders", input: { customer_id: "ignored" } });
+      expect(JSON.parse(misspelled.content[0].text)).toMatchObject({ code: "invalid_input", message: expect.stringContaining("customerId") });
       expect((await afterQuery("run_query", { name: "get_today" })).isError).toBeFalsy();
       expect((await afterQuery("request_feature", request)).isError).toBe(true);
       expect(issues).toHaveLength(1);
@@ -326,6 +328,40 @@ describe("/api/mcp", () => {
     expect(body.workflow).toEqual({ state: "nothing_waiting", actions: [] });
   });
 
+  it("shows the start of a busy day and lets a model read every tied order exactly once", async () => {
+    const { id } = await makeBrewery();
+    const person = await makeStaff(id);
+    const buyer = await seedCustomer(id);
+    const location = await seedLocation(id);
+    sql(`update public.breweries set agents_enabled = true where id = '${id}'`);
+    const agent = await connectAgent(person.email);
+    const ids = Array.from({ length: 55 }, () => crypto.randomUUID()).sort().reverse();
+    await admin.from("orders").insert(ids.map(orderId => ({
+      id: orderId, brewery_id: id, kind: "wholesale" as const, status: "submitted" as const,
+      created_by: person.id, created_at: "2026-09-20T12:00:00.123456Z", from_location_id: location.id,
+      customer_id: buyer.customerId, ship_to_id: buyer.shipToId, sale_channel_id: buyer.saleChannelId,
+    }))).throwOnError();
+    const { body } = await tool(agent.token, "get_started");
+    expect(body.todayTruncated).toBe(true);
+    expect(body.todayMessage).toContain("of 55");
+    expect(body.today[0].reason).toBe("submitted_order");
+    expect(body.workflow).toBeUndefined();
+    expect(JSON.stringify(body).length).toBeLessThanOrEqual(20_000);
+    const seen: string[] = [];
+    let cursor: string | null = null;
+    do {
+      const page = await tool(agent.token, "run_query", { name: "list_orders", input: { limit: 100, ...(cursor ? { cursor } : { page: 1 }) } });
+      expect(JSON.stringify(page.body).length).toBeLessThanOrEqual(20_000);
+      if (!cursor) expect(page.body.data.total).toBe(55);
+      const { rows, nextCursor } = page.body.data;
+      expect(rows.length).toBeGreaterThan(0);
+      seen.push(...rows.map((row: { id: string }) => row.id));
+      expect(seen).toEqual(ids.slice(0, seen.length));
+      cursor = nextCursor;
+    } while (cursor);
+    expect(seen).toEqual(ids);
+  });
+
   it("finds operations by words in their name or description", async () => {
     const { body } = await tool(token, "find_operations", { text: "invoices unpaid" });
     expect(body.map((op: { name: string }) => op.name)).toContain("list_invoices");
@@ -427,6 +463,24 @@ describe("/api/mcp", () => {
 
   it("refuses a command", async () => {
     expect((await tool(token, "run_query", { name: "record_movement", input: {} })).body.code).toBe("agent_not_allowed");
+  });
+
+  it("rejects unknown filters and proposal fields before dropping them or saving a proposal", async () => {
+    const input = { customer_id: crypto.randomUUID() };
+    const read = await tool(token, "run_query", { name: "list_orders", input });
+    expect(read.body).toMatchObject({
+      code: "invalid_input", message: expect.stringContaining("customerId"), issues: [{ path: ["customer_id"] }],
+    });
+    const proposalCount = () => sql(`select count(*) from public.agent_proposals where brewery_id='${breweryId}'`)[0];
+    const before = proposalCount();
+    const write = await tool(token, "propose_command", { name: "create_location", input: { name: "West", uses: ["warehouse"], ...input } });
+    expect(write.body).toMatchObject({ code: "invalid_input", issues: [{ path: ["customer_id"] }] });
+    expect(proposalCount()).toBe(before);
+    for (const name of ["get_qbo_connection", "record_movement"]) {
+      const denied = await tool(token, "run_query", { name, input });
+      expect(denied.body.code).toBe("agent_not_allowed");
+      expect(denied.body).not.toHaveProperty("issues");
+    }
   });
 
   it("names the failing field so a model can correct itself", async () => {

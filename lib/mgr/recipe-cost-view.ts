@@ -6,6 +6,7 @@
 // says which ingredients rest on a typed price and which are not in stock.
 // Every amount on the page comes from that one function, so they agree.
 import { money } from "./money";
+import { batchQty, type QuantityBasis } from "./pack-qty";
 import { plural } from "./plural";
 import { batchAmount } from "./recipe-day-view";
 
@@ -28,14 +29,16 @@ export const toMaterialCosts = (rows: readonly { material_id: string; unit_cost_
 /** The sheet's ingredient cost: what the Ingredient cost section on the recipe page draws. */
 export type RecipeCostTable = {
   /** The fold line: the cost per barrel and for the batch, then the ingredients on a typed price and those not in
-   *  stock. While an ingredient has no price the cost is the priced part, said as "at least". */
+   *  stock. While an ingredient has no price the cost is the priced part, said as "at least".
+   *  A recipe with water additions also says its salts are not counted. */
   summary: string;
   /** What Amount and Cost are for: "for 22 bbl", or "per bbl" when the recipe has no batch size. */
   basis: string;
   /** One row per ingredient, in the sheet's order. `price` is "" and `cost` reads "No price" when the material has
    *  neither a receipt cost nor a typed price. `note` says "typed price" and "none in stock" when they apply. */
   rows: { key: string; name: string; amount: string; price: string; cost: string; note: string }[];
-  /** The priced rows' cost, the same amount the summary gives. `totalNote` says how many ingredients it leaves out, or "". */
+  /** The priced rows' cost, the same amount the summary gives. `totalNote` names unpriced ingredients left out and
+   *  discloses excluded water salts; empty when neither applies. */
   total: string;
   totalNote: string;
 };
@@ -52,43 +55,49 @@ const unitPrice = (cents: number, unit: string | undefined) =>
  *  amounts summed. A material with no cost row counts as unpriced and out of stock, so no number is made up.
  *  Undefined when no line is ready. */
 export function recipeCostTable(
-  lines: readonly { materialId: string; perBblQty: string }[],
+  lines: readonly { materialId: string; perBblQty: string; basis?: QuantityBasis }[],
   costs: Readonly<Record<string, MaterialCost | undefined>>,
   material: { name: (materialId: string) => string; unit: (materialId: string) => string | undefined },
   bbl: number,
+  hasWaterAdditions = false,
 ): RecipeCostTable | undefined {
-  const perBbl = new Map<string, number>();
+  const amounts = new Map<string, number>();
   for (const line of lines) {
-    if (line.materialId !== "" && Number(line.perBblQty) > 0) perBbl.set(line.materialId, (perBbl.get(line.materialId) ?? 0) + Number(line.perBblQty));
+    const rate = Number(line.perBblQty);
+    if (!line.materialId || !(rate > 0)) continue;
+    const qty = bbl > 0 ? batchQty(rate, bbl, line.basis) : rate;
+    amounts.set(line.materialId, (amounts.get(line.materialId) ?? 0) + qty);
   }
-  if (!perBbl.size) return undefined;
-  const scale = bbl > 0 ? bbl : 1;
-  // Cents per barrel across the priced rows, unrounded: the barrel and the batch are each rounded once from it.
-  let pricedPerBbl = 0;
+  if (!amounts.size) return undefined;
+  let priced = 0;
   const unpriced: string[] = [], typed: string[] = [], outOfStock: string[] = [];
-  const rows = [...perBbl].map(([id, qty]) => {
+  const rows = [...amounts].map(([id, qty]) => {
     const cost = costs[id], unit = material.unit(id), name = material.name(id), cents = cost?.unitCostCents ?? null;
-    if (cents === null) unpriced.push(name); else pricedPerBbl += qty * cents;
+    if (cents === null) unpriced.push(name); else priced += qty * cents;
     if (cents !== null && !cost?.fromReceipt) typed.push(name);
     if (!cost?.inStock) outOfStock.push(name);
     return {
-      key: id, name, amount: `${batchAmount(qty * scale)}${unit ? ` ${unit}` : ""}`,
+      key: id, name, amount: `${batchAmount(qty)}${unit ? ` ${unit}` : ""}`,
       price: cents === null ? "" : unitPrice(cents, unit),
-      cost: cents === null ? "No price" : money(wholeCents(qty * scale * cents)),
+      cost: cents === null ? "No price" : money(wholeCents(qty * cents)),
       note: [cents !== null && !cost?.fromReceipt ? "typed price" : "", cost?.inStock ? "" : "none in stock"].filter(Boolean).join(" · "),
     };
   });
-  const total = money(wholeCents(pricedPerBbl * scale));
-  const amount = `${money(wholeCents(pricedPerBbl))}/bbl${bbl > 0 ? `, ${total} for ${bbl} bbl` : ""}`;
+  const total = money(wholeCents(priced));
+  const amount = `${money(wholeCents(priced / (bbl || 1)))}/bbl${bbl > 0 ? `, ${total} for ${bbl} bbl` : ""}`;
   const summary = [
     !unpriced.length ? `Ingredients cost ${amount}.`
       : unpriced.length < rows.length ? `Ingredients cost at least ${amount} · ${uncostedText(unpriced.sort())}.`
       : `Ingredient cost unknown · ${uncostedText(unpriced.sort())}.`,
     typed.length ? `Typed price, no receipt cost: ${namesUpTo3(typed.sort())}.` : "",
     outOfStock.length ? `None in stock: ${namesUpTo3(outOfStock.sort())}.` : "",
+    hasWaterAdditions ? "Water salts not counted." : "",
   ].filter(Boolean).join(" ");
   return {
     summary, basis: bbl > 0 ? `for ${bbl} bbl` : "per bbl", rows,
-    total, totalNote: unpriced.length ? `without ${plural(unpriced.length, "unpriced ingredient", "unpriced ingredients")}` : "",
+    total, totalNote: [
+      unpriced.length ? `without ${plural(unpriced.length, "unpriced ingredient", "unpriced ingredients")}` : "",
+      hasWaterAdditions ? "Water salts not counted." : "",
+    ].filter(Boolean).join(" · "),
   };
 }

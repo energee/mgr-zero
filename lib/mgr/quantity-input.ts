@@ -4,9 +4,10 @@ function decimalPlaces(n: number): number {
   return Math.max(0, (mantissa.split(".")[1]?.length ?? 0) - Number(exponent));
 }
 
-/** Adds `change` to the typed number, in the finer decimal precision of the two. */
-export function stepQuantity(value: string, change: number, min = -Infinity, max = Infinity): string {
-  const current = Number(value) || 0;
+/** Adds `change` to the typed number. A blank field can start from a known value; null leaves it blank. */
+export function stepQuantity(value: string, change: number, min = -Infinity, max = Infinity, startingValue?: number | null): string {
+  if (!value.trim() && startingValue === null) return value;
+  const current = value.trim() ? Number(value) || 0 : startingValue ?? 0;
   // toFixed accepts at most 100 places, including for scientific-notation inputs.
   const next = Number((current + change).toFixed(Math.min(Math.max(decimalPlaces(current), decimalPlaces(change)), 100)));
   return String(Math.max(min, Math.min(max, next)));
@@ -16,6 +17,10 @@ export function stepQuantity(value: string, change: number, min = -Infinity, max
  *  cleared field must not submit as an explicit zero (#433). */
 export const isNumber = (s: string) => /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/.test(s.trim()) && Number.isFinite(Number(s));
 export const isPositive = (s: string) => Number(s) > 0;
+
+// Shift the typed decimal before parsing, so half ticks such as 4.0005 do not
+// become 4000.4999999999995 through floating-point multiplication.
+export const storedBbl = (value: string) => Math.round(Number(`${value.trim() || "0"}e3`)) / 1000;
 
 /** SKU quantities are stored as numeric(12,2): a third decimal would be rounded away. */
 export const hasAtMostTwoDecimals = (qty: number) => Math.round(qty * 100) / 100 === qty;

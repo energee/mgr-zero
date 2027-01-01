@@ -211,6 +211,24 @@ describe("unwrap maps RPC SQLSTATEs to command errors", () => {
     expect((err as CommandError).issues).toBeUndefined();
     log.mockRestore();
   });
+  it.each([
+    ['Key (price_group_id, brewery_id)=(1, 2) is not present in table "price_groups".', 404, "not_found", "Something this uses no longer exists. Reload the page and choose again."],
+    ['Key (id, brewery_id)=(1, 2) is still referenced from table "channel_prices".', 409, "conflict", "This is still in use, so it cannot be deleted."],
+    [undefined, 409, "conflict", "A record this uses was changed or removed. Reload the page and try again."],
+  ])("23503 (foreign key) answers what happened without the database text (#2692): %s", async (details, status, code, message) => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    const raw = 'insert or update on table "channel_prices" violates foreign key constraint "channel_prices_group_fk"';
+    const err = await unwrap(Promise.resolve({ data: null, error: { message: raw, code: "23503", details } })).catch((e: unknown) => e);
+    expect(err).toMatchObject({ status, code, message });
+    expect(log).toHaveBeenCalledWith("database error 23503:", raw);
+    log.mockRestore();
+  });
+  it("40P01 (deadlock) → 409: Postgres rolled it back, so the person may simply try again (#2822)", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    await expect(unwrap(failing("40P01"))).rejects.toMatchObject({ status: 409, code: "conflict", message: "Someone else was saving a related record at the same moment, so this was not saved. Try again." });
+    expect(log).toHaveBeenCalledWith("database error 40P01:", "boom");
+    log.mockRestore();
+  });
   it("22003 (numeric value out of range) → 400 bad_request without the raw message (#427)", async () => {
     const log = vi.spyOn(console, "error").mockImplementation(() => {});
     await expect(unwrap(failing("22003"))).rejects.toMatchObject({ status: 400, code: "bad_request", message: "A number is out of range." });

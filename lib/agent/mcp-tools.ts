@@ -4,7 +4,7 @@
 import type { AuthInfo, McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { guideSection, READ_GUIDE, readGuide } from "@/lib/agent/guide";
-import { DESCRIBE_OPERATION, describeOperation, FIND_OPERATIONS, findOperations, operationsFor } from "@/lib/agent/operations";
+import { DESCRIBE_OPERATION, describeOperation, FIND_OPERATIONS, findOperations, operationsFor, refuseUnknownFields, runModelQuery } from "@/lib/agent/operations";
 import { type AgentStep, failureOf, recordAgentStep } from "@/lib/agent/sessions";
 import { boundToolResult } from "@/lib/chat/agent";
 import { WORKFLOW_GUIDE } from "@/lib/agent/workflow";
@@ -13,8 +13,9 @@ import { handleSlackMessage, mgrBotConfig, postInSlack, SLACK_SHARE_RULE, slackR
 import { requireAdmission } from "@/lib/commands/admission";
 import { buildContextFromBearer } from "@/lib/commands/context";
 import { isProposable } from "@/lib/commands/agent-proposals";
-import { canRun, CommandError, type Ctx, getCommandDefinition, parseInput, runCommand, STAFF_ROLES, unwrap } from "@/lib/commands/registry";
+import { canRun, CommandError, type Ctx, getCommandDefinition, parseInput, runCommand, STAFF_ROLES, type StaffRole, unwrap } from "@/lib/commands/registry";
 import { readAppUrl } from "@/lib/env/server-parser";
+import { hasAnyRole } from "@/lib/mgr/roles";
 
 export const AGENT_INSTRUCTIONS = `MGR runs a brewery: beer, orders, inventory, production and compliance.
 You act as one person and can do only what their roles allow. Call get_started first.
@@ -49,15 +50,27 @@ type BreweryChoice = { breweryId?: string };
 const contextFor = async (token: string, { breweryId }: BreweryChoice) =>
   await buildContextFromBearer(breweryId ?? await soleBrewery(token), token) as Ctx;
 
-async function runQuery(token: string, { name, input, ...choice }: BreweryChoice & { name: string; input?: Record<string, unknown> }) {
+async function runQuery(token: string, { name, input, ...choice }: BreweryChoice & { name: string; input?: Record<string, unknown> }, reservedChars = 0) {
   const ctx = await contextFor(token, choice);
   await requireAdmission(ctx.db);
-  return boundToolResult(await runCommand(name, input ?? {}, ctx), { name, ctx });
+  return boundToolResult(await runModelQuery(ctx, name, input), { name, ctx }, reservedChars);
 }
 
 /** What this person's agent may read or propose at one brewery. */
 async function agentOperations(token: string, choice: BreweryChoice) {
   return operationsFor(await contextFor(token, choice));
+}
+
+/** The roles that may approve a proposal. cancel_order lists Warehouse, but the database lets
+ * Warehouse cancel only a taproom transfer, so for any other order its approval would always fail. */
+async function approverRoles(ctx: Ctx, name: string, input: unknown): Promise<readonly StaffRole[]> {
+  if (name === "cancel_order") {
+    const { order } = await runCommand("get_order", { orderId: (input as { orderId: string }).orderId }, ctx) as { order: { kind: string } };
+    if (order.kind !== "taproom_transfer") return ["admin", "sales"];
+  }
+  // Only staff can propose, so a command without a role list is open to all of them.
+  const { roles } = getCommandDefinition(name)!;
+  return Array.isArray(roles) ? roles : STAFF_ROLES;
 }
 
 export async function proposeCommand(ctx: Ctx, { name, input, slackMessageId }: { name: string; input?: Record<string, unknown>; slackMessageId?: string }, slackRunId?: string) {
@@ -66,10 +79,13 @@ export async function proposeCommand(ctx: Ctx, { name, input, slackMessageId }: 
   if (!isProposable(name)) throw new CommandError(`agents cannot propose ${name}`, 403, "agent_not_allowed");
   if (!canRun(ctx, name)) throw new CommandError(`permission denied: ${name}`, 403, "permission_denied");
   const definition = getCommandDefinition(name)!;
+  if (input) refuseUnknownFields(name, definition.input, input);
   const parsed = parseInput(definition.input, input ?? {});
-  // canRun already excluded customer-only commands for the Slack Admin.
+  const approvers = await approverRoles(ctx, name, parsed);
+  // Refuse now what this person could never approve, so their agent can say so at once.
+  if (!hasAnyRole(ctx.roles, approvers)) throw new CommandError(`permission denied: ${name}`, 403, "permission_denied");
   const permit = slackMessageId || slackRunId
-    ? await prepareSlackProposal(ctx, name, Array.isArray(definition.roles) ? definition.roles : STAFF_ROLES, slackMessageId, slackRunId)
+    ? await prepareSlackProposal(ctx, name, approvers, slackMessageId, slackRunId)
     : undefined;
   const args = { p_brewery: ctx.breweryId, p_command: name, p_input: parsed as never, p_permit: permit };
   // Only a validated proposal may reserve the routine's single proposal slot.
@@ -94,8 +110,10 @@ async function getStarted(token: string) {
   const withRoles = await Promise.all(breweries.map(async ({ id, name, timezone }) =>
     ({ id, name, timezone, roles: (await buildContextFromBearer(id, token)).roles })));
   if (breweries.length !== 1) return { breweries: withRoles };
-  const today = await runQuery(token, { name: "get_today", breweryId: breweries[0].id });
-  return { breweries: withRoles, today: today.data, todayTruncated: today.truncated, workflow: today.workflow };
+  const reserved = JSON.stringify({ breweries: withRoles, today: null, todayTruncated: false, todayMessage: "" }).length;
+  const today = await runQuery(token, { name: "get_today", breweryId: breweries[0].id }, reserved);
+  return { breweries: withRoles, today: today.data, todayTruncated: today.truncated,
+    todayMessage: "message" in today ? today.message : undefined, workflow: today.workflow };
 }
 
 async function leaveNote(token: string, { kind, text, ...choice }: BreweryChoice & { kind: string; text: string }) {

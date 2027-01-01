@@ -1,9 +1,7 @@
 // tests/compliance-edit-inputs.test.ts — the License, Brand approval and State
 // registration sheets build their upsert input from the fields they show. The
 // upsert keeps a column the input omits and clears one sent as null (#522), so
-// a hidden column (license note; approval expiry and note; registration
-// approval date) is omitted and kept (#438), and a shown field left empty is
-// null so emptying it clears it.
+// hidden fields and unchanged approval notes must be omitted (#438).
 import { describe, expect, it } from "vitest";
 import { licenseInput } from "../lib/mgr/license-view";
 import { approvalInput } from "../lib/mgr/brand-approval-view";
@@ -24,9 +22,23 @@ describe("compliance sheets omit the fields they do not show and null the ones l
       .toEqual({ id: undefined, brandId: "b1", kind: "formula", ttbId: "F9", approvedOn: null });
   });
 
+  it.each(["cola", "formula"])("only sends a %s note when entered, changed or deliberately cleared", kind => {
+    const fields = { kind, ttbId: "00123456789012", serialNumber: "", approvedOn: "2026-01-02", note: "Second proof" };
+    const saved = { id: "a1", kind, ttb_id: fields.ttbId, note: fields.note };
+    expect(approvalInput("b1", fields)).toMatchObject({ note: fields.note });
+    expect(approvalInput("b1", { ...fields, note: " Revised " }, saved)).toMatchObject({ note: "Revised" });
+    expect(approvalInput("b1", { ...fields, note: " " }, saved)).toMatchObject({ note: null });
+    expect(approvalInput("b1", fields, saved)).not.toHaveProperty("note");
+    expect(approvalInput("b1", { ...fields, note: undefined }, { ...saved, note: "Updated elsewhere" })).not.toHaveProperty("note");
+    const match = approvalInput("b1", { ...fields, note: "" }, undefined, [saved]);
+    expect(match.id).toBe(saved.id);
+    expect(match).not.toHaveProperty("note");
+  });
+
   it("saves a selected approved label image and drops it when switching to a formula or clearing the date", () => {
     const fields = { kind: "cola", ttbId: "00123456789012", serialNumber: "007", approvedOn: "2026-01-02", imageUrl: "https://ttbonline.gov/colasonline/publicViewAttachment.do?filename=Label.jpg&filetype=l" };
     expect(approvalInput("b1", fields)).toMatchObject({ ttbId: fields.ttbId, imageUrl: fields.imageUrl });
+    expect(approvalInput("b1", { ...fields, note: "Proof" }, { id: "a1", note: "Proof" })).not.toHaveProperty("note");
     expect(approvalInput("b1", { ...fields, kind: "formula" })).not.toHaveProperty("imageUrl");
     expect(approvalInput("b1", { ...fields, approvedOn: "" })).not.toHaveProperty("imageUrl");
     expect(approvalInput("b1", { ...fields, imageUrl: "" })).not.toHaveProperty("imageUrl");

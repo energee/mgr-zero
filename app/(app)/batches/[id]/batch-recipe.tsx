@@ -1,5 +1,5 @@
 // app/(app)/batches/[id]/batch-recipe.tsx — binds the shared BatchRecipePick to
-// set_batch_recipe on a batch that started from a transfer: a pick saves the
+// set_batch_recipe on a planned batch or one that started from a transfer: a pick saves the
 // picked recipe's latest version on its own, as the brand pick does.
 "use client";
 import { toast } from "sonner";
