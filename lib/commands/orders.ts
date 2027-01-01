@@ -350,7 +350,7 @@ defineCommand({
 // ---- queries ----
 
 /** Who an order is for, as orderParty names it. */
-const ORDER_PARTY = "customers(name), to_location:locations!orders_to_location_id_brewery_id_fkey(name)";
+export const ORDER_PARTY = "customers(name), to_location:locations!orders_to_location_id_brewery_id_fkey(name)";
 
 defineQuery({
   name: "list_orders", description: "Orders newest-first with each one's customer or destination taproom and delivery stop outcome, optionally by status (delivered: shipped orders whose stop closed delivered or partly delivered) and customer. With customerId, each row also includes order_lines with qty_ordered and skus (name, brands.name and formats.name); without it, order_lines is omitted",

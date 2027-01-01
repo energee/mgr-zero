@@ -122,6 +122,31 @@ describe("get_today (registered reader)", () => {
     expect(item.assignedUserId).toBeNull();
   });
 
+  it("names the taproom an order goes to at every step on Today and Work, never in chat (#2754)", async () => {
+    const taproom = await ins("locations", { brewery_id: b.id, name: "Riverside Garden Bar", uses: ["taproom"] });
+    const { order_id: id } = await runCommand("create_order", { kind: "taproom_transfer", fromLocationId: whId, toLocationId: taproom.id, lines: [{ skuId, qty: 2 }] }, adminCtx) as { order_id: string };
+    const party = "Taproom transfer to Riverside Garden Bar";
+    async function named(ctx: Ctx, reason: TodayItem["reason"]) {
+      const item = (await today(ctx, new Date().toISOString())).find((i) => i.subjectId === id);
+      expect(item).toMatchObject({ reason, customerName: party, amountCents: null });
+      expect(item!.safeLabel).toMatch(/^ORD-\d{4,}$/);
+      expect((await runCommand("list_work", {}, ctx) as WorkRow[]).find((row) => row.id === id)).toMatchObject({ customerName: party });
+      const scanned = (await sql.query("select safe_label, customer_name from public.scan_chat_today_candidates($1, now()) where subject_id = $2", [b.id, id])).rows;
+      expect(scanned.filter((row) => row.customer_name !== null || row.safe_label !== item!.safeLabel)).toEqual([]);
+    }
+    await runCommand("submit_order", { orderId: id }, adminCtx);
+    await named(sales, "submitted_order");
+    // A role that cannot read orders still gets its own Today.
+    expect((await today(brewer, new Date().toISOString())).some((i) => i.subjectId === id)).toBe(false);
+    await runCommand("confirm_order", { orderId: id }, adminCtx);
+    await named(warehouse, "pick_due");
+    const { data: line } = await admin.from("order_lines").select("id").eq("order_id", id).single();
+    expect((await adminCtx.db.rpc("record_pick", { p_order: id, p_picks: [{ line_id: line!.id, qty_picked: 2 }], p_request_id: crypto.randomUUID() })).error).toBeNull();
+    await named(warehouse, "ship_due");
+    expect((await adminCtx.db.rpc("adjust_order_lines", { p_order: id, p_expected_lines: orderLineBaseline(id), p_lines: [{ sku_id: skuId, qty: 1 }], p_reason_code: "customer_request", p_reason: "cut", p_request_id: crypto.randomUUID() })).error).toBeNull();
+    await named(warehouse, "restock_due");
+  });
+
   it("labels order numbers past four digits in full, like docNo (#474)", async () => {
     // Postgres lpad truncates: lpad('12345', 4, '0') is '1234', another order's label.
     await sql.query(

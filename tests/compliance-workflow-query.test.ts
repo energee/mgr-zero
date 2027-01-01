@@ -19,6 +19,7 @@ it("finds an overlapping quarterly filing for a month without loading adjacent p
   expect(exact.filings).toEqual([]);
   const overlapping = await runCommand("list_compliance_reports", { ...month, overlapping: true }, ctx) as { filings: Filing[] };
   expect(overlapping.filings.map(row => row.id)).toEqual([filed.id]);
+  expect(overlapping.filings[0]).not.toHaveProperty("figures");
   const boundary = await runCommand("list_compliance_reports", { jurisdiction: "TTB", periodStart: "2020-03-31", periodEnd: "2020-03-31", overlapping: true }, ctx) as { filings: Filing[] };
   expect(boundary.filings.map(row => row.id)).toEqual([filed.id]);
   await expect(runCommand("list_compliance_reports", { overlapping: true, periodStart: month.periodStart }, ctx)).rejects.toMatchObject({ status: 400 });
