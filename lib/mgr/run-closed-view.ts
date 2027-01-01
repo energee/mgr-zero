@@ -26,11 +26,11 @@ export function heelPrompt(occupancyId: string | null, occupancies: HeelOccupanc
   if (unfinishedRuns.some(run => tanks.some(o => o.occupancy_id === run.occupancy_id))) return null;
   const { batch_no, brand_name } = tanks[0];
   const label = batchLabel(batch_no, brand_name);
-  const names = tanks.map(o => o.vessel_name ?? "a tank").join(" and ");
-  const plural = tanks.length > 1;
+  const holding = left === 0 ? tanks : tanks.filter(o => o.bbl > 0);
+  const names = holding.map(o => o.vessel_name ?? "a tank").join(" and ");
   return {
     batch: { id: batchId, label },
-    text: `${names} still ${plural ? "hold" : "holds"} ${bblExact(left, 3)} of ${label}. If that is only the heel, complete the batch to free the ${plural ? "tanks" : "tank"}. Completing writes what is left off as loss.`,
+    text: `${names} still ${holding.length > 1 ? "hold" : "holds"} ${bblExact(left, 3)} of ${label}. If that is only the heel, complete the batch to free the ${tanks.length > 1 ? "tanks" : "tank"}. Completing writes what is left off as loss.`,
   };
 }
 
