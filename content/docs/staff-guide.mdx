@@ -955,7 +955,7 @@ If MGR can't read your kept changes, the page says **Your unsaved line changes c
 When a save on **Pick**, **Ship** or **Complete transfer** is refused because someone changed the order while you had it open, nothing is saved and MGR reads the order again. If the order now needs another step, the page for that step opens: the order page with its **Changed after pick** note, or **Put back**. If someone else shipped it, **Ship** opens the **Shipped** page; **Pick** and **Complete transfer** open the order.
 
 - **Pick** says **This order was changed after you opened it. Check the current lines and counts before saving again.** If you were in the **Short** sheet, it closes. Each changed line shows its new **Ordered** amount and its count starts again there, so count that line again. Your counts on the other lines stay.
-- **Ship** or **Complete transfer** starts over from the order's current lines and counts, and says **This order was changed after you opened it. Check the current lines and counts before shipping.**
+- **Ship** or **Complete transfer** starts over from the order's current lines and counts, and says **This order was changed after you opened it. Check the current lines and counts before shipping.** This includes a recount that changes **Picked** but not **Ordered**, even if you already entered a shortage reason. Review the new pick before choosing how much to send.
 
 An order with nothing on it cannot ship. When every line is at 0, **Ship** and **Complete transfer** say **Nothing to ship.** If you may cancel the order, select **Go to Cancel order**. Otherwise the page asks you to have Admin or Sales cancel it. Cancelling records why, and sends any beer already picked to **Put back**.
 
@@ -2752,7 +2752,11 @@ A calculated limit counts barrels on confirmed, picked and shipped wholesale ord
 - limits that lift within a week
 - beer now open to everyone
 
-A user with nothing to read gets no email. If the chosen day's run is missed, the email goes out the next day; nobody gets two in one week. The subject and first line name the customer account, so a buyer with two accounts can tell the emails apart. The email links to the Pre-order page with the usual quantities filled in for the soonest ship date. The digest uses the same sender and delivery worker as order confirmations.
+A user with nothing to read gets no email. If the chosen day's run is missed, the email goes out the next day; nobody gets two in one week. The subject and first line name the customer account, so a buyer with two accounts can tell the emails apart. The digest uses the same sender and delivery worker as order confirmations.
+
+The email shows **Your usual** before pallet rounding. The link says **Review suggested order** when the email lists quantities and **View pre-orders** otherwise. It opens **Pre-order**. Only a new cart gets any available suggestions for the soonest ship date filled in automatically.
+
+An existing cart stays unchanged, even if it’s empty. Buyers can select **Use suggested quantities** to get suggestions based on what’s in their cart. Pre-order may round quantities up to full pallet layers and adjust them for current availability.
 
 ### Brewery details [#brewery-details]
 
@@ -3122,6 +3126,8 @@ The page shows **Saving…** while a request is pending and **Saved** only after
 Select **Open** on an item to view its order in MGR. With no current work, App Home says **You’re caught up**.
 
 **Reminder messages.** Linked eligible staff receive private Slack messages when assigned work first becomes due. **Snooze 1 hour** delays that reminder, and muting a reason stops that class of message. Quiet hours delay personal messages, including snoozed reminders and retries. None of these change what is due on MGR Today, App Home or the shared digest. When work resolves, its message becomes **Resolved**. If the work comes back after that, such as an order that must be picked again, you get a new message. MGR never posts customer contacts, prices, or notes to Slack. Invoice-question reminders show the invoice number and an **Open in MGR** link; the buyer’s question stays in MGR.
+
+When you leave a stop for a later route, MGR changes your existing reminder to **No longer assigned to you**. It removes the stop details and buttons without sending a separate message. When the stop becomes due on its new route, the assigned driver gets a new reminder, even if that’s you.
 
 **Exception for older reminders.** Some older Slack messages lost their link to MGR and may still say the work is due. Snoozing one won’t send another reminder after the hour. To avoid duplicates, MGR waits until the work finishes and comes back before sending a new message. Check MGR Today for current work.
 
