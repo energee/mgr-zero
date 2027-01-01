@@ -180,9 +180,9 @@ export type ShopGroupView = {
   /** Pre-order only: "Ships Dec 9, 2026 · order by Dec 2, 2026", the heading its ship date is listed under, and that date. A beer has one group for each batch and date. */
   ships?: string;
   shipsFrom?: string;
-  /** Pre-order only: what the buyer's ceiling still allows of this batch after what the cart holds of it, when one applies. */
+  /** Pre-order only: this order's remaining batch allowance after earlier orders and its own still-capped lines, when a ceiling applies. */
   limit?: string;
-  /** True when the cart holds more of this batch than the ceiling allows: the limit line is an alert. */
+  /** True when this order's capped batch subtotal plus earlier orders exceeds the ceiling: the limit line is an alert. */
   overLimit?: boolean;
   items: ShopItemView[];
 };
@@ -311,7 +311,9 @@ function fillLayers(suggested: ShopSuggestion[], catalog: ShopCatalogItem[]): Sh
  *  filled to full layers when that is close (fillLayers), then held to their
  *  limit (heldToLimits) after what the cart already holds of each batch. Each
  *  date is held on its own, so one not accepted takes nothing from another. A
- *  package the cart holds gets no suggestion. */
+ *  package the cart holds gets no suggestion. Unlike the per-order warning,
+ *  automatic additions conservatively reserve room for every selected batch
+ *  line, including lifted and later lines, to avoid using a later order's allowance. */
 export function fitSuggestions(suggested: ShopSuggestion[], catalog: ShopCatalogItem[]): ShopSuggestion[] {
   const open = fillLayers(suggested, catalog).flatMap((s) => {
     const { item, release } = suggestionTarget(s, catalog);
@@ -364,7 +366,9 @@ const FILL_STOP = 1000;
  *  quantity of each line that grows. Beers already in that order are topped up
  *  one unit at a time, the one that has grown least for its size first, until
  *  one more of anything would need another pallet or pass the buyer's limit
- *  on its batch. */
+ *  on its batch. Unlike the per-order warning, automatic additions conservatively
+ *  reserve room for every selected batch line, including lifted and later lines,
+ *  to avoid using a later order's allowance. */
 export function fillPallet(catalog: ShopCatalogItem[], shipsFrom: string, rules: PalletRules = DEFAULT_PALLET_RULES, shipWith: Record<string, string> = {}): Record<string, number> {
   // Every line of the order counts toward weight; only lines with a pallet fit grow.
   const order = shipGroups(catalog, shipWith).find((g) => g.shipsFrom === shipsFrom)?.items ?? [];
@@ -557,13 +561,25 @@ export function toShopViewProps({
   }
   const groups = toGroups(catalogRows);
   const releaseOf = new Map(preOrderRows.map(({ row, release }) => [row.offer, release]));
+  const orders = shipGroups(catalog, shipWith);
   // Listed by ship date, soonest first, then by name.
   const preOrderGroups = toGroups(preOrderRows).sort((a, b) => a.shipsFrom!.localeCompare(b.shipsFrom!) || a.product.localeCompare(b.product)).map((group): ShopGroupView => {
     // Its first package's release heads the group and carries the buyer's limit on that batch.
     const release = releaseOf.get(group.items[0].offer)!;
     const until = release.limitLiftsOn ? ` until ${formatMonthDay(release.limitLiftsOn)}` : "";
-    // What the ceiling still allows once this batch's lines in the cart are counted.
-    const left = release.limitLeftBbl == null ? null : release.limitLeftBbl - batchBbl(catalog, release.batchId);
+    // Earlier orders use all their batch barrels. Within this order only still-capped
+    // lines count, just as at quote and submit; a joined lifted portion is unrestricted.
+    const ownOrder = orders.find((o) => o.items.some((i) => ownShipDate(i) === release.shipsFrom));
+    // Emptying a source date keeps its saved choice. The target's actual group
+    // already includes any onward joins, so re-added beer gets that same allowance.
+    const to = shipWith[release.shipsFrom] ?? "";
+    const joinedOrder = !ownOrder && to > release.shipsFrom ? orders.find((o) => o.items.some((i) => ownShipDate(i) === to)) : undefined;
+    const orderDate = (ownOrder ?? joinedOrder)?.shipsFrom ?? release.shipsFrom;
+    const left = release.limitLeftBbl == null ? null : release.limitLeftBbl - orders.reduce((used, order) => {
+      if (order.shipsFrom > orderDate) return used;
+      return used + batchBbl(order.items, release.batchId, (i) =>
+        order.shipsFrom < orderDate || chosenRelease(i)?.limitLeftBbl != null ? i.qty : 0);
+    }, 0);
     return {
       ...group,
       // The heading says when the beer ships, so its rows say only that little is left; one with another order-by date names its own dates.
