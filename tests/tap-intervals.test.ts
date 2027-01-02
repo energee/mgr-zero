@@ -317,9 +317,9 @@ it("replays a committed legacy swap through the command boundary without applyin
   expect(state(f)).toEqual(before);
 });
 
-it("keeps the verified account email beside editable tap-history names", async () => {
+it.each(["full_name", "name"])("keeps the verified account email beside editable tap-history %s", async (nameKey) => {
   const f = await fixture();
-  expect((await admin.auth.admin.updateUserById(f.ctx.userId, { user_metadata: { full_name: "  Dana Brewer  " } })).error).toBeNull();
+  expect((await f.ctx.db.auth.updateUser({ data: { [nameKey]: "  Dana Brewer  " } })).error).toBeNull();
   const email = (await admin.auth.admin.getUserById(f.ctx.userId)).data.user!.email!;
   const opened = await open(f);
   assert(opened !== null);
@@ -338,7 +338,7 @@ it("keeps the verified account email beside editable tap-history names", async (
   const conflict = await f.ctx.db.rpc("kick_keg", close(f, opened.id));
   expect(conflict.error?.message).toContain("Dana Brewer");
   expect(conflict.error?.message).toContain(email);
-  expect((await admin.auth.admin.updateUserById(f.ctx.userId, { user_metadata: { full_name: " " } })).error).toBeNull();
+  expect((await f.ctx.db.auth.updateUser({ data: { [nameKey]: " " } })).error).toBeNull();
   const renamedHistory = await runCommand("list_tap_history", { locationId: f.location.id }, f.ctx) as { id: string; opened_by_label: string; closed_by_label: string }[];
   const renamedInterval = renamedHistory.find(row => row.id === opened.id);
   assert(renamedInterval !== undefined);
