@@ -39,7 +39,7 @@ export type RpcResults = {
   slack_routine_step: {
     messageId: string; thread: string; proposalId: string | null; featureIssue: number | null;
     indicator?: SlackIndicator;
-    proposal?: { id: string; expiresAt: string };
+    proposal?: { id: string; expiresAt: string; alreadyWaiting?: true };
     messages?: NonNullable<RpcResults["claim_slack_run"]>["messages"];
   };
   claim_slack_run: { id: string; indicator?: SlackIndicator; messages: { messageId: string | null; ts: string; user: string; text: string; context: boolean }[] } | null;

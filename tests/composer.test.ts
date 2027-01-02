@@ -121,6 +121,16 @@ describe("AI composer", () => {
     expect(html).toContain('data-streamdown="strong">First</span>');
   });
 
+  it.each([
+    "<div>\uDC00\uDC00</div>",
+    "<table><tr><td>\uDC00\uDC00</table>",
+  ])("keeps an assistant reply readable after malformed HTML Unicode: %s", (input) => {
+    const html = renderToStaticMarkup(createElement(ComposerConversationView, {
+      messages: [{ id: "answer", role: "assistant", content: `${input}\n\n**Still readable**` }],
+    }));
+    expect(html).toContain('data-streamdown="strong">Still readable</span>');
+  });
+
   it("preserves known fields when opening the ordinary movement form", () => {
     const handoffId = "88888888-8888-4888-8888-888888888888";
     const href = movementFormHref({ ...ids, qty: -0.5, type: "depletion", note: "Festival tent" }, handoffId);

@@ -64,7 +64,7 @@ export function registerSlackRoutineTools(server: McpServer) {
   server.registerTool("run_query", {
     description: `Read one authorized MGR query. ${SLACK_SHARE_RULE}`, inputSchema: operation.extend({ offset: rowOffset }),
   }, ({ slackRunId, name, input, offset }, req) => step(req, slackRunId, { tool: "run_query", operation: name, kind: "query" },
-    async ctx => boundToolResult(await runModelQuery(ctx, name, input), undefined, { offset })));
+    async ctx => boundToolResult(await runModelQuery(ctx, name, input), { name }, { offset })));
   // The guides are public, so reading one takes no run. It leaves request_feature open, unlike run_query.
   server.registerTool("read_guide", {
     description: READ_GUIDE, inputSchema: guideSection,
