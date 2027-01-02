@@ -42,9 +42,12 @@ export function boundToolResult(data: unknown, query?: { name: string; ctx?: Ctx
     const hint = numberedOnly ? "use a page number" : page ? "this list pages with cursor" : "this result is not a list";
     return { data: null, returned: 0, truncated: true, workflow: undefined, message: `Ask again without offset: ${hint}.` };
   }
-  if (numberedOnly) {
+  if (page && numberedOnly) {
+    const smallest = { data: { ...page, rows: page.rows.slice(0, 1) }, returned: 1, truncated: false, observedAt };
     return { data: null, returned: 0, truncated: true, workflow: undefined,
-      message: "Restart at page 1 with a smaller limit. Keep that limit as you increase the page number." };
+      message: JSON.stringify(smallest).length > budget
+        ? "Even the smallest page exceeds the tool limit. Read the history in MGR instead."
+        : "Restart at page 1 with a smaller limit. Keep that limit as you increase the page number." };
   }
   if (rows) {
     // Measure whole rows first, then allow for the exact cursor, message and JSON wrapper.
