@@ -1,12 +1,14 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, expect, it, vi } from "vitest";
 import type { FilingSummary } from "@/lib/commands/compliance";
+import { SEARCH_QUERY_MAX_LENGTH } from "@/lib/mgr/search-view";
 
-const state = vi.hoisted(() => ({ booksOpenedOn: null as string | null, filings: [] as FilingSummary[], inspected: [] as string[] }));
+const state = vi.hoisted(() => ({ booksOpenedOn: null as string | null, filings: [] as FilingSummary[], inspected: [] as string[], searches: {} as Record<string, string> }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ replace: vi.fn() }) }));
 vi.mock("@/lib/brewery", () => ({ getActiveBrewery: async () => ({ id: "brewery", timeZone: "America/New_York" }) }));
 vi.mock("@/lib/commands/context", () => ({ buildContext: async () => ({ roles: ["admin"] }) }));
-vi.mock("@/lib/mgr/page-query", () => ({ runPageQuery: async (name: string, input: { periods?: string[]; jurisdiction?: string }) => {
+vi.mock("@/lib/mgr/page-query", () => ({ runPageQuery: async (name: string, input: { periods?: string[]; jurisdiction?: string; q?: string }) => {
+  if (input.q) state.searches[name] = input.q;
   if (name === "list_compliance_reports") return {
     today: "2026-06-25", booksOpenedOn: state.booksOpenedOn,
     filings: state.filings.filter(f => !input.jurisdiction || f.jurisdiction === input.jurisdiction),
@@ -20,7 +22,7 @@ vi.mock("@/lib/mgr/page-query", () => ({ runPageQuery: async (name: string, inpu
 
 import CompliancePage from "@/app/(app)/compliance/page";
 
-beforeEach(() => { state.booksOpenedOn = null; state.filings = []; state.inspected = []; });
+beforeEach(() => { state.booksOpenedOn = null; state.filings = []; state.inspected = []; state.searches = {}; });
 const page = async (month = "") => renderToStaticMarkup(await CompliancePage({ searchParams: Promise.resolve({ month }) }));
 
 it("inspects only ended unfiled periods while keeping old filed snapshots and the current month visible", async () => {
@@ -30,6 +32,12 @@ it("inspects only ended unfiled periods while keeping old filed snapshots and th
   expect(html).toContain("March 2021");
   expect(html).toContain("In progress");
   expect(html).toContain("Ready to review");
+});
+
+it("cuts a long lot search to what search_entities accepts instead of failing the page", async () => {
+  await CompliancePage({ searchParams: Promise.resolve({ q: "a".repeat(100) }) });
+  const accepted = "a".repeat(SEARCH_QUERY_MAX_LENGTH);
+  expect(state.searches).toEqual({ list_lots: accepted, search_entities: accepted });
 });
 
 it("opens an earlier month covered by a TTB quarter but ignores a state filing", async () => {
