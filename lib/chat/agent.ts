@@ -1,6 +1,7 @@
 import { tool, type ToolSet } from "ai";
 import { z } from "zod";
 import { DESCRIBE_OPERATION, describeOperation, FIND_OPERATIONS, findOperations, operationsFor, runModelQuery } from "@/lib/agent/operations";
+import { failureFor } from "@/lib/agent/sessions";
 import { queryWorkflow, WORKFLOW_GUIDE } from "@/lib/agent/workflow";
 import { requireAdmission } from "@/lib/commands/admission";
 import { historyCursor, type HistoryPage, type HistoryRow } from "@/lib/commands/history";
@@ -73,12 +74,29 @@ export function boundToolResult(data: unknown, query?: { name: string; ctx: Ctx 
  *  ComposerProposal, the record_movement proposal the Composer panel renders. */
 type ChatCommandProposal = CommandPreview & { name: string; input: unknown };
 
+/** The AI SDK gives the model only a thrown error's text, so this makes that text the JSON an MCP agent gets.
+ * It stays a CommandError so the step log keeps its status, code and failing field. */
+function explainFailures(tools: ToolSet): ToolSet {
+  return Object.fromEntries(Object.entries(tools).map(([name, definition]) => [name, {
+    ...definition,
+    execute: async (input, options) => {
+      try {
+        return await definition.execute!(input, options) as unknown;
+      } catch (error) {
+        const refusal = error instanceof CommandError ? error : undefined;
+        const failure = failureFor(name, error);
+        throw new CommandError(JSON.stringify(failure), refusal?.status ?? 500, failure.code, refusal?.issues);
+      }
+    },
+  } as ToolSet[string]]));
+}
+
 /** Ask MGR's tools: the same read tools MCP offers, plus one tool per previewed write. */
 export function createComposerTools(ctx: Ctx, conversationId: string, onProposal?: (proposal: ChatCommandProposal) => void): ToolSet {
   let proposalPending = false;
   const operations = operationsFor(ctx).filter(({ kind, previewable }) => kind === "query" || previewable);
   const writes = operations.filter(({ kind }) => kind === "command");
-  return {
+  return explainFailures({
     find_operations: tool({
       description: FIND_OPERATIONS,
       inputSchema: z.object({ text: z.string().optional().describe("Words to match, such as 'unpaid invoices'") }),
@@ -124,5 +142,5 @@ export function createComposerTools(ctx: Ctx, conversationId: string, onProposal
         return { status: "awaiting_confirmation", proposal };
       },
     })])),
-  };
+  });
 }

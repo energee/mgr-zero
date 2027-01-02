@@ -5,12 +5,12 @@ import type { AuthInfo, McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { guideSection, READ_GUIDE, readGuide } from "@/lib/agent/guide";
 import { DESCRIBE_OPERATION, describeOperation, FIND_OPERATIONS, findOperations, operationsFor, refuseUnknownFields, runModelQuery } from "@/lib/agent/operations";
-import { type AgentStep, failureOf, recordAgentStep } from "@/lib/agent/sessions";
+import { type AgentStep, failureFor, failureOf, recordAgentStep } from "@/lib/agent/sessions";
 import { boundToolResult, rowOffset } from "@/lib/chat/agent";
 import { WORKFLOW_GUIDE } from "@/lib/agent/workflow";
 import { prepareSlackProposal } from "@/lib/chat/jobs";
 import { handleSlackMessage, mgrBotConfig, postInSlack, SLACK_SHARE_RULE, slackReaction, slackReply } from "@/lib/chat/mgr-bot";
-import { AdmissionError, requireAdmission } from "@/lib/commands/admission";
+import { requireAdmission } from "@/lib/commands/admission";
 import { type BearerIdentity, bearerContext, verifyBearer } from "@/lib/commands/context";
 import { isProposable } from "@/lib/commands/agent-proposals";
 import { canRun, CommandError, type Ctx, getCommandDefinition, parseInput, runCommand, STAFF_ROLES, type StaffRole, unwrap } from "@/lib/commands/registry";
@@ -134,20 +134,6 @@ async function logStep({ context }: AgentCall, step: AgentStep) {
     if (error instanceof CommandError && error.code === "invalid_input") return;
     console.error("agent_step_unrecorded", { tool: step.tool });
   }
-}
-
-/** What the model is told about a failure. MGR's own faults carry a reference that finds their log line,
- * and never the text of an unexpected error, which can quote a record. */
-function failureFor(tool: string, error: unknown) {
-  const { code, message, issues, status } = error instanceof CommandError ? error : new CommandError("internal error", 500, "internal_error");
-  if (error instanceof AdmissionError) return { code, message, retryAfterSeconds: error.retryAfter };
-  if (status < 500) return { code, message, issues };
-  const correlationId = crypto.randomUUID();
-  // As in /api/command, only fixed names and codes are logged. `cause` is a Postgres or Node error code.
-  console.error(JSON.stringify({ event: "agent_tool_failed", tool, correlationId, code,
-    error: error instanceof Error ? error.name : typeof error,
-    cause: error instanceof CommandError ? undefined : (error as { code?: string } | null)?.code }));
-  return { code, message, correlationId };
 }
 
 type StepName = Pick<AgentStep, "tool" | "operation" | "kind">;
