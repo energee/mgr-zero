@@ -581,8 +581,8 @@ export function outcomeSummary(outcomes: RecipeOutcome[], shown: OutcomeBasis): 
   const attenuation = batchCount(fermented) >= 2 ? `attenuation ${percentRange(fermented.map((o) => o.apparentAttenuation!))} against ${wholePercent(shown.assumedAttenuation)} assumed` : "";
   const batches = (rows: RecipeOutcome[]) => plural(batchCount(rows), "batch", "batches");
   if (mash.every(isOwn)) {
-    const sameBatches = batchCount(mash) === batchCount(fermented);
-    return `${batches(mash)}: ${efficiency}${attenuation && (sameBatches ? `; ${attenuation}` : `. ${batches(fermented)}: ${attenuation}`)}.`;
+    const attenuationLead = batchCount(mash) === batchCount(fermented) ? "; " : `. ${batches(fermented)}: `;
+    return `${batches(mash)}: ${efficiency}${attenuation && attenuationLead + attenuation}.`;
   }
   // Two recipes of one name count as one, as they read in the table.
   const recipes = new Set(mash.map((o) => o.recipeName)).size;

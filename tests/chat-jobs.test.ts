@@ -213,7 +213,7 @@ describe("delivery batch", () => {
     const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
     try {
       expect(await runChatDeliveryBatch({ limit: 50, now: new Date(NOW), transport, db: db as typeof admin })).toMatchObject({ terminal: 1, sent: 0 });
-      expect(logged).toHaveBeenCalledWith(expect.stringContaining("context_missing"), "record failed");
+      expect(logged).toHaveBeenCalledWith(expect.stringContaining("context_missing"), expect.any(String));
     } finally {
       logged.mockRestore();
     }

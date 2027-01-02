@@ -135,6 +135,14 @@ defineQuery({
   },
 });
 
+/** A Work row's sort text: the brewery's day it is due, then its time when it has one; undated rows sort last.
+ *  Today rows carry a UTC time and the others a plain day, which do not compare as they are. */
+function dueKey(dueAt: string | null, timeZone: string): string {
+  if (!dueAt) return "9999";
+  const isPlainDay = dueAt.length === "YYYY-MM-DD".length;
+  return isPlainDay ? dueAt : `${breweryDate(timeZone, new Date(dueAt))} ${dueAt}`;
+}
+
 defineQuery({
   name: "list_work",
   description: "Work queue: Today's tasks except taproom excess notices, plus open purchase orders and routes the caller may open, sorted by due date. Planned brews and open packaging runs appear from their planned day. Stock transfers are in their own list. Purchase-order rows include poNumber (formatted PO ID) and supplierName alongside the combined label.",
@@ -189,8 +197,6 @@ defineQuery({
         };
       }),
     ];
-    // Today rows carry a UTC time and the others a plain day, so order by the brewery's day first. In one day, plain days lead.
-    const dueKey = ({ dueAt }: WorkRow) => !dueAt ? "9999" : dueAt.length === 10 ? dueAt : `${breweryDate(brewery!.timezone!, new Date(dueAt))} ${dueAt}`;
-    return rows.sort((a, b) => dueKey(a).localeCompare(dueKey(b)));
+    return rows.sort((a, b) => dueKey(a.dueAt, brewery!.timezone!).localeCompare(dueKey(b.dueAt, brewery!.timezone!)));
   },
 });
