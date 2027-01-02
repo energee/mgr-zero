@@ -62,8 +62,15 @@ history window calculates nothing.
 | Suggestions and layer rounding stay within availability and the buyer's ceiling. Combined carts and submissions still check the shared batch | `private.suggested_order` (availability), `heldToLimits` in `lib/mgr/release-view.ts` (ceiling), `private.assert_portal_offers` (submission) |
 | What a batch can be released as: every active packaged SKU of its brand, with no batch package share needed | view `release_batch_skus` |
 
-Barrels are compared at three decimals, in the database and on screen, because a
-sixtel is stored as 0.16666667 bbl. Ten barrels sell 60 sixtels, not 59.
+Barrel differences are compared at three decimals, in the database and on screen,
+because a sixtel is stored as 0.16666667 bbl. Ten barrels sell 60 sixtels, not 59.
+Package fitting floors the unrounded ratio, then tests only the next whole
+package against the same barrel-difference rule as checkout. An excess of exactly
+0.0005 bbl does not fit. Zero or negative remaining barrels yield no packages.
+Testing one candidate avoids turning the barrel tolerance into many tiny packages.
+Planning's material-demand projection remains a separate estimate with its
+documented package-ratio rounding (`projected-packaging-demand.md`); it reserves
+no beer and does not decide what buyers can order.
 
 Every path that draws on a pool locks the batch before its releases, so concurrent
 orders cannot oversell it. A path that also locks the SKU locks it first.
