@@ -140,6 +140,34 @@ it("refuses a beer a customer refused, until its return is recorded", async () =
   expect(await count([line(stout, 6, 5)])).toEqual({ counted: 1, adjusted: 1 });
 });
 
+it("names every beer it refuses at once, saves none of the count, and lists them before counting", async () => {
+  const taproom = await seedLocation(breweryId, { name: "Taproom", uses: ["taproom"] });
+  const transfer = await ins("stock_transfers", { brewery_id: breweryId, from_location_id: place.locationId, to_location_id: taproom.id, created_by: ctx.userId, status: "in_transit" });
+  await ins("stock_transfer_lines", { brewery_id: breweryId, transfer_id: transfer.id, sku_id: stout.skuId, qty: 2, qty_picked: 2, from_bin_id: place.binId, to_bin_id: taproom.binId });
+  const batch = await ins("batches", { brewery_id: breweryId, intended_brand_id: pils.brandId, planned_on: day(9), planned_bbl: 10, created_by: ctx.userId });
+  const run = await ins("packaging_runs", { brewery_id: breweryId, brand_id: pils.brandId, batch_id: batch.id, planned_on: day(0), started_at: new Date().toISOString(), created_by: ctx.userId });
+  const porter = await seedCatalog(breweryId, { product: "Porter", sku: "Porter case", bblPerUnit: 0.1 });
+  await stock(porter, 3);
+  const onRun = "Pils case may be from a packaging run that is still open. Close the run first, or leave this beer blank.";
+  const moving = "Stout case is on a transfer that is not finished. Receive it if it arrived, cancel it if it came back, or leave this beer blank.";
+  const blocks = async (as = ctx) => new Map((await runCommand("get_bin_count_blocks", { binId: place.binId }, as) as { sku_id: string; reason: string }[]).map(row => [row.sku_id, row.reason]));
+  // Two lots of one beer are refused for one reason, so it is said once.
+  expect(await blocks()).toEqual(new Map([[pils.skuId, onRun], [stout.skuId, moving]]));
+  const lines = [line(porter, 3, 2), line(pils, 10, 8, lotId), line(pils, 4, 3), line(stout, 6, 4)];
+  await expect(count(lines)).rejects.toMatchObject({ status: 400, message: `${onRun} ${moving}` });
+  expect(adjustments()).toEqual([]);
+  // A changed beer among them keeps the conflict code.
+  await expect(count([line(porter, 5, 5), line(stout, 6, 4)])).rejects.toMatchObject({ status: 409, message: `Stock changed while you counted: Porter case is now 3. Count each beer that changed again. ${moving}` });
+  await admin.from("packaging_runs").update({ closed_at: new Date().toISOString() }).eq("id", run.id).throwOnError();
+  await admin.from("stock_transfers").update({ status: "cancelled" }).eq("id", transfer.id).throwOnError();
+  expect(await blocks()).toEqual(new Map());
+  expect(await count(lines)).toEqual({ counted: 4, adjusted: 4 });
+  for (const role of ["sales", "brewer", "taproom"] as const) await expect(blocks(await makeStaffCtx(breweryId, role))).rejects.toMatchObject({ status: 403 });
+  // Another brewery's bin has nothing to say here.
+  const elsewhere = await seedLocation((await makeBrewery()).id);
+  expect(await runCommand("get_bin_count_blocks", { binId: elsewhere.binId }, ctx)).toEqual([]);
+});
+
 it("dates a late count the day it was taken, unless that beer moved since", async () => {
   expect(await count([line(stout, 6, 5)], { countedOn: day(2) })).toEqual({ counted: 1, adjusted: 1 });
   expect(adjustments()).toEqual([`${stout.skuId}|none|-1|${day(2)}|Bin count`]);

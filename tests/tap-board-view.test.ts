@@ -12,7 +12,7 @@ import { tapBoard, tapBoardSkus, kickKeg, swapKeg } from "./fixtures/taproom";
 import { helpTexts } from "./help-texts";
 
 // Runs the live tap board's own submit without a DOM: while `active`, its state lives in `values`.
-const live = vi.hoisted(() => ({ active: false, cursor: 0, values: [] as unknown[], run: vi.fn(), load: vi.fn(), warning: vi.fn() }));
+const live = vi.hoisted(() => ({ active: false, cursor: 0, values: [] as unknown[], effect: vi.fn(), run: vi.fn(), load: vi.fn(), warning: vi.fn() }));
 vi.mock("sonner", () => ({ toast: { warning: live.warning } }));
 vi.mock("react", async original => {
   const react = await original<typeof React>();
@@ -25,7 +25,7 @@ vi.mock("react", async original => {
     useState: (initial: unknown) => live.active ? slot(initial) : react.useState(initial),
     useRef: (initial: unknown) => live.active ? slot({ current: initial })[0] : react.useRef(initial),
     useCallback: (callback: () => void, inputs: unknown[]) => live.active ? callback : react.useCallback(callback, inputs),
-    useEffect: (effect: () => void, inputs?: unknown[]) => { if (!live.active) react.useEffect(effect, inputs); },
+    useEffect: (effect: React.EffectCallback, inputs?: unknown[]) => { if (live.active) live.effect(effect); else react.useEffect(effect, inputs); },
   };
 });
 vi.mock("../lib/commands/use-command-form", async original => ({
@@ -185,7 +185,18 @@ it("refreshes picker stock and an outgoing beer together with polled tiles", asy
     name === "list_open_taps" ? [incoming] :
     name === "get_beer_overview" ? { taproomStock: [{ skuId: "new-beer", qty: 3 }] } : [],
   ));
-  await drawBoard().props.onReload!();
+  vi.useFakeTimers();
+  vi.stubGlobal("window", globalThis);
+  vi.stubGlobal("document", new EventTarget());
+  try {
+    drawBoard();
+    const stopPolling = live.effect.mock.lastCall![0]();
+    await vi.advanceTimersByTimeAsync(30_000);
+    stopPolling();
+  } finally {
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+  }
   expect(drawBoard().props.state.snapshot.open).toEqual([incoming]);
   expect(drawBoard().props.skus).toEqual([{ id: "new-beer", name: "New beer", nominalBbl: incoming.nominal_bbl, active: false, here: 3 }]);
   drawBoard().props.onOpen!("swap", incoming);
@@ -399,11 +410,27 @@ describe("A swap refused because the board changed", () => {
     return renderToStaticMarkup(drawBoard(initial));
   }
 
-  it("says once who closed the keg and when, and that the swap was not saved", async () => {
+  /** Whose keg it was and when it closed, once; the way back; and no verb that could be refused again (#2824). */
+  function expectClosedSheet(html: string) {
+    expect(html.match(/was already closed Sep 8, 2026, 10:00 AM by Dana\./g)).toHaveLength(1);
+    expect(html).toContain(">Back to the tap board</button>");
+    expect(html).not.toMatch(/type="submit"/);
+    expect(html).toContain("<fieldset disabled");
+    expect(html).not.toMatch(/swapped|Reload|leaves stock/);
+  }
+
+  it("says once who closed the keg and when, that the swap was not saved, and offers only the way back", async () => {
     const html = await refusedSwap(async () => [closed]);
-    expect(html.match(/was closed [^<]* by Dana\. Review the board before acting\./g)).toHaveLength(1);
+    expectClosedSheet(html);
     expect(html).toContain("Your change was not saved.");
     expect(html).not.toContain(refusal);
+  });
+
+  it("goes back to the current board", async () => {
+    await refusedSwap(async () => [closed]);
+    const board = drawBoard();
+    board.props.onClose!();
+    expect(drawBoard().props.state).toMatchObject({ sheet: null, snapshot: { open: [], history: [closed] } });
   });
 
   it("keeps the refusal when the board could not be reloaded", async () => {
@@ -412,12 +439,41 @@ describe("A swap refused because the board changed", () => {
 
   it("says it once when an earlier refresh had the closed keg and the reload fails", async () => {
     const html = await refusedSwap(async () => { throw new Error("offline"); }, { ...tapBoard.snapshot, history: [closed] });
-    expect(html.match(/was closed [^<]* by Dana\. Review the board before acting\./g)).toHaveLength(1);
+    expectClosedSheet(html);
     expect(html).toContain("Your change was not saved.");
     expect(html).not.toContain(refusal);
   });
 
   it("keeps the refusal when this keg is still open", async () => {
     expect(await refusedSwap(async () => [])).toContain(refusal);
+  });
+
+  const sheetOver = (sheet: typeof swapKeg) => renderToStaticMarkup(createElement(TapBoardView, { state: { sheet, snapshot: { open: [], history: [closed] } }, skus: tapBoardSkus, timeZone: "America/New_York", navigation: { locations: [], location: "taproom" } }));
+
+  it("shows the same when a background refresh finds the keg closed before anything is sent", () => {
+    for (const sheet of [swapKeg, { ...kickKeg, interval }]) {
+      const html = sheetOver(sheet);
+      expectClosedSheet(html);
+      expect(html).not.toContain("Your change was not saved.");
+    }
+  });
+
+  it("still says who closed the keg when the retry of an unanswered save is refused", async () => {
+    await refusedSwap(async () => [closed]);
+    const sent = { kind: "unknown", requestId: "frozen", payload: { openIntervalId: interval!.id, closeFill: 0, reason: "Kicked empty" } };
+    live.values[0] = { snapshot: tapBoard.snapshot, sheet: { ...swapKeg, attempt: sent } };
+    await drawBoard().props.onSubmit!({ preventDefault() {} } as React.FormEvent<HTMLFormElement>);
+    const html = renderToStaticMarkup(drawBoard());
+    expect(html).toContain("Your change was not saved.");
+    expect(html.match(/was already closed Sep 8, 2026, 10:00 AM by Dana\./g)).toHaveLength(1);
+    expect(html).toMatch(/type="submit"[^>]*>Retry unchanged</);
+  });
+
+  it("keeps Retry unchanged for an unanswered save, though history lists the keg as closed", () => {
+    const payload = { openIntervalId: interval!.id, closeFill: 0 as const, reason: "Kicked empty" };
+    const html = sheetOver({ ...swapKeg, attempt: { kind: "unknown", requestId: "frozen", payload } });
+    expect(html).toMatch(/type="submit"[^>]*>Retry unchanged</);
+    expect(html).not.toContain("Back to the tap board");
+    expect(sheetOver({ ...swapKeg, attempt: { kind: "submitting", requestId: "frozen", payload } })).not.toContain("Back to the tap board");
   });
 });

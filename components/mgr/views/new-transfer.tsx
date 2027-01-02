@@ -3,16 +3,17 @@
 // entered line that cannot be sent marks its SKU or its quantity, with the
 // message under that field once the user leaves the quantity (#1121). An empty
 // SKU list says where SKUs are made, or who makes them, and a chosen location
-// with no bins says so under its bin picker (#1123).
+// with no bins says so under its bin picker (#1123). A line picks a SKU or the
+// From location's empty kegs (#2705).
 "use client";
 import { useId, type ReactNode } from "react";
 import { E, type PickEmpty } from "@/components/mgr/e";
 import { Button } from "@/components/ui/button";
 import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
-import type { NewTransferViewModel } from "@/lib/mgr/new-transfer-view";
+import { SearchPick } from "@/components/mgr/search-pick";
+import { transferLineError, type NewTransferViewModel } from "@/lib/mgr/new-transfer-view";
 import { useTouchedLines } from "@/lib/mgr/touched-lines";
-import { orderLineError } from "@/lib/order-form-rules";
-import { LineErrorMessages, OrderSkuPicker, lineErrorIds } from "./new-order";
+import { LineErrorMessages, lineErrorIds } from "./new-order";
 
 export type NewTransferControls = {
   from?: (value: string) => void;
@@ -60,7 +61,7 @@ export function NewTransferView({
       <Pick label="To bin" placeholder="Select bin" value={model.toBin} options={model.toBinOptions} onChange={controls.toBin} disabled={!model.to} empty={model.to ? NO_BINS : undefined} />
       <Field><FieldLabel>Lines</FieldLabel>
       {model.lines.map((line, index) => {
-        const errors = touched.shown(index) ? orderLineError({ skuId: line.sku ?? line.title, qty: String(line.qty) }, index, model.lines.length) : {};
+        const errors = touched.shown(index) ? transferLineError({ skuId: line.sku ?? line.title, qty: String(line.qty), whole: line.whole, emptyKegs: line.emptyKegs }, index, model.lines.length) : {};
         const ids = lineErrorIds(`${id}-${index}`, errors);
         const stockId = `${id}-${index}-stock`;
         const note = errors.qty ? undefined : line.stockNote;
@@ -68,7 +69,7 @@ export function NewTransferView({
           {E.row(
             // The plain picker keeps the Catalog guidance when there are no SKUs.
             model.skuOptions.length
-              ? <OrderSkuPicker label={`Line ${index + 1} SKU`} value={line.sku ?? line.title} options={model.skuOptions.map(option => ({ id: option.value, label: option.label }))} selectedLabel={line.title || undefined} errorId={ids.sku} invalid={Boolean(errors.sku)} onChange={controls.lineSku && (value => controls.lineSku?.(index, value))} />
+              ? <SearchPick title="Select SKU or empty kegs" placeholder="Select SKU or kegs" searchPlaceholder="Search SKUs and empty kegs" noMatchMessage="No matching SKUs or empty kegs" label={`Line ${index + 1} SKU`} value={line.sku ?? line.title} options={model.skuOptions} selectedLabel={line.title || undefined} errorId={ids.sku} invalid={Boolean(errors.sku)} onChange={controls.lineSku && (value => controls.lineSku?.(index, value))} />
               : E.pick(`Line ${index + 1} SKU`, line.sku ?? line.title, model.skuOptions, { onChange: controls.lineSku ? value => controls.lineSku?.(index, value) : undefined, placeholder: "SKU", displayValue: line.title || undefined, hideLabel: true, id: `${id}-sku-${index}`, empty: noSkus(model.skusHref), "aria-invalid": errors.sku ? true : undefined, "aria-describedby": ids.sku }),
             "",
             E.edit("Qty", String(line.qty), "number", undefined, { "aria-label": `Line ${index + 1} qty`, "aria-describedby": note ? stockId : undefined, onChange: controls.lineQty ? (nextValue: string) => controls.lineQty?.(index, nextValue) : undefined, onBlur: () => touched.touch(index), min: "0", step: "any", id: `${id}-${index}-qty`, error: errors.qty }),

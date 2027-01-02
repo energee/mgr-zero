@@ -8,7 +8,7 @@ import { useCommandAction } from "@/lib/commands/use-command-form";
 import type { TransferDetailViewModel, TransferReceiveLine, TransferSourceLine } from "@/lib/mgr/transfer-detail-view";
 import { stockTransferReceiptQty } from "@/lib/mgr/fulfillment-workflow";
 
-type Line = { id: string; name: string; skuId: string | null; materialId: string | null; kegPoolId: string | null; kegSize: string | null; fromBinId: string; qty: number; qtyPicked: number | null };
+type Line = { id: string; name: string; skuId: string | null; materialId: string | null; kegPoolId: string | null; kegSize: string | null; packageType?: string; fromBinId: string; qty: number; qtyPicked: number | null };
 
 /** `onRoute`: this transfer is a route stop, open or finished. It can be one only once. */
 export function TransferActions({ model, transferId, status, onRoute, lines, stock }: { model: TransferDetailViewModel; stock: BinMoveStock[]; transferId: string; status: string; onRoute: boolean; lines: Line[] }) {
@@ -18,8 +18,8 @@ export function TransferActions({ model, transferId, status, onRoute, lines, sto
     const stockId = line.skuId ?? line.materialId ?? line.kegPoolId;
     const sources = stock.filter(source => source.bin_id === line.fromBinId && source.stock_id === stockId && source.keg_size === line.kegSize)
       .map(source => ({ lotId: source.lot_id, name: source.name, lotCode: source.lot_code, qty: source.qty }));
-    let step = 1;
-    if (line.skuId) step = 0.01;
+    let step = 1; // Kegs move whole, full or empty.
+    if (line.skuId && line.packageType !== "keg") step = 0.01;
     if (line.materialId) step = 0.0001;
     return {
       id: line.id,

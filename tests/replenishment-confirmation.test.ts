@@ -16,6 +16,24 @@ vi.mock("@/lib/commands/use-command-form", () => ({
 }));
 import { ReplenishForm } from "@/app/(app)/replenishment/replenish-form";
 
+it("does not call an order ready to pick when its sender is short (#2792)", () => {
+  const described = (atSource: number) => {
+    seen.toast.mockClear();
+    const page = renderToStaticMarkup(createElement(ReplenishForm, {
+      model: { locationId: "t", locationName: "Taproom", locations: [], sources: [{ id: "w", name: "Warehouse" }], suggestions: [{ skuId: "s", sku: "Pils · Case", par: 6, onHand: 0, onOrder: 0, suggested: 6 }], allocations: [], shortfalls: [], canEdit: false,
+        stock: [{ skuId: "s", available: 6, elsewhere: [{ locationId: "w", qty: atSource }] }] },
+      skus: [],
+      workHrefs: {},
+    }));
+    expect(page.includes("Short at Warehouse: Pils · Case (2 there).")).toBe(atSource === 2);
+    seen.onSuccess?.({ order_id: "order-1" });
+    return (seen.toast.mock.calls[0][1] as { description: string }).description;
+  };
+  expect(described(2)).toBe("Confirmed. Short at Warehouse.");
+  expect(described(6)).toBe("Confirmed and ready to pick.");
+  seen.toast.mockClear();
+});
+
 it("toasts that the order was created, with a way to open it", () => {
   renderToStaticMarkup(createElement(ReplenishForm, {
     model: { locationId: "t", locationName: "Taproom", locations: [{ value: "t", label: "Taproom" }], sources: [{ id: "w", name: "Warehouse" }], suggestions: [{ skuId: "s", sku: "Pils · Case", par: 6, onHand: 0, onOrder: 0, suggested: 6 }], allocations: [], shortfalls: [], canEdit: true },

@@ -15,7 +15,7 @@
 // editor and a saved copy. The batch size is saved on each copy and optional
 // (batchSize reads the field). With one, every line also reads its amount for
 // the batch, as a count of packs when it is whole packs (ingredientPack,
-// batchTotalText), and the editor offers rounding it to whole packs
+// batchTotal), and the editor offers rounding it to whole packs
 // (packRounding). Each mash line carries its share of the grain bill by
 // weight (gristShares), and two copies have the same grain bill when their mash
 // lines are the same (gristKey). Batch actuals is the table of

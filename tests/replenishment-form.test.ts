@@ -4,7 +4,7 @@ import { expect, it } from "vitest";
 import { ReplenishmentView, type ReplenishmentViewProps } from "@/components/mgr/views/replenishment";
 import "@/lib/commands/orders";
 import { runCommand, type Ctx } from "@/lib/commands/registry";
-import { replenishmentLines } from "@/lib/replenishment-form";
+import { replenishmentLines, replenishmentShortage } from "@/lib/replenishment-form";
 import { cappedDb, type Row } from "./capped-db";
 
 const props: ReplenishmentViewProps = {
@@ -46,6 +46,38 @@ it("builds only positive lines, so an all-zero order has none to submit (#447)",
   const suggestions = [{ skuId: "a" }, { skuId: "b" }, { skuId: "c" }];
   expect(replenishmentLines(suggestions, { a: "0", b: "", c: "3" })).toEqual([{ skuId: "c", qty: 3 }]);
   expect(replenishmentLines(suggestions, { a: "0", b: "0", c: "0" })).toEqual([]);
+});
+
+const stock = [
+  { skuId: "saison", available: 9, elsewhere: [{ locationId: "main", qty: 9 }] },
+  { skuId: "pils", available: 3, elsewhere: [{ locationId: "main", qty: 5 }, { locationId: "shed", qty: 50 }] },
+  { skuId: "ipa", available: 40, elsewhere: [] },
+];
+const names = [{ skuId: "saison", sku: "Saison · Keg" }, { skuId: "pils", sku: "Pils · Keg" }, { skuId: "ipa", sku: "IPA · Case" }];
+const short = (lines: { skuId: string; qty: number }[]) => replenishmentShortage(lines, names, stock, { id: "main", name: "Main" });
+
+it("names what the sending location cannot cover, a beer it has never held included (#2792)", () => {
+  expect(short([{ skuId: "saison", qty: 15 }])).toEqual({ atSource: true, note: "Short at Main: Saison · Keg (9 there)." });
+  expect(short([{ skuId: "saison", qty: 15 }, { skuId: "ipa", qty: 10 }])?.note).toBe("Short at Main: Saison · Keg (9 there), IPA · Case (0 there).");
+});
+
+it("warns that more is promised than is available when the sender does have it (#2792)", () => {
+  expect(short([{ skuId: "pils", qty: 5 }])).toEqual({ atSource: false, note: "This promises more than is available for Pils · Keg." });
+  // Each beer is named once: saison is short both ways.
+  expect(short([{ skuId: "saison", qty: 15 }, { skuId: "pils", qty: 4 }])?.note).toBe("Short at Main: Saison · Keg (9 there). This promises more than is available for Pils · Keg.");
+});
+
+it("says nothing when the order is covered, empty, or has no sender (#2792)", () => {
+  expect(short([{ skuId: "saison", qty: 9 }, { skuId: "pils", qty: 3 }])).toBeNull();
+  expect(short([])).toBeNull();
+  expect(replenishmentShortage([{ skuId: "saison", qty: 15 }], names, stock, undefined)).toBeNull();
+});
+
+it("shows the shortage above the button and still lets the order be created (#2792)", () => {
+  const html = renderToStaticMarkup(createElement(ReplenishmentView, { ...props, shortage: "Short at Lantern warehouse." }));
+  expect(html.indexOf("Short at")).toBeGreaterThan(0);
+  expect(html.indexOf("Short at")).toBeLessThan(html.indexOf("Create replenishment order"));
+  expect(html).not.toMatch(/\sdisabled(?:=|\s|>)/);
 });
 
 const brewery = "10000000-0000-4000-8000-000000000001";

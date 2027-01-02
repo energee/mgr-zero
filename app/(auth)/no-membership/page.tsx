@@ -4,7 +4,8 @@
 // portal page (the portal layout runs getActiveCustomer in lib/portal.ts) or
 // the invoice pay route. So it is told the portal is for customers and offered
 // Today. An account with a customer membership is sent
-// home instead, so a customer-only login never sees this page.
+// home instead, so a customer-only login never sees this page. A waiting invitation
+// is linked first, as in both shells.
 import { getServerEnv } from "@/lib/env/server";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
@@ -12,6 +13,8 @@ import { MasqueradeBanner } from "@/components/mgr/masquerade-controls";
 import { endMasquerade } from "../masquerade/actions";
 import { redirect } from "next/navigation";
 import { EntrySurface } from "@/components/mgr/entry-surface";
+import { PendingInvitations } from "@/components/mgr/pending-invitations";
+import { shellInvitationCount } from "@/lib/auth/invite";
 import { EntryView } from "@/components/mgr/views/entry";
 import { noMembershipModel, portalStaffOnlyModel } from "@/lib/mgr/entry-view";
 import { getCustomerMemberships, getRequestIdentity, getStaffMemberships } from "@/lib/auth/request-context";
@@ -35,6 +38,7 @@ export default async function NoMembershipPage() {
       <MasqueradeBanner email={identity.email ?? identity.userId} scope={staff ? memberships.map(m => m.breweryName).join(", ") : "No brewery or customer account"} expiresAt={identity.masquerade.expiresAt} />
     </div>}
     <EntrySurface>
+      <PendingInvitations count={await shellInvitationCount()} />
       <EntryView
         model={identity.masquerade ? { ...model, extraPrimary: "Exit switch user" } : model}
         primaryHref={staff ? "/" : createBreweryHref}

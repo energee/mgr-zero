@@ -17,7 +17,7 @@ vi.mock("next/navigation", () => ({ useRouter: () => router }));
 vi.mock("../lib/commands/use-command-form", () => ({ useCommandAction: () => ({ busy: false, pending: null, error: null, run }) }));
 
 describe("receiving from the transfer page", () => {
-  const line = { id: "beer", name: "Hazy", skuId: "sku", materialId: null, kegPoolId: null, kegSize: null, fromBinId: "bin", qty: 10, qtyPicked: null as number | null };
+  const line = { id: "beer", name: "Hazy", skuId: "sku", materialId: null, kegPoolId: null, kegSize: null, fromBinId: "bin", qty: 10, qtyPicked: null as number | null, packageType: undefined as string | undefined };
   const kegs = { ...line, id: "kegs", name: "Owned", skuId: null, kegPoolId: "pool", kegSize: "half_bbl", qty: 3 };
   const stock = [
     { bin_id: "bin", kind: "sku" as const, stock_id: "sku", lot_id: "lot", keg_size: null, name: "Hazy", unit: "SKU units", lot_code: "L-1", qty: 8 },
@@ -32,6 +32,15 @@ describe("receiving from the transfer page", () => {
       { id: "beer", qty: 10, requested: 10, step: 0.01, sources: [{ lotId: "lot", name: "Hazy", lotCode: "L-1", qty: 8 }] },
       { id: "kegs", qty: 3, requested: 3, step: 1, sources: [{ lotId: null, name: "Owned", lotCode: null, qty: 0 }] },
     ]);
+  });
+
+  it("takes full kegs whole, as empty kegs are (#2705)", () => {
+    const { sources } = page("picked", [{ ...line, packageType: "keg", qty: 2, qtyPicked: 1.5 }]).model;
+    expect(sources).toMatchObject([{ step: 1 }]);
+    expect(transferReceiveReason(sources!, { beer: { lot: "1.5" } })).toBe("Enter whole kegs.");
+    expect(transferRouteReason(sources!, { beer: { lot: "1.5" } }, false)).toBe("Enter whole kegs.");
+    expect(transferRouteReason(sources!, { beer: { lot: "2" } }, false)).toBeNull();
+    expect(transferReceiveReason(sources!, { beer: { lot: "1" } })).toBeNull();
   });
 
   it("picks and receives only what was entered, and never picks again once picked", async () => {
@@ -221,6 +230,7 @@ describe("transfer source allocation", () => {
   it("accepts only whole empty kegs", () => {
     const kegs: TransferSourceLine[] = [{ id: "k", qty: 3, requested: 3, step: 1, sources: [{ lotId: null, name: "Owned", lotCode: null, qty: 5 }] }];
     expect(transferReceiveReason(kegs, { k: { "": "1.5" } })).toBe("Enter whole kegs.");
+    expect(transferRouteReason(kegs, { k: { "": "1.5" } }, false)).toBe("Enter whole kegs.");
     expect(transferReceiveSources(kegs, { k: { "": "2" } })).toEqual([{ lineId: "k", qty: 2, sources: [{ lotId: null, qty: 2 }] }]);
   });
 

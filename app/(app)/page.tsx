@@ -31,14 +31,14 @@ export const metadata = { title: navTitle("/") };
 /** Pushing to QuickBooks is manual, so Today says what waits for the people who push. A failed read leaves the row out. */
 async function quickBooksNotice(ctx: Ctx) {
   if (!hasAnyRole(ctx.roles, ["admin", "sales"])) return null;
-  const [health, unsent] = await Promise.all([
-    optionalPageQuery<QboHealth>("get_qbo_connection", {}, ctx),
-    optionalPageQuery<{ total: number }>("list_invoices", { status: "unsent", page: 1, limit: 1 }, ctx),
-  ]);
+  const health = await optionalPageQuery<QboHealth>("get_qbo_connection", {}, ctx);
   if (health?.state === "recovery_required") return hasAnyRole(ctx.roles, ["admin"])
     ? E.nav("Reconnect QuickBooks", "Nothing is sent until you reconnect", "w", undefined, "/settings/accounting")
     : E.row("QuickBooks needs reconnecting", "Nothing is sent until an Admin reconnects it", "", "w");
-  if (!health?.connected || !unsent?.total) return null;
+  if (!health?.connected) return null;
+  // Counted only for a connected brewery: without QuickBooks every invoice ever written is unsent.
+  const unsent = await optionalPageQuery<{ total: number }>("list_invoices", { status: "unsent", page: 1, limit: 1 }, ctx);
+  if (!unsent?.total) return null;
   return E.nav(`${plural(unsent.total, "invoice")} not sent to QuickBooks`, "Credit memos included", "", undefined, "/invoices?status=unsent");
 }
 
@@ -59,8 +59,7 @@ export default async function TodayPage({ searchParams }: { searchParams: Promis
   };
   if (onlyRoles(brewery.roles, ["taproom"])) {
     const locations = (await runCommand("list_locations", { use: "taproom" }, ctx)) as { id: string; name: string }[];
-    const location = locations[0];
-    if (!location) {
+    if (locations.length === 0) {
       return (
         <TodayView
           model={toTodayViewProps({ empty: { title: "No taproom location is available" }, emptyVerb: "Taproom stock", rows: [] })}
@@ -68,15 +67,20 @@ export default async function TodayPage({ searchParams }: { searchParams: Promis
         />
       );
     }
-    const [open, counts, report, proposals] = await Promise.all([
-      runCommand("list_open_taps", { locationId: location.id }, ctx) as Promise<TapInterval[]>,
-      runCommand("list_taproom_counts", { locationId: location.id }, ctx) as Promise<{ counted_on: string; created_at: string }[]>,
-      runCommand("get_taproom_variance", { locationId: location.id, weeks: 4 }, ctx) as Promise<{ as_of: string; reason: string | null; rows: { variance_bbl: number | null }[]; periods: { coverage_complete: boolean; reason: string | null }[] }>,
+    const [taprooms, proposals] = await Promise.all([
+      Promise.all(locations.map(async (location) => {
+        const [open, counts, report] = await Promise.all([
+          runCommand("list_open_taps", { locationId: location.id }, ctx) as Promise<TapInterval[]>,
+          runCommand("list_taproom_counts", { locationId: location.id }, ctx) as Promise<{ counted_on: string; created_at: string }[]>,
+          runCommand("get_taproom_variance", { locationId: location.id, weeks: 4 }, ctx) as Promise<{ as_of: string; reason: string | null; rows: { variance_bbl: number | null }[]; periods: { coverage_complete: boolean; reason: string | null }[] }>,
+        ]);
+        return taproomTodayRows(location, open, counts, report, brewery.timeZone);
+      })),
       runCommand("list_agent_proposals", {}, ctx) as Promise<ProposalNoticeRow[]>,
     ]);
     return (
       <>
-        <TodayView model={toTodayViewProps({ taproom: taproomTodayRows(location, open, counts, report, brewery.timeZone) })} linkRows {...proposalNotice(proposals)} />
+        <TodayView model={toTodayViewProps({ taproom: taprooms.flat() })} linkRows {...proposalNotice(proposals)} />
         <RefreshOnReturn />
       </>
     );

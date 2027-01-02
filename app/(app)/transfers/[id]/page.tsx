@@ -9,6 +9,7 @@ import "@/lib/commands/all";
 import { orNotFound } from "@/lib/mgr/not-found";
 import { TransferActions } from "./transfer-actions";
 import { trfNo } from "@/lib/mgr/doc-no";
+import { SIZE_LABEL } from "@/lib/mgr/keg-labels";
 
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -18,7 +19,7 @@ export async function generateMetadata({ params }: { params: Promise<{ id: strin
 
 type Detail = {
   transfer: { id: string; from_location_id: string; transfer_no: number | null; status: string; note: string | null; cancel_reason: string | null; created_at: string; received_at: string | null; deliveries: { delivered_at: string | null }[]; from_location: { name: string } | null; to_location: { name: string } | null };
-  lines: { id: string; sku_id: string | null; material_id: string | null; qty: number; qty_picked: number | null; qty_received?: number | null; from_bin_id: string; to_bin_id: string; keg_pool_id: string | null; keg_size: string | null; skus: { name: string } | null; materials: { name: string; base_uom: string } | null; keg_pools: { name: string } | null }[];
+  lines: { id: string; sku_id: string | null; material_id: string | null; qty: number; qty_picked: number | null; qty_received?: number | null; from_bin_id: string; to_bin_id: string; keg_pool_id: string | null; keg_size: string | null; skus: { name: string; formats: { package_type: string } | null } | null; materials: { name: string; base_uom: string } | null; keg_pools: { name: string } | null }[];
   bins: { id: string; name: string }[];
 };
 
@@ -39,7 +40,7 @@ export default async function TransferPage({ params }: { params: Promise<{ id: s
   const what = (line: Detail["lines"][number]) => {
     if (line.skus) return { name: line.skus.name, unit: "units" };
     if (line.materials) return { name: line.materials.name, unit: line.materials.base_uom };
-    return { name: line.keg_pools ? `${line.keg_pools.name} · ${line.keg_size?.replace("_", " ")}` : "Line", unit: "kegs" };
+    return { name: line.keg_pools ? `${line.keg_pools.name} · ${SIZE_LABEL[line.keg_size!]}` : "Line", unit: "kegs" };
   };
   return (
     <TransferActions
@@ -79,6 +80,7 @@ export default async function TransferPage({ params }: { params: Promise<{ id: s
         materialId: line.material_id,
         kegPoolId: line.keg_pool_id,
         kegSize: line.keg_size,
+        packageType: line.skus?.formats?.package_type,
         fromBinId: line.from_bin_id,
         qty: Number(line.qty),
         qtyPicked: line.qty_picked === null ? null : Number(line.qty_picked),

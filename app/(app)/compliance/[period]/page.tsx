@@ -8,7 +8,8 @@
 import { MonthlyComplianceView, PeriodBeforeBooksView } from "@/components/mgr/views/monthly-compliance";
 import { getActiveBrewery } from "@/lib/brewery";
 import { buildContext } from "@/lib/commands/context";
-import type { Filing, LossReview, Report } from "@/lib/commands/compliance";
+import type { Filing, FilingSummary, LossReview, Report } from "@/lib/commands/compliance";
+import type { TeamMember } from "@/lib/commands/invites";
 import { beforeBooksState, toMonthlyComplianceViewProps } from "@/lib/mgr/monthly-compliance-view";
 import { runPageQuery as runCommand } from "@/lib/mgr/page-query";
 import { hasAnyRole } from "@/lib/mgr/roles";
@@ -32,21 +33,24 @@ export default async function PeriodPage({ params }: { params: Promise<{ period:
   const brewery = await getActiveBrewery();
   const isAdmin = hasAnyRole(brewery.roles, ["admin"]);
   const ctx = await buildContext(brewery.id);
-  const [{ filings, today, booksOpenedOn }, losses] = await Promise.all([
-    runCommand("list_compliance_reports", { jurisdiction: JURISDICTION, ...range, overlapping: true }, ctx) as Promise<{ filings: Filing[]; today: string; booksOpenedOn: string | null }>,
+  // The list names every filing over these days but carries no figures; the exact read returns this period's snapshot.
+  const [{ filings, today, booksOpenedOn }, { filings: [filing] }, losses] = await Promise.all([
+    runCommand("list_compliance_reports", { jurisdiction: JURISDICTION, ...range, overlapping: true }, ctx) as Promise<{ filings: FilingSummary[]; today: string; booksOpenedOn: string | null }>,
+    runCommand("list_compliance_reports", { jurisdiction: JURISDICTION, ...range }, ctx) as Promise<{ filings: [Filing?] }>,
     runCommand("get_loss_review", range, ctx) as Promise<LossReview[]>,
   ]);
-  const filing = filings.find(row => row.period_start === range.periodStart && row.period_end === range.periodEnd);
   // generate_compliance_report refuses such a period; a filed one still shows its snapshot.
   if (!filing && booksOpenedOn && startsBeforeBooks(period, booksOpenedOn)) {
     return <PeriodBeforeBooksView title={periodLabel(period)} state={beforeBooksState(booksOpenedOn, isAdmin, today)} backHref="/compliance" />;
   }
   const report: Report = filing ? { figures: filing.figures, warnings: [] } : (await runCommand("generate_compliance_report", { jurisdiction: JURISDICTION, ...range }, ctx)) as Report;
-  const model = toMonthlyComplianceViewProps({ monthLabel: periodLabel(period), today, timeZone: brewery.timeZone, report, filing, filings, losses, backHref: "/compliance" });
+  const team = filing ? (await runCommand("list_team_members", {}, ctx)) as TeamMember[] : [];
+  const names = new Map(team.map(member => [member.userId, member.name]));
+  const model = toMonthlyComplianceViewProps({ monthLabel: periodLabel(period), today, timeZone: brewery.timeZone, report, filing, filings, names, losses, backHref: "/compliance" });
   return <MonthlyComplianceView
     model={model}
     lossAction={(loss) => <LossReviewForm loss={loss} />}
     transactionsExport={isAdmin && <TransactionsButton jurisdiction={JURISDICTION} {...range} />}
-    fileAction={filing ? undefined : <FileButton jurisdiction={JURISDICTION} {...range} reason={model.fileReason} />}
+    fileAction={filing ? undefined : <FileButton jurisdiction={JURISDICTION} {...range} expectedVersion={report.version} reason={model.fileReason} />}
   />;
 }

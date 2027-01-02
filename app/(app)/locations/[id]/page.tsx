@@ -36,10 +36,13 @@ export default async function LocationPage({ params, searchParams }: { params: P
   const { id } = await params;
   const { moveStock } = await searchParams;
   const { brewery, ctx, location } = await getLocationPageData(id);
-  const canWrite = brewery.roles.includes("admin") || brewery.roles.includes("warehouse");
-  const [bins, stock] = await Promise.all([
+  const isAdmin = brewery.roles.includes("admin");
+  const canWrite = isAdmin || brewery.roles.includes("warehouse");
+  const [bins, stock, settings] = await Promise.all([
     runCommand("list_bins", { locationId: id }, ctx) as Promise<BinRow[]>,
     canWrite ? runCommand("get_bin_move_stock", { locationId: id }, ctx) as Promise<BinMoveStock[]> : undefined,
+    // Edit location warns when portal orders ship from here. Only Admin edits a location.
+    isAdmin ? runCommand("get_brewery", {}, ctx) as Promise<{ portal_fulfillment_location_id: string | null }> : undefined,
   ]);
   // Sort once so Contents and every stock action use the same name/lot order.
   stock?.sort((a, b) => a.name.localeCompare(b.name)
@@ -49,8 +52,8 @@ export default async function LocationPage({ params, searchParams }: { params: P
   const taproomBin = bins.find(b => b.for_taproom);
   return <LocationView
     model={toLocationViewProps({ location, timezone: brewery.timeZone, taproomBin: taproom ? taproomBin?.name ?? EVERY_BIN : undefined, backHref: "/locations" })}
-    taproomBinControl={taproom && brewery.roles.includes("admin") ? <TaproomBinForm locationId={id} bins={bins} currentId={taproomBin?.id ?? ""} /> : undefined}
-    headerAction={brewery.roles.includes("admin") ? <LocationForm location={location} /> : null}
+    taproomBinControl={taproom && isAdmin ? <TaproomBinForm locationId={id} bins={bins} currentId={taproomBin?.id ?? ""} /> : undefined}
+    headerAction={isAdmin ? <LocationForm location={location} shipsPortalOrders={settings?.portal_fulfillment_location_id === id} /> : null}
     readOnly
     bins={<LocationBinsView
       model={toLocationBinsViewProps({ bins, stock, inventoryHref: `/inventory?recordMovement=1&locationId=${id}` })}

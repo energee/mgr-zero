@@ -428,8 +428,8 @@ describe("Shipment done view", () => {
     ];
     const model = toShipmentDoneViewProps({ ...orderShipmentDone, warnings });
     expect(model.warnings).toEqual([
-      "Owned ½ bbl · Warehouse: 2 kegs short · record Acquired kegs to reconcile",
-      "Kegline ⅙ bbl · Warehouse: 2 kegs short · record Acquired kegs to reconcile",
+      "Owned ½ bbl · Warehouse: 2 kegs short · check your other locations, then record Acquired kegs",
+      "Kegline ⅙ bbl · Warehouse: 2 kegs short · check your other locations, then record Acquired kegs",
     ]);
     const markup = html(createElement(ShipmentDoneView, { model }));
     for (const warning of model.warnings) expect(markup).toContain(warning);

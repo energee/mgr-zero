@@ -4,9 +4,11 @@ import type { Database } from "@/lib/supabase/database";
 // cookie, then continues to `next`. A link that is used, timed out or was asked for
 // by another browser goes where a new one of its kind is sent: a reset link to
 // /reset (the buyer's page with `portal=1`), a sign-in link to /login with its `next`.
+// An invitation's code is only passed on to /accept in a cookie, never used here.
 import { type NextRequest, NextResponse } from "next/server";
 import { createServerClient } from "@supabase/ssr";
-import { hasPendingInvitations, inviteAudience, safeNextUrl } from "@/lib/auth/invite";
+import { countPendingInvitations, inviteAudience, inviteExpiredPath, safeNextUrl } from "@/lib/auth/invite";
+import { inviteCookie } from "@/lib/auth/invite-cookie";
 import { expiredResetPath } from "@/lib/auth/password";
 import { publicEnv } from "@/lib/env/public";
 import { hasMasquerade } from "@/lib/auth/masquerade-cookie";
@@ -39,17 +41,13 @@ export async function GET(req: NextRequest) {
   // Same-origin paths only: "//host" would be a protocol-relative open redirect.
   const next = safeNextUrl(req.url, req.nextUrl.searchParams.get("next"));
   if (tokenHash || type === "invite") {
-    if (!tokenHash || type !== "invite" || !audience) return NextResponse.redirect(new URL("/invite-expired", req.url));
-    const { db, redirect } = authClient(req);
-    const { data, error } = await db.auth.verifyOtp({ token_hash: tokenHash, type: "invite" });
-    const kind: unknown = data.user?.user_metadata?.mgr_invite_kind;
-    if (!error && kind === audience) return redirect(`/accept?audience=${audience}`);
-    if (!error) {
-      const { error: signOutError } = await db.auth.signOut();
-      // A failed global sign-out keeps the session; local scope clears this browser before it asks Auth.
-      if (signOutError) await db.auth.signOut({ scope: "local" });
-    }
-    return redirect("/invite-expired");
+    if (!tokenHash || type !== "invite" || !audience) return NextResponse.redirect(new URL(inviteExpiredPath(audience), req.url));
+    // Mail scanners request every link, and Next answers HEAD by running GET. The code
+    // is spent only when the person presses Accept invitation (openInvite).
+    const response = NextResponse.redirect(new URL("/accept", req.url));
+    response.cookies.set(inviteCookie(audience, tokenHash));
+    response.headers.set("Cache-Control", "no-store");
+    return response;
   }
   const wanted = new URL(next);
   // Only a reset link asks for /password; emailLogin never does (passwordReturnHref).
@@ -61,7 +59,7 @@ export async function GET(req: NextRequest) {
     const { data, error } = await db.auth.exchangeCodeForSession(code);
     if (!error) {
       // Recovery must reach the password form before any invitation consent.
-      if (wanted.pathname !== "/password" && await hasPendingInvitations(db, data.user.id)) return redirect("/invitations");
+      if (wanted.pathname !== "/password" && await countPendingInvitations(db, data.user.id) > 0) return redirect("/invitations");
       return redirect(next);
     }
     return redirect(expired);

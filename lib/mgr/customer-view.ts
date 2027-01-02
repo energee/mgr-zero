@@ -110,8 +110,9 @@ export function invitationKey(invitation: CustomerInvitation): string {
   return (invitation.userId ?? invitation.inviteId)!;
 }
 
-/** What staff can tell a buyer who has not joined: whether an email went out, and whether it still works. */
-function invitationDetail({ userId, sentAt, expired }: CustomerInvitation, timeZone?: string): string {
+/** What an inviter can tell someone who has not joined: whether an email went out, and whether it still works.
+ *  A userId means a new sign-in, which was emailed. Customer and Team rows share it. */
+export function invitationDetail({ userId, sentAt, expired }: Pick<CustomerInvitation, "userId" | "sentAt" | "expired">, timeZone?: string): string {
   const sent = formatDate(sentAt, timeZone);
   if (expired) return `Invitation expired · sent ${sent}`;
   return userId ? `Invited by email · sent ${sent}` : `Invited ${sent} · accepts after signing in, no email sent`;

@@ -14,6 +14,8 @@ vi.mock("@/lib/auth/request-context", () => ({
   getCustomerMemberships: async () => state.customers,
 }));
 
+vi.mock("@/lib/auth/invite", () => ({ shellInvitationCount: async () => 0 }));
+
 import NoMembershipPage from "../app/(auth)/no-membership/page";
 
 beforeEach(() => { state.staff = []; state.customers = []; });

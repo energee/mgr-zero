@@ -1,14 +1,17 @@
 // The existing order identity scopes recovery; a failed edit must not block another order.
+vi.mock("@/components/mgr/kept-entries", () => ({ useKeptChecked: () => true }));
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type * as ReactModule from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 const { run, push, action, stock } = vi.hoisted(() => ({ run: vi.fn(), push: vi.fn(), action: { busy: false, error: null, succeeded: null as string | null }, stock: vi.fn() }));
 vi.mock("@/components/mgr/query-provider", () => ({ useCommandQuery: stock }));
-// The form's one effect runs in the first draw, and in a later one when what it depends on changed.
-const page = vi.hoisted(() => ({ deps: undefined as unknown[] | undefined }));
-vi.mock("react", async original => ({ ...await original<typeof ReactModule>(), useEffect: (effect: () => void, deps: unknown[]) => {
-  if (page.deps && deps.every((dep, index) => dep === page.deps?.[index])) return;
-  page.deps = deps;
+// Each effect runs in the first draw, and in a later one when what it depends on changed.
+const page = vi.hoisted(() => ({ next: 0, deps: [] as unknown[][] }));
+vi.mock("react", async original => ({ ...await original<typeof ReactModule>(), useState: (initial: unknown) => [typeof initial === "function" ? initial() : initial, () => {}], useEffect: (effect: () => void, deps: unknown[]) => {
+  const slot = page.next++;
+  const previous = page.deps[slot];
+  if (previous && deps.every((dep, index) => dep === previous[index])) return;
+  page.deps[slot] = deps;
   effect();
 } }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push }) }));
@@ -16,11 +19,12 @@ vi.mock("@/lib/commands/use-command-form", () => ({ useCommandAction: () => ({ r
 import { EditDraftForm } from "@/app/(app)/orders/[id]/edit-draft-form";
 import { EditDraftOrderView } from "@/components/mgr/views/edit-draft-order";
 import { editDraftOrder } from "./fixtures/edit-draft-order";
+vi.mock("@/lib/brewery-provider", () => ({ useCommandContext: () => ({ actorId: "actor", breweryId: "brewery" }) }));
 import { environmentManager, focusManager, isServer, onlineManager, QueryObserver } from "@tanstack/react-query";
 import { COMMAND_DATA_CHANGED } from "@/lib/commands/client";
 import { commandQueryOptions, createQueryClient, subscribeToCommandChanges } from "@/lib/commands/query-cache";
-beforeEach(() => { page.deps = undefined; stock.mockReset().mockReturnValue({ data: undefined, error: null, refetch: vi.fn() }); });
-const form = () => EditDraftForm({ orderId: "saved-order", expectedLines: { line: 3 }, timeZone: "UTC", model: editDraftOrder });
+beforeEach(() => { page.deps = []; stock.mockReset().mockReturnValue({ data: undefined, error: null, refetch: vi.fn() }); });
+const form = () => { page.next = 0; return EditDraftForm({ orderId: "saved-order", expectedLines: { line: 3 }, timeZone: "UTC", model: editDraftOrder }); };
 it("mounts the shared editor and scopes its command recovery to the saved order", () => {
   const node = form();
   expect(node.type).toBe(EditDraftOrderView);

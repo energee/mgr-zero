@@ -14,11 +14,11 @@ describe("Compliance and More readable values", () => {
   it("trims trailing zeros without rounding recorded, remaining or earlier reattributed barrels", () => {
     const loss = monthlyComplianceAugust.losses[0];
     const model = toMonthlyComplianceViewProps({ ...monthlyComplianceAugust, losses: [{ ...loss, original_bbl: "3.00000000", remaining_bbl: "3.00000000", allocations: [{ ...loss.allocations[0], bbl: "0.50000000" }] }] });
-    expect(model.losses[0].detail).toBe("Recorded 3 bbl · 3 bbl left to reattribute");
+    expect(model.losses[0].detail).toBe("From FV2 · Aug 31, 2026 · recorded 3 bbl · 3 bbl left to reattribute");
     expect(model.losses[0].allocations[0].bbl).toBe("0.5 bbl");
     const tiny = toMonthlyComplianceViewProps({ ...monthlyComplianceAugust, losses: [{ ...loss, remaining_bbl: "0.00400000" }] });
     expect(tiny.losses[0].detail).toContain("0.004 bbl left to reattribute");
-    expect(toMonthlyComplianceViewProps(monthlyComplianceAugust).losses[0].detail).toBe("Recorded 0.05741935 bbl · 0.03741935 bbl left to reattribute");
+    expect(toMonthlyComplianceViewProps(monthlyComplianceAugust).losses[0].detail).toBe("From FV2 · Aug 31, 2026 · recorded 0.05741935 bbl · 0.03741935 bbl left to reattribute");
   });
 
   it("humanizes tracked and untracked ingredient stage names", () => {
