@@ -695,7 +695,7 @@ Select **Ask MGR** in the staff header to open chat. On a wider screen it overla
 
 **Reopen a conversation.** Choose **Recent chats** beside **New chat** to return to one of your last 50 conversations in this brewery. Use the start date and time to tell similar titles apart. You’ll see the last 40 text messages and your next question continues that chat. Switching clears unsent text and previews. A past answer cannot confirm a movement; ask for a fresh preview. Wait for a reply or a save to finish before switching. If the chat doesn't open, select **Try again** or **Retry setup** to reopen the same chat.
 
-**Ask.** Ask naturally about inventory or search for an SKU, order, invoice, lot, customer, purchase order, or batch. Ask MGR can look up anything your role can read, except connection and chat-history details. It marks live results with their observation time, and asks a focused follow-up instead of inventing a missing SKU, unit, quantity, location, or lot. Replies are length-limited, do not load images, and show a link as plain text. **Stop response** cancels a reply.
+**Ask.** Ask naturally about inventory or search for an SKU, order, invoice, lot, customer, purchase order, or batch. Ask MGR can look up what your role can read, except connection and chat-history details, live QuickBooks records and sales tax choices, kind-suggestion settings and results, the list of changes waiting for approval, agent activity, and TTB's COLA registry. Most long lists reach it in parts, and it can read past the first part. Some large combined records, such as a big compliance registry, are too large for it to read: open that screen instead. It's told to ask a focused follow-up instead of inventing a missing SKU, unit, quantity, location, or lot. Replies are length-limited, do not load images, and show a link as plain text. **Stop response** cancels a reply.
 
 Press Command-K or Control-K to open chat and focus the message box, Enter to send, and Shift-Enter for a new line. Enter that confirms an input-method candidate (for example Japanese or Chinese) does not send. A message can be up to 4,000 characters; a longer one stays in the box with its character count, and **Send** is unavailable until you shorten it.
 
@@ -2821,7 +2821,9 @@ A calculated limit counts barrels on confirmed, picked and shipped wholesale ord
 
 A user with nothing to read gets no email. If the chosen day's run is missed, the email goes out the next day; nobody gets two in one week. The subject and first line name the customer account, so a buyer with two accounts can tell the emails apart. The digest uses the same sender and delivery worker as order confirmations.
 
-The email shows **Your usual** before pallet rounding. The link says **Review suggested order** when the email lists quantities and **View pre-orders** otherwise. It opens **Pre-order**. Only a new cart fills automatically, using the soonest ship date with available suggestions.
+The email shows **Your usual** before pallet rounding, only for beer in **New this week**. All packages of a batch on a ship date count as new when any of them is new to that customer. Those quantities share the batch's availability and the customer's limit across the new dates. Suggestions for older dates that aren't new don't reduce them, but orders already placed on any date of the batch still count.
+
+The link says **Review suggested order** when the email lists quantities and **View pre-orders** otherwise. It opens **Pre-order**. Only a new cart fills automatically, using the soonest ship date with available suggestions. That can be an older date's suggestions rather than the quantities in the email.
 
 An existing cart stays unchanged, even if it’s empty. Buyers can select **Use suggested quantities** to get suggestions based on what’s in their cart. Pre-order may round quantities up to full pallet layers and adjust them for current availability.
 
@@ -3337,6 +3339,8 @@ To see your connected agents, open **Me → Agents**. With none connected, the p
 
 **Remove** asks you to confirm, then stops the agent at once. To use it again, connect it again. If a removal fails, the page says **That agent could not be removed. Try again.** and the agent stays listed.
 
+If MGR can't check a connected agent's sign-in because of a temporary fault, it tells the agent to try again shortly. You don't need to connect the agent again for that.
+
 If agent access is turned off for your MGR, **Agents** and **Changes to approve** say so. You can still decide changes already waiting. Ask MGR support to turn it on.
 
 ### MGR in a Slack channel [#mgr-in-a-slack-channel]
@@ -3418,6 +3422,8 @@ If your roles no longer allow a change, or the operation is no longer available 
 Only the assigned person can approve or decline a proposal, in their own signed-in MGR session. Normally that is the person who connected the agent; a qualifying Slack request goes to its linked requester instead. Being another Admin or owning the connector does not let you approve someone else's assigned proposal. A change expires after 24 hours, and then nobody can approve it. For 7 days it stays on **Changes to approve** under **Expired**, so you can see what was missed. If you still need the change, ask your agent to propose it again. For a Slack request, choose **Slack** beside the name and ask there. If a detail shows as an unrecognised record, check it before you approve.
 
 Each agent sees only the changes it proposed. One agent can have 50 changes waiting at a brewery, including Slack requests assigned to other reviewers. If an agent repeats a change that is still waiting, it normally gets the same one back. A second one can appear when the first is about to expire, or when the request comes from another Slack thread or goes to another reviewer. Decline the one you do not need. A spot opens when the assigned reviewer approves or declines a change, or when a proposal expires. A very large change is refused, so the agent has to propose it in smaller parts. If you leave a brewery, you can no longer approve or decline the changes waiting there.
+
+Once a change is approved or declined, an agent that proposes it again creates a new one. Check the record before you approve it, so you don't make the change twice by mistake.
 
 Agents cannot propose changes to who has access, or to your QuickBooks, Square or Slack connections. They cannot propose a CSV import either, because its rows cannot be shown on a change to approve; an Admin can use [**Import**](#import).
 
