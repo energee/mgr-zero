@@ -157,7 +157,7 @@ Consent to join the brewery or customer account in an invitation.
 
 | Field | Type | Required |
 | --- | --- | --- |
-| `inviteId` | string | yes |
+| `inviteId` | uuid | yes |
 
 ```bash
 curl -X POST "$MGR_URL/api/command" \
@@ -174,7 +174,7 @@ Approve a change assigned to you and run it now with your permissions
 
 | Field | Type | Required |
 | --- | --- | --- |
-| `proposalId` | string | yes |
+| `proposalId` | uuid | yes |
 | `edits` | record of string or number | no |
 
 ```bash
@@ -245,7 +245,7 @@ Decline a change assigned to you so it never runs
 
 | Field | Type | Required |
 | --- | --- | --- |
-| `proposalId` | string | yes |
+| `proposalId` | uuid | yes |
 
 ```bash
 curl -X POST "$MGR_URL/api/command" \
@@ -296,7 +296,7 @@ One agent session with its steps and the notes the agent left
 
 | Field | Type | Required |
 | --- | --- | --- |
-| `sessionId` | string | yes |
+| `sessionId` | uuid | yes |
 
 ```bash
 curl -X POST "$MGR_URL/api/command" \
@@ -471,7 +471,7 @@ Whether a proposed change is waiting, was approved or declined, and why it faile
 
 | Field | Type | Required |
 | --- | --- | --- |
-| `proposalId` | string | yes |
+| `proposalId` | uuid | yes |
 
 ```bash
 curl -X POST "$MGR_URL/api/command" \
@@ -551,7 +551,7 @@ Invite a person by email to join this brewery's staff with one role; use update_
 
 | Field | Type | Required |
 | --- | --- | --- |
-| `email` | string | yes |
+| `email` | email | yes |
 | `role` | admin or sales or warehouse or brewer or taproom or pricing_manager | yes |
 
 ```bash
@@ -796,7 +796,7 @@ Resend a pending existing-account invitation with the same role (admin); the old
 
 | Field | Type | Required |
 | --- | --- | --- |
-| `inviteId` | string | yes |
+| `inviteId` | uuid | yes |
 
 ```bash
 curl -X POST "$MGR_URL/api/command" \
@@ -847,7 +847,7 @@ Revoke a pending existing-account invitation so it can no longer be accepted; us
 
 | Field | Type | Required |
 | --- | --- | --- |
-| `inviteId` | string | yes |
+| `inviteId` | uuid | yes |
 
 ```bash
 curl -X POST "$MGR_URL/api/command" \

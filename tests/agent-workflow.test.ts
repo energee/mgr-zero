@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
+import { z } from "zod";
 import "@/lib/commands/all";
-import { describeOperation, operationsFor, refuseUnknownFields } from "@/lib/agent/operations";
+import { describeOperation, findOperations, operationsFor, refuseUnknownFields } from "@/lib/agent/operations";
 import { boundToolResult } from "@/lib/chat/agent";
-import type { Ctx } from "@/lib/commands/registry";
+import type { CommandError, Ctx } from "@/lib/commands/registry";
 
 const ctx = (roles: Ctx["roles"], external = true) => ({
   roles, userId: "person", breweryId: "brewery", agent: external ? { clientId: "test" } : undefined,
@@ -101,7 +102,7 @@ describe("record-specific guidance", () => {
     expect(boundToolResult({ connected: true }, { name: "get_qbo_connection", ctx: admin }).workflow).toBeUndefined();
   });
 
-  it("accepts the top-level fields in every agent-visible example, including union variants", () => {
+  it("accepts every field in every agent-visible example, including union variants", () => {
     const operations = operationsFor(ctx(["admin", "sales", "warehouse", "brewer", "taproom"]));
     for (const { name, inputSchema } of operations) {
       const { example } = describeOperation(operations, name);
@@ -114,5 +115,115 @@ describe("record-specific guidance", () => {
     const operations = operationsFor(ctx(["warehouse"]));
     expect(describeOperation(operations, "ship_order")).toMatchObject({ humanApprovalRequired: true, compensation: expect.stringContaining("return_shipment") });
     expect(() => describeOperation(operations, "approve_agent_proposal")).toThrow();
+  });
+
+  it("describes the fields of a list's rows, with their types and which are required", () => {
+    const operations = operationsFor(ctx(["admin"]));
+    const { input } = describeOperation(operations, "create_order");
+    expect(input).toMatchObject({
+      required: expect.arrayContaining(["kind", "fromLocationId", "lines"]),
+      properties: { lines: { type: "array", items: { properties: { skuId: { type: "string", format: "uuid" }, qty: { type: "number" } }, required: ["skuId", "qty"] } } },
+    });
+    // A UUID's pattern is 150 characters that say no more than its format.
+    expect(JSON.stringify(input)).not.toContain("pattern");
+  });
+});
+
+describe("finding an operation", () => {
+  const operations = operationsFor(ctx(["admin"]));
+  it.each([
+    ["create an order for a customer", "create_order"],
+    ["add a customer", "upsert_customer"],
+    ["what is on tap", "list_open_taps"],
+    ["add a vendor", "upsert_vendor"],
+    ["cancel the order", "cancel_order"],
+    ["which invoices are unpaid", "list_invoices"],
+    ["add a location", "create_location"],
+    ["receive a purchase order", "receive_purchase_order"],
+    ["adjust stock", "record_movement"],
+    ["production schedule", "list_batches"],
+    ["list batches", "list_batches"],
+    ["record a loss", "record_cellar_loss"],
+  ])("ranks the match for %j among the first 5", (text, name) => {
+    expect(findOperations(operations, text).slice(0, 5).map(operation => operation.name)).toContain(name);
+  });
+
+  it("matches a plural in a name to the singular", () => {
+    expect(findOperations(operations, "batch").map(operation => operation.name)).toContain("list_batches");
+  });
+
+  it("returns a short list for a search, every name without one, and nothing for no match", () => {
+    expect(findOperations(operations, "order").length).toBe(20);
+    expect(findOperations(operations)).toHaveLength(operations.length);
+    expect(JSON.stringify(findOperations(operations)).length).toBeLessThan(20_000);
+    expect(findOperations(operations, "zzzz")).toEqual([]);
+  });
+});
+
+describe("refusing fields a schema does not know", () => {
+  it("answers a body of junk fields with a short refusal", () => {
+    const junk = Object.fromEntries(Array.from({ length: 5_000 }, (_, index) => [`junk${index}`, 1]));
+    try {
+      refuseUnknownFields("probe", z.object({ id: z.string() }), junk);
+      expect.unreachable();
+    } catch (error) {
+      expect((error as CommandError).issues).toHaveLength(10);
+      expect(JSON.stringify(error).length + (error as CommandError).message.length).toBeLessThan(2_000);
+    }
+  });
+
+  const schema = z.object({
+    id: z.string(), note: z.string().nullable().optional(), extra: z.record(z.string(), z.unknown()).optional(),
+    lines: z.array(z.object({ sku: z.string(), qty: z.number() })).optional(),
+  });
+  const refusal = (input: Record<string, unknown>) => {
+    try { refuseUnknownFields("save", schema, input); } catch (error) { return error; }
+  };
+
+  it("names a misspelled field inside a list, where it sits and what belongs there", () => {
+    expect(refusal({ id: "a", lines: [{ sku: "s", qty: 1 }, { sku: "s", quantity: 1 }] })).toMatchObject({
+      code: "invalid_input", message: "save has no field lines.1.quantity. Its fields are: sku, qty.",
+      issues: [{ path: ["lines", 1, "quantity"], code: "unrecognized_keys" }],
+    });
+  });
+
+  it("leaves free-form records and wrong types to the schema", () => {
+    expect(refusal({ id: "a", extra: { anything: { goes: 1 } } })).toBeUndefined();
+    expect(refusal({ id: { not: "text" }, lines: { sku: "s" } })).toBeUndefined();
+    expect(refusal({ id: "a", lines: null, note: null })).toBeUndefined();
+  });
+});
+
+describe("reading past the first rows of a plain list", () => {
+  const rows = Array.from({ length: 120 }, (_, id) => ({ id }));
+  const query = { name: "list_skus", ctx: ctx(["admin"]) };
+
+  it("reads every row once by following the offset it names", () => {
+    const seen: unknown[] = [];
+    let offset: number | undefined = 0;
+    while (offset !== undefined) {
+      const page = boundToolResult(rows, query, { offset });
+      seen.push(...page.data as unknown[]);
+      offset = "nextOffset" in page ? page.nextOffset : undefined;
+    }
+    expect(seen).toEqual(rows);
+    expect(boundToolResult(rows, query, { offset: 50 })).toMatchObject({ total: 120, returned: 50, nextOffset: 100, message: "Showing rows 51 to 100 of the 120 this request returned. Pass offset 100 to run_query to read on." });
+  });
+
+  it("gives no workflow for the end of a list, which is not the whole queue", () => {
+    const end = boundToolResult([{ status: "waiting" }, { status: "waiting" }], { name: "get_today", ctx: ctx(["admin"]) }, { offset: 1 });
+    expect(end).toMatchObject({ returned: 1, truncated: false });
+    expect(end).not.toHaveProperty("workflow");
+  });
+
+  it("says how to step past a row too large to show", () => {
+    const rows = [{ id: 1 }, { note: "x".repeat(30_000) }, { id: 3 }];
+    expect(boundToolResult(rows, query, { offset: 1 })).toMatchObject({ data: null, nextOffset: 2, message: expect.stringContaining("Pass offset 2") });
+    expect(boundToolResult(rows, query, { offset: 2 })).toMatchObject({ data: [{ id: 3 }], truncated: false });
+  });
+
+  it("says to drop an offset where the result is not a plain list, instead of returning the start again", () => {
+    expect(boundToolResult({ rows: [], nextCursor: null }, query, { offset: 50 })).toMatchObject({ data: null, message: expect.stringContaining("cursor") });
+    expect(boundToolResult({ id: "one" }, query, { offset: 50 })).toMatchObject({ data: null, message: expect.stringContaining("without offset") });
   });
 });
