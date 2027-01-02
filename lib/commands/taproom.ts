@@ -9,10 +9,12 @@
 // keg_deposit_balances. Tap board writes
 // and durable physical counts are implemented below.
 import { z } from "zod";
+import type { QueryData } from "@supabase/supabase-js";
 import { isoDate, cents, completeRows, defineCommand, defineQuery, inChunks, PAGE_SIZE, unwrap, CommandError, type Ctx } from "./registry";
 import { historyInput, readHistory } from "./history";
 import { kegDepositRows, type DepositBalanceRow, type KegBalanceRow } from "@/lib/keg-deposits";
 import { KEG_SIZES, KEG_POOL_KINDS, KEG_EVENT_REASONS } from "@/lib/mgr/enums";
+import { trfNo } from "@/lib/mgr/doc-no";
 
 // The option arrays live in lib/mgr/enums.ts so a "use client" form can read
 // them without importing this module and registering every command in it.
@@ -127,17 +129,39 @@ defineQuery({
   handler: async (ctx, i) => {
     let q = ctx.db.from("keg_events")
       .select("id, pool_id, keg_size, qty, reason, location_id, bin_id, customer_id, shipment_id, at, note, created_at, locations(name), bins(name)", { count: "exact" })
-      .eq("brewery_id", ctx.breweryId).order("at", { ascending: false }).limit(i.limit);
+      .eq("brewery_id", ctx.breweryId).order("at", { ascending: false }).order("id").limit(i.limit);
     if (i.poolId) q = q.eq("pool_id", i.poolId);
     if (i.customerId) q = q.eq("customer_id", i.customerId);
     const [page, balances] = await Promise.all([
-      readHistory(q, { page: i.page, limit: i.limit }),
+      readHistory<QueryData<typeof q>[number]>(q, { page: i.page, limit: i.limit }),
       // One row for every customer, pool and size with an event, including a balance back at zero.
       completeRows("Keg history customers", start => ctx.db.from("keg_customer_balances").select("customer_id", { count: "exact" })
         .eq("brewery_id", ctx.breweryId).order("customer_id").order("pool_id").order("keg_size").range(start, start + PAGE_SIZE - 1)),
     ]);
+    // UUID notes remain receipt lookup keys at rest, including for a rolled-back
+    // app. Resolve only this page's generated transfer notes through tenant RLS.
+    const receiptId = (row: typeof page.rows[number]) => {
+      if (row.reason !== "transferred_out" && row.reason !== "transferred_in") return null;
+      return /^transfer ([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$/.exec(row.note ?? "")?.[1] ?? null;
+    };
+    const ids = [...new Set(page.rows.map(receiptId).filter((id): id is string => id !== null))];
+    const transfers = await inChunks(ids, async chunk => (await unwrap(ctx.db.from("stock_transfers")
+      .select("id, transfer_no, received_at, stock_transfer_lines(keg_pool_id, keg_size, from_bin_id, to_bin_id)")
+      .eq("brewery_id", ctx.breweryId).in("id", chunk).limit(chunk.length))) ?? []);
+    const byId = new Map(transfers.map(transfer => [transfer.id, transfer]));
+    const rows = page.rows.map(row => {
+      const id = receiptId(row);
+      if (!id) return row;
+      const transfer = byId.get(id);
+      const receipt = transfer?.received_at === row.at && !row.customer_id && !row.shipment_id
+        && transfer.stock_transfer_lines.some(line => line.keg_pool_id === row.pool_id && line.keg_size === row.keg_size
+          && (row.reason === "transferred_out" ? line.from_bin_id : line.to_bin_id) === row.bin_id);
+      // An unavailable document must not turn a stored lookup key into a UUID
+      // on screen. Similar free-text notes do not match the reserved key form.
+      return { ...row, note: receipt ? `empty kegs ${trfNo(transfer.transfer_no)}` : "Stock transfer" };
+    });
     // readHistory's cursor follows created_at, but this list is in order of `at`, so only pages are offered.
-    return { ...page, nextCursor: null, customerIds: [...new Set(balances.map(row => row.customer_id))] };
+    return { ...page, rows, nextCursor: null, customerIds: [...new Set(balances.map(row => row.customer_id))] };
   },
 });
 

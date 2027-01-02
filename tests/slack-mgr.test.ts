@@ -106,7 +106,7 @@ describe("Slack proposal ownership", () => {
     await runCommand("consume_chat_link_proof", { proof: proof.proof }, requester);
     const location = await seedLocation(breweryId);
     const bin = { name: "create_bin", input: { locationId: location.id, name: "Pantry" } };
-    return { ...bot, requester, team, bin, linkId: proof.linkId };
+    return { ...bot, requester, team, bin, linkId: proof.linkId, installationId: installation.id };
   }
 
   it.each([null, "full_name", "name"])("routes a routine to the verified sender with %s and commits only as the reviewer", async (nameKey) => {
@@ -151,6 +151,21 @@ describe("Slack proposal ownership", () => {
     const result = await unwrap(ctx.db.rpc("create_agent_proposal", args)) as { id: string };
     expect((await ctx.db.rpc("create_agent_proposal", args)).error?.code).toBe("42501");
     expect(await runCommand("decline_agent_proposal", { proposalId: result.id }, requester)).toEqual({ status: "declined" });
+    expect(await runCommand("list_agent_proposals", {}, requester)).toEqual([]);
+  });
+
+  it("hands back the waiting proposal when the same person would decide it again", async () => {
+    const { ctx, owner, requester, team, bin, pending, installationId } = await linkedThread();
+    const proof = await issueChatLinkProof(admin, installationId, "U2", "owner@slack.example");
+    await runCommand("consume_chat_link_proof", { proof: proof.proof }, owner);
+    await deliver({ user: "U2" }, team);
+    const propose = async () => proposeCommand(ctx, { ...bin, slackMessageId: (await pending())[0].messageId });
+    const first = await propose();
+    expect(await propose()).toEqual({ ...first, alreadyWaiting: true });
+    // A second person in the thread sends the decision to the agent's own person, who is the same Admin here.
+    await deliver({ ts: reply, thread_ts: root, user: "U1", text: "Yes please" }, team);
+    expect(await propose()).toEqual({ ...first, alreadyWaiting: true });
+    expect(await runCommand("list_agent_proposals", {}, owner)).toMatchObject([{ id: first.proposalId }]);
     expect(await runCommand("list_agent_proposals", {}, requester)).toEqual([]);
   });
 

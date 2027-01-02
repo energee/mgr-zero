@@ -80,7 +80,8 @@ async function receivedPerLine(ctx: Ctx, transfer: { id: string; transfer_no: nu
     lines.some(line => line.material_id) ? completeRows("Received materials", start => ctx.db.from("material_movements").select("material_id, bin_id, qty", { count: "exact" })
       .eq("brewery_id", ctx.breweryId).eq("created_at", receivedAt).eq("note", `transfer ${transfer.id}`).order("id").range(start, start + PAGE_SIZE - 1)) : [],
     lines.some(line => line.keg_pool_id) ? completeRows("Received kegs", start => ctx.db.from("keg_events").select("pool_id, keg_size, bin_id, qty", { count: "exact" })
-      .eq("brewery_id", ctx.breweryId).eq("at", receivedAt).eq("note", `empty kegs ${trfNo(transfer.transfer_no)}`).order("id").range(start, start + PAGE_SIZE - 1)) : [],
+      .eq("brewery_id", ctx.breweryId).eq("at", receivedAt).in("reason", ["transferred_out", "transferred_in"])
+      .in("note", [`transfer ${transfer.id}`, `empty kegs ${trfNo(transfer.transfer_no)}`]).order("id").range(start, start + PAGE_SIZE - 1)) : [],
   ]);
   // A transfer is between two locations, so a bin is only ever a source or a destination.
   const left = new Map<string, number>();

@@ -65,7 +65,7 @@ const AUTHENTICATED_RPCS = [
   "reserve_slack_post(uuid,uuid,text,boolean,uuid)",
   "slack_routine_step(uuid,uuid,text,text,text,jsonb,uuid)",
   "decline_agent_proposal(uuid,uuid)",
-  "finish_agent_proposal(uuid,text,text)",
+  "finish_agent_proposal(uuid,text,text,jsonb)",
   "leave_agent_note(uuid,text,text)",
   "list_agent_sessions(uuid,uuid)",
   "record_agent_step(uuid,text,text,integer,uuid,text,text,text,text,uuid)",

@@ -2,6 +2,8 @@
 // approve, decline. A proposal holds a command and its input, so one flow serves
 // every command. Approving runs it through runCommand on the person's session.
 import { z } from "zod";
+import { isUuid } from "@/lib/uuid";
+import type { Json } from "@/lib/supabase/database";
 import { afterResponse } from "./after-response";
 import { isIdField } from "@/lib/mgr/field-vocabulary";
 import { readPublicationOutcome } from "@/lib/mgr/pos-view";
@@ -30,14 +32,14 @@ const shownStatus = ({ status, expires_at }: ProposalRow) =>
 
 defineQuery({
   name: "get_proposal_status",
-  description: "Whether a proposed change is waiting, was approved or declined, and why it failed if it did",
+  description: "Whether a proposed change is waiting, was approved or declined, the record ids its result held (recordIds), and why it failed if it did",
   input: z.object({ proposalId }),
   roles: STAFF_ROLES,
   handler: async (ctx, { proposalId: id }) => {
-    const row = await unwrap(ctx.db.from("agent_proposals").select("command, input, edits, client_id, status, failure, created_at, expires_at, slack_channel, slack_thread_ts, slack_requester_name, slack_agent_name").eq("id", id).eq("brewery_id", ctx.breweryId).maybeSingle());
+    const row = await unwrap(ctx.db.from("agent_proposals").select("command, input, edits, client_id, status, failure, record_ids, created_at, expires_at, slack_channel, slack_thread_ts, slack_requester_name, slack_agent_name").eq("id", id).eq("brewery_id", ctx.breweryId).maybeSingle());
     if (!row) throw new CommandError("No such proposal.", 404, "not_found");
     return {
-      command: row.command, input: row.input, edits: row.edits, clientId: row.client_id, status: shownStatus(row), failure: row.failure, createdAt: row.created_at, expiresAt: row.expires_at,
+      command: row.command, input: row.input, edits: row.edits, clientId: row.client_id, status: shownStatus(row), failure: row.failure, recordIds: row.record_ids, createdAt: row.created_at, expiresAt: row.expires_at,
       slackChannel: row.slack_channel, slackThreadTs: row.slack_thread_ts, slackRequesterName: row.slack_requester_name, slackAgentName: row.slack_agent_name,
     };
   },
@@ -83,6 +85,26 @@ function tellSlackSoon(ctx: Ctx, id: string, outcome: string) {
     .catch(() => console.warn("slack_proposal_outcome_failed")));
 }
 
+/** A command's result with everything but its record ids removed, for the agent that proposed it. A
+ *  reviewer may see more than that agent's person, so no other value is kept. Names and nesting stay, so
+ *  `{ batch: { id, name } }` becomes `{ batch: { id } }`. A bare id becomes `{ id }`. */
+export function recordIdsIn(result: unknown): Json | undefined {
+  return typeof result === "string" ? idsWithin({ id: result }) : idsWithin(result);
+}
+
+function idsWithin(value: unknown, namedAsId = false): Json | undefined {
+  if (typeof value === "string") return namedAsId && isUuid(value) ? value : undefined;
+  if (typeof value !== "object" || value === null) return undefined;
+  if (Array.isArray(value)) {
+    const items = value.map(item => idsWithin(item, namedAsId)).filter(item => item !== undefined);
+    return items.length ? items : undefined;
+  }
+  const fields = Object.entries(value)
+    .map(([name, field]) => [name, idsWithin(field, /(^i|_i|I)ds?$/.test(name))] as const)
+    .filter(([, field]) => field !== undefined);
+  return fields.length ? Object.fromEntries(fields) : undefined;
+}
+
 defineCommand({
   name: "approve_agent_proposal",
   description: "Approve a change assigned to you and run it now with your permissions",
@@ -99,9 +121,11 @@ defineCommand({
     const changed = edits && Object.keys(edits).length ? edits : undefined;
     if (changed) await checkEdits(ctx, id, changed);
     const proposal = await unwrap(ctx.db.rpc("begin_agent_proposal", { p_brewery: ctx.breweryId, p_proposal: id, p_edits: changed })) as { command: string; input: unknown; requestId: string };
+    let recordIds: Json | undefined;
     try {
       if (!isProposable(proposal.command)) throw new CommandError("Agents cannot propose this change.", 403, "agent_not_allowed");
       const result = await runCommand(proposal.command, proposal.input, ctx, { requestId: proposal.requestId, correlationId: execution.correlationId });
+      recordIds = recordIdsIn(result);
       // Provider commands can return a durable negative result without throwing.
       const publication = readPublicationOutcome(result);
       if (publication && publication.status !== "succeeded") {
@@ -118,7 +142,7 @@ defineCommand({
       tellSlackSoon(ctx, id, "Didn’t go through");
       return { status: "failed", failure: error.message };
     }
-    await unwrap(ctx.db.rpc("finish_agent_proposal", { p_proposal: id, p_status: "committed" }));
+    await unwrap(ctx.db.rpc("finish_agent_proposal", { p_proposal: id, p_status: "committed", p_record_ids: recordIds }));
     // The announcement holds the agent's values, so say when the person changed one.
     tellSlackSoon(ctx, id, changed ? "Done, with changes made in MGR" : "Done");
     return { status: "committed" };
