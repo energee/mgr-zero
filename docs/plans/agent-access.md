@@ -127,6 +127,12 @@ to Supabase. `.agents/ARCHITECTURE.md` (iron rule 3) lists them.
   a new query that does this, so that class is closed by default. Plain database
   reads stay open by default, because roles already limit them (Q4).
 
+- The token is checked once per request and the identity travels in
+  `AuthInfo.extra`. `requireAgent` answers 503 when that check could not run,
+  because a 401 makes the client ask its person to sign in again (2027-01-01).
+- A plain list a tool shortens is read on with `offset`. This re-reads the whole
+  list each time, so a list query needs an order with no ties.
+
 ### Phase 3 — Every write, as a proposal a person approves
 
 - A token can call `create_agent_proposal` directly with any command name, so the
@@ -159,6 +165,13 @@ to Supabase. `.agents/ARCHITECTURE.md` (iron rule 3) lists them.
   `agent_proposals.edits` sits beside the agent's `input`, the command runs with
   `input || edits`, and `get_proposal_status` returns the edits so the agent can see
   what ran.
+- Proposing the same change again while it waits returns the waiting proposal
+  (2027-01-01), so a retry does not add a card. Another Slack thread or reviewer, or a card
+  with under five minutes left, still gets a new one. Once decided,
+  the same input is a new proposal, because a person may want the change twice.
+- `agent_proposals.record_ids` holds only the ids in a committed command's result. The
+  reviewer of a Slack proposal may see more than the agent's own person, so the rest
+  of the result is never stored.
 - Hardening after the 2026-12-11 security review
   (`20261211210000_proposal_audit_hardening.sql`): `decided_at` records the decision;
   begin, decline and finish require current staff membership; an agent token reads

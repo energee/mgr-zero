@@ -65,7 +65,6 @@
     "tests/chat-slack-client.test.ts": 3315,
     "tests/chat-slack-renderer.test.ts": 146,
     "tests/chat-state-adapter.test.ts": 246,
-    "tests/chat-state-tls.test.ts": 179,
     "tests/chat-webhook.test.ts": 754,
     "tests/claude-guard.test.ts": 308,
     "tests/cola-details.test.ts": 4927,

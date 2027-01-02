@@ -12,11 +12,17 @@ const definition = (node: $ZodType) => (node as $ZodTypes)._zod.def;
 export type ApiField = { name: string; type: string; required: boolean };
 
 /** The format a string or number check pins down: "uuid", "date", "safeint", … */
-const formats = (node: $ZodType): string[] =>
-  (node._zod.def.checks ?? []).map(c => {
-    const def = c._zod.def;
-    return "format" in def && typeof def.format === "string" ? def.format : def.check;
-  });
+const formats = (node: $ZodType): string[] => {
+  const own = node._zod.def;
+  return [
+    // z.uuid() carries its format itself; z.string().uuid() carries a check.
+    ...("format" in own && typeof own.format === "string" ? [own.format] : []),
+    ...(own.checks ?? []).map(c => {
+      const def = c._zod.def;
+      return "format" in def && typeof def.format === "string" ? def.format : def.check;
+    }),
+  ];
+};
 
 // Wrappers that change how a field may be omitted or emptied but not its shape.
 // They nest — `z.object({…}).nullable().optional()` is optional→nullable→object,
@@ -57,6 +63,8 @@ function baseLabel(node: $ZodType): string {
     case "string":
       if (format.includes("uuid")) return "uuid";
       if (format.includes("date")) return "date (YYYY-MM-DD)";
+      if (format.includes("datetime")) return "timestamp (ISO 8601)";
+      if (format.includes("email")) return "email";
       if (format.includes("length_equals")) return "string, fixed length";
       return "string";
     case "number":

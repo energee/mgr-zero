@@ -25,7 +25,7 @@ export function insertMovement(ctx: Ctx, input: z.infer<typeof movementInput>, e
 }
 
 defineCommand({
-  name: "record_movement", description: "Append a staff-entered inventory movement (immutable; corrections are reversals); depletion names a saleChannelId, which no other supported type may carry; an adjustment counted on an earlier day takes countedOn",
+  name: "record_movement", description: "Adjust stock, or record beer lost, broken or sampled, by appending one inventory movement (immutable; corrections are reversals); depletion names a saleChannelId, which no other supported type may carry; an adjustment counted on an earlier day takes countedOn",
   compensation: "Reverse with reverse_inventory_movement for a standalone adjustment, loss, depletion, destruction, sample or festival removal; other types cannot be reversed.",
   input: movementInput, roles: ["admin", "warehouse"],
   risk: "append_only", requiresConfirmation: true,
