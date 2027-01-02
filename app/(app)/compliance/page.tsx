@@ -20,13 +20,13 @@ import { runPageQuery as runCommand } from "@/lib/mgr/page-query";
 import "@/lib/commands/all";
 import { cadenceOf, firstPeriodFrom, JURISDICTION, listedPeriods, overlapsRange, periodKey, periodOver, periodRange, type Cadence } from "@/lib/compliance-period";
 import { noLotMatch, noPeriodsYet, periodRow } from "@/lib/mgr/compliance-months-view";
-import { listParams } from "@/lib/mgr/list-params";
+import { listParams, searchQuery } from "@/lib/mgr/list-params";
 import { navTitle } from "@/lib/mgr/nav";
 
 export const metadata = { title: navTitle("/compliance") };
 
 const CADENCES: [Cadence, string][] = [["month", "Monthly"], ["quarter", "Quarterly"], ["year", "Annual"]];
-const complianceParams = z.object({ cadence: z.string().catch(""), month: z.string().catch(""), q: z.string().trim().max(100).catch("") });
+const complianceParams = z.object({ cadence: z.string().catch(""), month: z.string().catch(""), q: searchQuery });
 
 export default async function CompliancePage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const { params: { cadence: asked, month, q } } = listParams(complianceParams, await searchParams);
