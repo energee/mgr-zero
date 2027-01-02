@@ -136,7 +136,8 @@ defineQuery({
 });
 
 /** A Work row's sort text: the brewery's day it is due, then its time when it has one; undated rows sort last.
- *  Today rows carry a UTC time and the others a plain day, which do not compare as they are. */
+ *  Today rows carry a UTC time and the others a plain day, which do not compare as they are.
+ *  In one day, plain days lead. */
 function dueKey(dueAt: string | null, timeZone: string): string {
   if (!dueAt) return "9999";
   const isPlainDay = dueAt.length === "YYYY-MM-DD".length;

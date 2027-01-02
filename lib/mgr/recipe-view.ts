@@ -570,7 +570,7 @@ function percentRange(fractions: number[]): string {
  *  Efficiency follows the mash, so it is read from every batch on the shown copy's grain bill, whichever recipe or copy
  *  brewed it; undefined under two such batches. Attenuation follows the yeast, so it is read from the shown copy's own
  *  batches, and is left out under two values. When every batch counted is the shown copy's own, the line is one
- *  sentence ("2 batches: efficiency …; attenuation …."), or two when the counts differ; otherwise it names the grain bill, then this recipe. */
+ *  sentence ("2 batches: efficiency …; attenuation …."), or two when the batches differ; otherwise it names the grain bill, then this recipe. */
 export function outcomeSummary(outcomes: RecipeOutcome[], shown: OutcomeBasis): string | undefined {
   const closed = outcomes.filter((o) => o.closed);
   const isOwn = (o: RecipeOutcome) => o.recipeName === undefined && o.version === shown.version;
@@ -581,7 +581,9 @@ export function outcomeSummary(outcomes: RecipeOutcome[], shown: OutcomeBasis): 
   const attenuation = batchCount(fermented) >= 2 ? `attenuation ${percentRange(fermented.map((o) => o.apparentAttenuation!))} against ${wholePercent(shown.assumedAttenuation)} assumed` : "";
   const batches = (rows: RecipeOutcome[]) => plural(batchCount(rows), "batch", "batches");
   if (mash.every(isOwn)) {
-    const attenuationLead = batchCount(mash) === batchCount(fermented) ? "; " : `. ${batches(fermented)}: `;
+    const eitherCount = batchCount([...mash, ...fermented]);
+    const sameBatches = batchCount(mash) === eitherCount && batchCount(fermented) === eitherCount;
+    const attenuationLead = sameBatches ? "; " : `. ${batches(fermented)}: `;
     return `${batches(mash)}: ${efficiency}${attenuation && attenuationLead + attenuation}.`;
   }
   // Two recipes of one name count as one, as they read in the table.
