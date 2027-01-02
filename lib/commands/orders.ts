@@ -475,7 +475,7 @@ defineQuery({
   handler: (ctx, i) => {
     let q = ctx.db.from("invoice_questions").select("*, invoices(invoice_no), customers(name)").eq("brewery_id", ctx.breweryId);
     if (i.invoiceId) q = q.eq("invoice_id", i.invoiceId);
-    return unwrap(q.order("answered_at", { ascending: true, nullsFirst: true }).order("created_at", { ascending: false }));
+    return unwrap(q.order("answered_at", { ascending: true, nullsFirst: true }).order("created_at", { ascending: false }).order("id"));
   },
 });
 

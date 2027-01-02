@@ -51,7 +51,7 @@ vi.mock("@/lib/supabase/server", () => ({
         let rows = [...(tables[table] ?? [])];
         let error: { message: string; code: string } | null = null;
         const query = {
-          select: () => query, in: () => query, order: () => query, limit: () => query, returns: () => query,
+          select: () => query, in: () => query, order: () => query, limit: () => query, range: () => query, returns: () => query,
           eq(column: string, value: unknown) {
             read.eq.push([column, value]);
             if (column.endsWith("_id") && !uuid.test(String(value))) error = { message: "invalid input syntax for type uuid", code: "22P02" };
@@ -59,8 +59,8 @@ vi.mock("@/lib/supabase/server", () => ({
             return query;
           },
           maybeSingle: () => hanging.has(table) ? new Promise(() => {}) : Promise.resolve({ data: error ? null : rows[0] ?? null, error }),
-          then: (resolve: (value: { data: unknown[] | null; error: typeof error }) => unknown) =>
-            hanging.has(table) ? new Promise(() => {}) : Promise.resolve(resolve({ data: error ? null : rows, error })),
+          then: (resolve: (value: { data: unknown[] | null; count: number; error: typeof error }) => unknown) =>
+            hanging.has(table) ? new Promise(() => {}) : Promise.resolve(resolve({ data: error ? null : rows, count: rows.length, error })),
         };
         return query;
       },
@@ -168,15 +168,19 @@ describe("command route context (#759)", () => {
 // membership read do not need each other's answer, so one wait covers both.
 describe("POST /api/command rate-limit check", () => {
   const STRANGER_BREWERY = "00000000-0000-4000-8000-000000000009";
-  const post = (breweryId: string) => POST(new Request("http://localhost/api/command", {
+  const post = (breweryId: string, input: object = {}) => POST(new Request("http://localhost/api/command", {
     method: "POST", headers: { "content-type": "application/json" },
-    body: JSON.stringify({ breweryId, name: "list_brands", input: {} }),
+    body: JSON.stringify({ breweryId, name: "list_brands", input }),
   }));
 
   it("starts without waiting for the membership read", async () => {
     hanging.add("brewery_users");
     void post(BREWERY);
     await vi.waitFor(() => expect(rpcs).toEqual(["consume_command_admission"]));
+  });
+
+  it("lets MGR's own pages send a field the operation does not take", async () => {
+    expect((await post(BREWERY, { formOnly: true })).status).toBe(200);
   });
 
   // The membership refusal is what the caller was told before, so it still

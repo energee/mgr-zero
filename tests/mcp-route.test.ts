@@ -382,10 +382,8 @@ describe("/api/mcp", () => {
   it("describes an operation's input, with an example", async () => {
     const { body } = await tool(token, "describe_operation", { name: "get_today" });
     expect(body.description).toContain("Role-filtered work");
-    expect(body.fields).toEqual(expect.arrayContaining([
-      { name: "now", type: expect.any(String), required: false },
-      { name: "occupancyId", type: "uuid", required: false },
-    ]));
+    expect(body.input.properties).toMatchObject({ now: { format: "date-time" }, occupancyId: { format: "uuid" } });
+    expect(body.input).not.toHaveProperty("required");
     expect(body.example).toEqual({});
   });
 

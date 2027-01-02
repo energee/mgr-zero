@@ -13,17 +13,27 @@ function isHistoryPage(value: unknown): value is HistoryPage<HistoryRow> {
   return typeof value === "object" && value !== null && "nextCursor" in value && "rows" in value && Array.isArray(value.rows);
 }
 
-export function boundToolResult(data: unknown, query?: { name: string; ctx: Ctx }, reservedChars = 0) {
+/** Every tool that runs a query takes this, because boundToolResult tells the model to send it. */
+export const rowOffset = z.number().int().nonnegative().optional()
+  .describe("Skip this many rows of a plain list, to read on after a shortened result. Use the nextOffset it gave");
+
+/** Fits a query's result in what a model can read, and says how to read the rest. */
+export function boundToolResult(data: unknown, query?: { name: string; ctx: Ctx }, { reservedChars = 0, offset = 0 } = {}) {
   const budget = MAX_RESULT_CHARS - reservedChars;
   const observedAt = new Date().toISOString();
   const page = isHistoryPage(data) ? data : null;
-  const rows = page ? page.rows : Array.isArray(data) ? data : null;
+  const list = Array.isArray(data) ? data : null;
+  if (offset && !list) {
+    return { data: null, returned: 0, truncated: true, workflow: undefined,
+      message: `Ask again without offset: ${page ? "this list pages with cursor" : "this result is not a list"}.` };
+  }
+  const rows = page?.rows ?? list?.slice(offset);
   if (!rows || rows.length <= MAX_ROWS) {
-    const complete = { data, returned: rows?.length, truncated: false, observedAt };
+    const complete = { data: offset ? rows : data, returned: rows?.length, truncated: false, observedAt };
     const size = JSON.stringify(complete).length;
     if (size <= budget) {
-      const workflow = query && queryWorkflow(query.ctx, query.name, data);
       // Guidance must not displace readable data or describe a partial queue.
+      const workflow = !offset && query && queryWorkflow(query.ctx, query.name, data);
       return { ...complete, ...(workflow && size + ',"workflow":'.length + JSON.stringify(workflow).length <= budget && { workflow }) };
     }
   }
@@ -44,11 +54,16 @@ export function boundToolResult(data: unknown, query?: { name: string; ctx: Ctx 
           data: { ...page, rows: kept, nextCursor: historyCursor(page.rows[returned - 1]) },
           message: `Showing the first ${returned} rows. Pass nextCursor as cursor, without page, to read on.`,
         } : {
-          data: kept, total: rows.length,
-          message: `Showing the first ${returned} of ${rows.length} rows returned by this request. Filter, or use a smaller limit and restart at page 1 if supported.`,
+          data: kept, total: offset + rows.length, nextOffset: offset + returned,
+          message: `Showing rows ${offset + 1} to ${offset + returned} of ${offset + rows.length}. Pass offset ${offset + returned} to run_query to read on.`,
         }),
       };
       if (JSON.stringify(result).length <= budget) return result;
+    }
+    if (list && rows.length) {
+      const nextOffset = offset + 1;
+      return { data: null, returned: 0, truncated: true, workflow: undefined, nextOffset,
+        message: `Row ${nextOffset} is too large to show. Narrow the request before trying again. Pass offset ${nextOffset} to run_query to skip it.` };
     }
   }
   return { data: null, returned: 0, truncated: true, message: "Narrow the request before trying again.", workflow: undefined };
@@ -79,14 +94,15 @@ export function createComposerTools(ctx: Ctx, conversationId: string, onProposal
       inputSchema: z.object({
         name: z.string().describe("The query to run"),
         input: z.record(z.string(), z.unknown()).optional().describe("The query's input"),
+        offset: rowOffset,
       }),
-      execute: async ({ name, input }) => {
+      execute: async ({ name, input, offset }) => {
         // This context has no ctx.agent, so runCommand would run a write or a hidden read. This list is the guard.
         if (!operations.some(operation => operation.name === name && operation.kind === "query")) {
           throw new CommandError(`Ask MGR cannot run ${name}`, 403, "agent_not_allowed");
         }
         await requireAdmission(ctx.db);
-        return boundToolResult(await runModelQuery(ctx, name, input), { name, ctx });
+        return boundToolResult(await runModelQuery(ctx, name, input), { name, ctx }, { offset });
       },
     }),
     ...Object.fromEntries(writes.map((definition) => [definition.name, tool({

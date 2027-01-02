@@ -208,6 +208,14 @@ describe("POST /api/command bearer auth", () => {
     expect(json.error.code).toBe("invalid_request");
   });
 
+  it("refuses a misspelled field from an integration, before the command runs", async () => {
+    executionHandler.mockClear();
+    const res = await POST(commandReq({ breweryId, name: "execution_metadata_probe", input: { nmae: "x" }, requestId: randomUUID() }, adminToken));
+    expect(res.status).toBe(400);
+    expect(await res.json()).toMatchObject({ error: { code: "invalid_input", issues: [{ path: ["nmae"], code: "unrecognized_keys" }] } });
+    expect(executionHandler).not.toHaveBeenCalled();
+  });
+
   it("rejects an oversized command before authentication or dispatch", async () => {
     executionHandler.mockClear();
     const prefix = JSON.stringify({ breweryId, name: "execution_metadata_probe", input: {}, requestId: randomUUID() });
@@ -397,7 +405,7 @@ describe("POST /api/command bearer auth", () => {
     const res = await POST(commandReq({
       breweryId,
       name: "upsert_brand",
-      input: { name: "Nope" },
+      input: { name: "Nope", misspelled: true },
       requestId: randomUUID(),
     }, warehouseToken));
     const json = await res.json();

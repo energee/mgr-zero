@@ -1,13 +1,14 @@
 // lib/agent/operations.ts — what a model can discover in MGR. MCP and Ask MGR both use
 // this, so an operation reaches them by being registered, never by being listed here.
+import { z } from "zod";
 import { canRun, CommandError, getCommandDefinition, listTools, runCommand, type Ctx, type OperationCtx } from "@/lib/commands/registry";
-import { fieldsOf, leafFields, sampleInput } from "@/lib/mgr/api-schema";
+import { leafFields, sampleInput } from "@/lib/mgr/api-schema";
 import { fieldMeaning } from "@/lib/mgr/field-vocabulary";
 
 type Operation = ReturnType<typeof listTools>[number];
 
-export const FIND_OPERATIONS = "List what you can read or propose, optionally matching words in the name or description.";
-export const DESCRIBE_OPERATION = "Explain one operation: what it does, what each input field means, and an example input.";
+export const FIND_OPERATIONS = "Find what you can read or propose. With words, the 20 closest matches, best first. Without, the name of every operation.";
+export const DESCRIBE_OPERATION = "Explain one operation: what it does, its input as JSON Schema, what each field means, and an example input.";
 
 /** Discovery and record-specific hints share the same visibility boundary. */
 export function visibleOperation(ctx: OperationCtx, tool: { name: string; scope: string; agentHidden?: boolean }) {
@@ -19,16 +20,26 @@ export function operationsFor(ctx: OperationCtx): Operation[] {
   return listTools().filter(tool => visibleOperation(ctx, tool));
 }
 
-/** Ordinary clients can send extra fields. A model must know if its filter or proposed change would be dropped. */
-export function refuseUnknownFields(name: string, schema: Operation["inputSchema"], input: Record<string, unknown>) {
-  const keys = Object.keys(input);
-  if (!keys.length) return;
-  const known = fieldsOf(schema).map(field => field.name);
-  const unknown = keys.filter(key => !known.includes(key));
-  if (!unknown.length) return;
-  const message = `${name} has no field ${unknown.join(", ")}. Its fields are: ${known.join(", ") || "none"}.`;
-  throw new CommandError(message, 400, "invalid_input",
-    unknown.map(field => ({ path: [field], code: "unrecognized_keys", message })));
+/** A schema would drop a field it does not know without a word, so a misspelled filter or value would vanish.
+ * This refuses them by name instead, at any depth. */
+export function refuseUnknownFields(name: string, schema: Operation["inputSchema"], input: unknown) {
+  checkFields(name, leafFields(schema).map(leaf => leaf.path), input, []);
+}
+
+/** `known` holds the path from here to each value the schema takes; a `*` step stands for each item of a list. */
+function checkFields(name: string, known: string[][], value: unknown, at: (string | number)[]) {
+  const below = (step: string) => known.filter(([first]) => first === step).map(([, ...rest]) => rest);
+  const isList = known.some(([first]) => first === "*");
+  // A record's keys are free, and parsing refuses a list or object where the other belongs.
+  if (typeof value !== "object" || value === null || known.some(path => path.length === 0) || Array.isArray(value) !== isList) return;
+  if (Array.isArray(value)) return value.forEach((item, index) => checkFields(name, below("*"), item, [...at, index]));
+  const fields = [...new Set(known.map(([first]) => first))];
+  const unknown = Object.keys(value).filter(key => !fields.includes(key)).map(key => [...at, key]);
+  if (unknown.length) {
+    const message = `${name} has no field ${unknown.map(path => path.join(".")).join(", ")}. Its fields are: ${fields.join(", ") || "none"}.`;
+    throw new CommandError(message, 400, "invalid_input", unknown.map(path => ({ path, code: "unrecognized_keys", message })));
+  }
+  for (const [key, child] of Object.entries(value)) checkFields(name, below(key), child, [...at, key]);
 }
 
 /** Only name fields for visible queries. Leave hidden operations and writes to the normal refusal. */
@@ -40,12 +51,35 @@ export function runModelQuery(ctx: Ctx, name: string, input: Record<string, unkn
   return runCommand(name, input, ctx);
 }
 
+const MAX_MATCHES = 20;
+
+/** The distinct words of a text, with plurals made singular so "invoices" matches "invoice". */
+function wordsOf(text: string) {
+  const words = text.toLowerCase().match(/[a-z0-9]+/g) ?? [];
+  return new Set(words.map(word => word.replace(/ies$/, "y").replace(/(ch|sh|ss|x)es$/, "$1").replace(/(?<!s)s$/, "")));
+}
+
+/** Operations that share words with `text`, best first. A word counts for more when few operations
+ * use it, so "a" and "the" count for little, and three times as much in the name as in the description. A tie goes to the shorter name. */
 export function findOperations(operations: Operation[], text?: string) {
-  const words = text?.toLowerCase().split(/\s+/).filter(Boolean) ?? [];
-  // Not boundToolResult: its row cap is for data, and would hide operations from the model.
-  return operations
-    .filter(({ name, description }) => words.every(word => `${name} ${description}`.toLowerCase().includes(word)))
-    .map(({ name, description, kind }) => ({ name, description, kind }));
+  // Every description together is about 90,000 characters, so the full list is names only.
+  if (!text?.trim()) return operations.map(({ name, kind }) => ({ name, kind }));
+  const indexed = operations.map(operation => ({ operation, name: wordsOf(operation.name), description: wordsOf(operation.description), score: 0 }));
+  for (const word of wordsOf(text)) {
+    const matches = indexed.filter(({ name, description }) => name.has(word) || description.has(word));
+    const rarity = Math.log(1 + operations.length / matches.length);
+    for (const match of matches) match.score += rarity * (match.name.has(word) ? 3 : 1);
+  }
+  return indexed.filter(({ score }) => score > 0).sort((a, b) => b.score - a.score || a.name.size - b.name.size).slice(0, MAX_MATCHES)
+    .map(({ operation: { name, description, kind } }) => ({ name, description, kind }));
+}
+
+/** An operation's input as JSON Schema. A field with a format drops its pattern, a long regex that says the same. */
+function inputJsonSchema(schema: Operation["inputSchema"]) {
+  return z.toJSONSchema(schema, {
+    io: "input", unrepresentable: "any",
+    override: ({ jsonSchema }) => { if (jsonSchema.format) delete jsonSchema.pattern; },
+  });
 }
 
 export function describeOperation(operations: Operation[], name: string) {
@@ -54,7 +88,7 @@ export function describeOperation(operations: Operation[], name: string) {
   return {
     name,
     description: operation.description,
-    fields: fieldsOf(operation.inputSchema),
+    input: inputJsonSchema(operation.inputSchema),
     meanings: Object.fromEntries(leafFields(operation.inputSchema).map(field => [field.name, fieldMeaning(field)])),
     example: sampleInput(operation.inputSchema),
     ...(operation.kind === "command" && {

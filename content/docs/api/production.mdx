@@ -487,7 +487,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `query` · admin, brewer
 
-Unfinished batches by planned date, soonest first for plans alone (open: false), newest first otherwise. Includes brand, recipe, current vessels and knockout_bbl (the sum of the latest revision of each brew turn, null without a brew record). For brewed, unclosed batches, readings adds each open occupancy's latest reading, its last two gravity readings (recent_gravity, newest first), the gravity its ABV so far is measured to (current_gravity: its own newest gravity reading, or, when it has none, the batch's newest from before beer last came into the occupancy, preferring one taken in the occupancy it came from; null otherwise), and the batch's first gravity reading (og_reading, null when it has none). Use list_batch_history for completed or cancelled batches.
+The production schedule: unfinished batches by planned date, soonest first for plans alone (open: false), newest first otherwise. Includes brand, recipe, current vessels and knockout_bbl (the sum of the latest revision of each brew turn, null without a brew record). For brewed, unclosed batches, readings adds each open occupancy's latest reading, its last two gravity readings (recent_gravity, newest first), the gravity its ABV so far is measured to (current_gravity: its own newest gravity reading, or, when it has none, the batch's newest from before beer last came into the occupancy, preferring one taken in the occupancy it came from; null otherwise), and the batch's first gravity reading (og_reading, null when it has none). Use list_batch_history for completed or cancelled batches.
 
 | Field | Type | Required |
 | --- | --- | --- |
@@ -668,7 +668,7 @@ Log one timestamped fermentation reading against an open occupancy, a brewed bat
 
 | Field | Type | Required |
 | --- | --- | --- |
-| `at` | string | yes |
+| `at` | timestamp (ISO 8601) | yes |
 | `occupancyId` | uuid | no |
 | `batchId` | uuid | no |
 | `tempF` | number | no |

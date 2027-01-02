@@ -333,7 +333,7 @@ Role-filtered work that is assigned, due, or overdue right now (submitted orders
 
 | Field | Type | Required |
 | --- | --- | --- |
-| `now` | string | no |
+| `now` | timestamp (ISO 8601) | no |
 | `occupancyId` | uuid | no |
 | `readingsOnly` | boolean | no |
 
@@ -530,7 +530,7 @@ Delay one personal chat reminder for up to seven days; Today due state is unchan
 | Field | Type | Required |
 | --- | --- | --- |
 | `deliveryId` | uuid | yes |
-| `until` | string | yes |
+| `until` | timestamp (ISO 8601) | yes |
 
 ```bash
 curl -X POST "$MGR_URL/api/command" \

@@ -81,6 +81,16 @@ describe("Slack Claude tool loop", () => {
     ]);
   });
 
+  it("reads on through a long list from the offset the last result gave", async () => {
+    const read = (id: string, offset?: number) => [toolUse("run_query", { name: "get_stock", input: { sku: "hazy" }, offset }, id)];
+    const run = setup([read("first"), read("second", 50), [toolUse("mark_slack_message_handled")]]);
+    const stock = Array.from({ length: 60 }, (_, id) => ({ id }));
+    await runSlackClaude({ ...run.options, call: async name => name === "run_query" ? stock : { ok: true } });
+    const messages = run.requests[2].body.messages as { content: { content: string }[] }[];
+    expect(JSON.parse(messages[2].content[0].content)).toMatchObject({ returned: 50, nextOffset: 50 });
+    expect(JSON.parse(messages[4].content[0].content)).toMatchObject({ data: stock.slice(50), truncated: false });
+  });
+
   it("reads, proposes, replies once and handles the batch without committing", async () => {
     const run = setup([
       [toolUse("react_to_slack_message", { emoji: "eyes" })],
