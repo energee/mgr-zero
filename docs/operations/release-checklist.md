@@ -70,6 +70,9 @@ parents' declared ranges. They add no dependencies or overrides and preserve bot
 
 The HTML utilities adopt parse5 8 upstream, so no major-version override is needed.
 Retest malformed assistant HTML as well as ordinary markdown when updating them.
+Axios 1.23.0 now requires `follow-redirects` `^1.16.2`, meeting the upstream-floor
+condition for removing that pin. This repair preserves it as requested; removal
+requires the owner's approval.
 
 Re-review reachability before any of these. If a vulnerable API becomes
 reachable, patch or remove that path before enabling it.
