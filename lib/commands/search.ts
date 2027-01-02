@@ -213,7 +213,7 @@ function orderState(r: Row) {
 
 // The exact read is separate so a full page of text matches cannot hide it.
 function withExact<T extends Row>(exact: T[], matches: T[]) {
-  return exact.length ? [exact[0], ...matches.filter(r => r.id !== exact[0].id)] : matches;
+  return [...new Map([...exact, ...matches].map(r => [r.id, r])).values()];
 }
 
 function rankHits(a: SearchHit, b: SearchHit) {
@@ -225,7 +225,7 @@ function rankHits(a: SearchHit, b: SearchHit) {
 
 defineQuery({
   name: "search_entities",
-  description: "Search SKUs, orders, invoices, lots, material lots, customers, purchase orders, batches, packaging runs, transfers, routes, recipes, vessels, vendors, ship-tos, materials, keg pools, bins, state licenses and water profiles. Match name prefixes, then names and permitted aliases in which every typed word starts a word, in any order; customer aliases, SKU brand aliases, recipe and batch brand names and aliases, and recipe names on batches without a brand are included. Document numbers (ORD-, INV-, CM-, PO-, B-, RUN-, TRF-) match exactly; customer PO numbers on orders, finished-lot codes and license numbers match prefixes. Supplier-lot codes and material names also match text anywhere after the prefix pass. A bare number matches every numbered kind. Return at most 25 unique records: exact document numbers and lot codes first, prefix matches next, then word-start and supplier-lot contains matches marked wordMatch; alphabetical within each group except batches, newest first. Kinds without a detail page link to their list page; RLS decides the rows, kinds only narrow, and kinds whose page the caller's role cannot open are skipped",
+  description: "Search SKUs, orders, invoices, lots, material lots, customers, purchase orders, batches, packaging runs, transfers, routes, recipes, vessels, vendors, ship-tos, materials, keg pools, bins, state licenses and water profiles. Match name prefixes, then names and permitted aliases in which every typed word starts a word, in any order; customer aliases, SKU brand aliases, recipe and batch brand names and aliases, and recipe names on batches without a brand are included. Document numbers (ORD-, INV-, CM-, PO-, B-, RUN-, TRF-) match exactly; invoices and credit memos share one number series, so INV- and CM- each find either; customer PO numbers on orders, finished-lot codes and license numbers match prefixes. Supplier-lot codes and material names also match text anywhere after the prefix pass. A bare number matches every numbered kind. Return at most 25 unique records: exact document numbers and lot codes first, prefix matches next, then word-start and supplier-lot contains matches marked wordMatch; alphabetical within each group except batches, newest first. Kinds without a detail page link to their list page; RLS decides the rows, kinds only narrow, and kinds whose page the caller's role cannot open are skipped",
   input: z.object({ q: z.string().trim().min(1).max(SEARCH_QUERY_MAX_LENGTH), kinds: z.array(z.enum(SEARCH_KINDS)).max(SEARCH_KINDS.length).optional() }),
   roles: ["admin", "sales", "warehouse", "brewer", "pricing_manager"],
   handler: async (ctx, i): Promise<SearchHit[]> => {

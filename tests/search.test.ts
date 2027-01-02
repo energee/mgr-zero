@@ -310,8 +310,11 @@ describe("search_entities", () => {
     };
     await Promise.all(Array.from({ length: 30 }, (_, index) => lot(`FG77-${index}`, "2026-09-01")));
     const exact = await lot("FG77", "2026-01-01");
+    // Lot codes are unique by case, so both of these match "fg77" exactly.
+    const otherCase = await lot("fg77", "2025-12-01");
     const hits = await search("fg77", salesCtx, ["lot"]);
-    expect(hits[0]).toMatchObject({ id: exact.id, exact: true });
+    expect(hits.filter(hit => hit.exact).map(hit => hit.id)).toEqual(expect.arrayContaining([exact.id, otherCase.id]));
+    expect(hits.slice(0, 2).every(hit => hit.exact)).toBe(true);
     expect(hits).toHaveLength(25);
   });
 
