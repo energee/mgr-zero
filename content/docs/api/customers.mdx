@@ -12,6 +12,8 @@ For an edit, send `expected`: `name`, `alias`, `type`, `country`, `state`,
 `release_share_pct` as `get_customer` last returned them. If one has changed since, the save
 returns `409 conflict` and changes nothing. Without `expected` the save is not checked.
 
+`set_customer_sale_channel` takes an optional `expected` with one key, `sale_channel_id`, as `get_customer` last returned it. If the customer's channel has changed since, the save returns `409 conflict` and changes nothing. Account fields do not count. Any other key in `expected` is refused with `400 invalid_input`. Without `expected` the channel is not checked. A retry with the same `requestId` and input returns the original result, even after a later change.
+
 `paymentTerms` sets each new invoice's `due_on` to `issued_on` plus 0
 (`due_on_receipt`), 15 (`net15`) or 30 (`net30`) days. Explicit due dates are
 preserved, and a credit memo gets no inferred due date. Changing terms does not

@@ -35,6 +35,8 @@ channel. There is no per-SKU exception. `clear_channel_price` empties the cell,
 which leaves those SKUs unpriced on that channel. A price group also owns the
 poured formats that every brand on it shares.
 
+`set_brand_price_group` takes an optional `expected` with one key, `price_group_id`, as `list_brands` last returned it: the group's id, or `null` for an unpriced brand. If the brand's group has changed since, the save returns `409 conflict` and changes nothing. Other brand fields do not count. Any other key in `expected` is refused with `400 invalid_input`. Without `expected` the assignment is not checked. A retry with the same `requestId` and input returns the original result, even after a later change.
+
 `list_skus` with `saleChannelId` gives each active SKU priced on that channel its `unit_price_cents`, in integer cents. Only Admin, Sales and Pricing manager can read the grid. Any other role gets an empty list for that channel, with no error and no price.
 
 A sale channel's name is unique within its brewery after trimming whitespace and
@@ -44,8 +46,9 @@ clash and changes nothing.
 Portal buyers order a SKU from packaged stock while `update_sku.portalFromStock`
 is on (the default), or from a release. `release_sku` writes one release per line,
 from one planned batch (`batchId`; prefill from `list_release_batches`) or, without
-it, from packaged stock. Only a portal buyer's own order lines may name a release;
-staff order paths refuse `release_id`.
+it, from packaged stock. Only a portal buyer's own order lines may name a release.
+A staff order line has no release field. A bearer request that sends `releaseId` on a
+line is refused with `400 invalid_input`. A cookie request ignores that field.
 
 {/* ops:catalog */}
 
