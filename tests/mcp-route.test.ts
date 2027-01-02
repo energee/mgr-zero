@@ -211,6 +211,8 @@ describe("/api/mcp", () => {
       const misspelled = await afterQuery("run_query", { name: "list_orders", input: { customer_id: "ignored" } });
       expect(JSON.parse(misspelled.content[0].text)).toMatchObject({ code: "invalid_input", message: expect.stringContaining("customerId") });
       expect((await afterQuery("run_query", { name: "get_today" })).isError).toBeFalsy();
+      const kegPage = await afterQuery("run_query", { name: "list_keg_events", offset: 10 });
+      expect(JSON.parse(kegPage.content[0].text)).toMatchObject({ data: null, message: expect.stringMatching(/without offset.*page number/i) });
       expect((await afterQuery("request_feature", request)).isError).toBe(true);
       expect(issues).toHaveLength(1);
       expect((await afterQuery("mark_slack_message_handled")).isError).toBeFalsy();

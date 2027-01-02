@@ -214,7 +214,7 @@ export async function runSlackClaude(options: {
             featured = true;
           } else if (name === "run_query") {
             queried = true;
-            const bounded = boundToolResult(result, undefined, { offset: input.offset });
+            const bounded = boundToolResult(result, { name: input.name }, { offset: input.offset });
             output = bounded;
             summary = { returned: bounded.returned, truncated: bounded.truncated };
           } else {
