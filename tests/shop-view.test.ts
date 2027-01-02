@@ -10,6 +10,7 @@ import { BrandHeading } from "../components/mgr/views/brand-heading";
 import { ridgelineQuote, ridgelineReviewModel, ridgelineShop } from "./fixtures/portal";
 import { toQuotedReviewOrderViewProps } from "../lib/mgr/review-order-view";
 import { effectiveRequestedDate, fillPallet, fitSuggestions, orderRequestedDate, shipGroups, toShopViewProps, type ShopCatalogItem, type ShopViewModel } from "../lib/mgr/shop-view";
+import { addReorder } from "../lib/portal-cart";
 
 const htmlOf = (node: ReactNode) => renderToStaticMarkup(createElement("div", null, node));
 
@@ -494,6 +495,58 @@ describe("Shop ship dates, limits and suggestions", () => {
     expect(line(cart, "2026-12-20")).toBe("Main · Dec 20, 2026; pre-orders on their ship dates");
     // With nothing shipping now, no order uses the buyer's date.
     expect(line([cart[1], cart[2]], "2026-12-20")).toBe("Main · each order on its ship date");
+  });
+
+  it.each([
+    { volume: 2, limit: 2, fits: true },
+    { volume: 2.0004, limit: 2, fits: true },
+    { volume: 2.00049999, limit: 2, fits: true },
+    { volume: 2.0005, limit: 2, fits: false },
+    { volume: 2.0008, limit: 2, fits: false },
+    { volume: 20.0005, limit: 20, fits: false },
+  ])("uses the same barrel boundary for $volume bbl suggestions, reorder and warnings", ({ volume, limit, fits }) => {
+    const release = rel("precision", "2026-12-09", { bblPerUnit: volume, limitLeftBbl: limit });
+    const catalog = [item("precision", "Precision", 0, {
+      bblPerUnit: volume, palletFit: 8, releases: [release], offer: release.releaseId,
+    })];
+    const suggested = fitSuggestions([{ releaseId: release.releaseId, skuId: "precision", qty: 1 }], catalog);
+    expect(suggested.map(s => s.qty)).toEqual(fits ? [1] : []);
+    const reordered = addReorder({ qty: {}, offers: {} }, [{ skuId: "precision", qty: 1 }], catalog);
+    expect(reordered.added).toBe(fits ? 1 : 0);
+    expect(reordered.unavailable).toEqual(fits ? [] : ["Half"]);
+    const selected = [{ ...catalog[0], qty: 1 }];
+    expect(toShopViewProps({ ...ridgelineShop, catalog: selected }).preOrder?.groups[0].overLimit).toBe(fits ? undefined : true);
+  });
+
+  it.each([
+    { volume: 0.5, fits: true },
+    { volume: 0.5004, fits: true },
+    { volume: 0.50049999, fits: true },
+    { volume: 0.5005, fits: false },
+    { volume: 0.5008, fits: false },
+  ])("fills one more $volume bbl package only when its excess over the half-barrel allowance fits", ({ volume, fits }) => {
+    const release = rel("pallet-precision", "2026-12-09", { bblPerUnit: volume, limitLeftBbl: volume + 0.5 });
+    const selected = [item("precision", "Precision", 1, {
+      bblPerUnit: volume, palletFit: 8, releases: [release], offer: release.releaseId,
+    })];
+    expect(fillPallet(selected, release.shipsFrom)).toEqual(fits ? { precision: 2 } : {});
+  });
+
+  it("does not multiply a barrel tolerance into many tiny packages or recover any from a zero limit", () => {
+    const catalog = (limitLeftBbl: number) => [item("tiny", "Tiny", 0, {
+      releases: [rel("tiny-release", "2026-12-09", { bblPerUnit: 0.000003, limitLeftBbl })],
+    })];
+    const suggested = [{ releaseId: "tiny-release", skuId: "tiny", qty: 999 }];
+    expect(fitSuggestions(suggested, catalog(0.00001))).toMatchObject([{ qty: 4 }]);
+    expect(fitSuggestions(suggested, catalog(0))).toEqual([]);
+    expect(fitSuggestions(suggested, catalog(-0.00001))).toEqual([]);
+  });
+
+  it("marks an exact half-thousandth barrel excess as over limit, including subtraction noise", () => {
+    const catalog = [item("boundary", "Boundary", 1, {
+      releases: [rel("boundary-release", "2026-12-09", { bblPerUnit: 2, limitLeftBbl: 1.9995 })],
+    })];
+    expect(toShopViewProps({ ...ridgelineShop, catalog }).preOrder?.groups[0].overLimit).toBe(true);
   });
 
   it("counts the cart against the buyer's limit on a batch, and marks a cart over it", () => {
