@@ -133,7 +133,7 @@ describe("composer agent tools", () => {
   it("caps rows and rejects oversized nested results instead of implying completeness", () => {
     expect(boundToolResult(Array.from({ length: 60 }, (_, id) => ({ id })))).toMatchObject({
       returned: 50, total: 60, truncated: true,
-      nextOffset: 50, message: "Showing rows 1 to 50 of 60. Pass offset 50 to run_query to read on.",
+      nextOffset: 50, message: "Showing rows 1 to 50 of the 60 this request returned. Pass offset 50 to run_query to read on.",
     });
     expect(boundToolResult({ content: "x".repeat(25_000) })).toMatchObject({ data: null, truncated: true, message: expect.stringMatching(/narrow/i) });
   });

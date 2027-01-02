@@ -55,7 +55,7 @@ export function boundToolResult(data: unknown, query?: { name: string; ctx: Ctx 
           message: `Showing the first ${returned} rows. Pass nextCursor as cursor, without page, to read on.`,
         } : {
           data: kept, total: offset + rows.length, nextOffset: offset + returned,
-          message: `Showing rows ${offset + 1} to ${offset + returned} of ${offset + rows.length}. Pass offset ${offset + returned} to run_query to read on.`,
+          message: `Showing rows ${offset + 1} to ${offset + returned} of the ${offset + rows.length} this request returned. Pass offset ${offset + returned} to run_query to read on.`,
         }),
       };
       if (JSON.stringify(result).length <= budget) return result;

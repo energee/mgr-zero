@@ -746,7 +746,8 @@ defineQuery({
   input: z.object({ retired: z.boolean().optional() }), roles: ["admin", "brewer"],
   handler: (ctx, i) => {
     const query = ctx.db.from("vessels").select("id, name, kind, capacity_bbl, active").eq("brewery_id", ctx.breweryId);
-    return unwrap((i.retired ? query : query.eq("active", true)).order("name"));
+    // A retired vessel can share its name with the one that replaced it.
+    return unwrap((i.retired ? query : query.eq("active", true)).order("name").order("id"));
   },
 });
 

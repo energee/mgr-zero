@@ -207,7 +207,7 @@ describe("reading past the first rows of a plain list", () => {
       offset = "nextOffset" in page ? page.nextOffset : undefined;
     }
     expect(seen).toEqual(rows);
-    expect(boundToolResult(rows, query, { offset: 50 })).toMatchObject({ total: 120, returned: 50, nextOffset: 100, message: "Showing rows 51 to 100 of 120. Pass offset 100 to run_query to read on." });
+    expect(boundToolResult(rows, query, { offset: 50 })).toMatchObject({ total: 120, returned: 50, nextOffset: 100, message: "Showing rows 51 to 100 of the 120 this request returned. Pass offset 100 to run_query to read on." });
   });
 
   it("gives no workflow for the end of a list, which is not the whole queue", () => {

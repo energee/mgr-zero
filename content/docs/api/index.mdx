@@ -694,7 +694,9 @@ server log line with the operation name, `code`, `requestId` and `correlationId`
 A bearer request whose `input` holds a field the operation does not take is
 refused with `invalid_input`, at any depth, and the message lists the fields that
 belong there. A misspelled optional field would otherwise save without its value.
-Cookie requests, which come from MGR's own pages, ignore an extra field.
+Cookie requests, which come from MGR's own pages, ignore an extra field, except that
+`create_composed_format`, `publish_pos_item`, `publish_pos_menu` and
+`record_fermentation_reading` refuse it for every caller.
 
 `invalid_input` joins the schema's reasons in `error.message` with semicolons and
 lists them in `error.issues`. Use each issue's `path` (field names and array
@@ -867,9 +869,13 @@ characters. A shortened result sets `truncated` and omits `workflow`. A plain
 list also gives `total` and `nextOffset`: repeat the call with `offset` set to
 `nextOffset`, beside `name` and not inside `input`, until `truncated` is false.
 The list is read again each time, so a change between calls can shift a row.
+`total` counts the rows this request returned. If the query takes `page` and
+`limit`, that is one page: keep the same `page` while you use `offset`, then ask
+for the next page.
 For a history page, pass `data.nextCursor` as `cursor` without `page` to read
 on from the last row shown. A numbered page keeps its own `data.total`.
-If a single record cannot fit, `data` is null. Narrow the request and retry.
+If a single record cannot fit, `data` is null. Narrow the request and retry. In a
+plain list, `nextOffset` steps past that record.
 
 `get_started` gives the same warning as `todayTruncated` and `todayMessage`
 beside `today`. When shortened, the list is only the start of the day's work.
