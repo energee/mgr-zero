@@ -157,6 +157,12 @@ describe("outcomeSummary", () => {
     expect(outcomeSummary([second, { ...third, apparentAttenuation: null }], closed)).toBe("2 batches: efficiency 68–71% against 72% assumed.");
   });
 
+  it("counts attenuation's own batches when they are not the efficiency batches", () => {
+    const unread = { ...closed, batchId: "b4", batchNo: 370, brewhouseEfficiency: 0.7, apparentAttenuation: null };
+    expect(outcomeSummary([second, third, unread], closed))
+      .toBe("3 batches: efficiency 68–71% against 72% assumed. 2 batches: attenuation 75–78% against 78% assumed.");
+  });
+
   it("counts a batch split across two tanks once, and reads both tanks' attenuation", () => {
     const tanks = [{ ...third, vessel: "FV3" }, { ...third, vessel: "FV5", apparentAttenuation: 0.8 }];
     expect(outcomeSummary([second, ...tanks], closed)).toBe("2 batches: efficiency 68–71% against 72% assumed; attenuation 75–80% against 78% assumed.");

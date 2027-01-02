@@ -3,7 +3,7 @@ import { bblExact } from "@/lib/volume";
 import { batNo, runNo } from "@/lib/mgr/doc-no";
 import type { EmptyState } from "@/lib/mgr/empty-state";
 import { WORK_CHIPS } from "@/lib/mgr/work-view";
-import { packagingPhase } from "./production-workflow";
+import { packagingPhase, PENDING_RECONCILIATION } from "./production-workflow";
 import { toLabelRows, type LabelRowView } from "./label-orders-view";
 import type { LabelNeedRow } from "@/lib/commands/purchasing";
 
@@ -159,7 +159,7 @@ function row(run: PackagingRunSnapshot, today: string, href?: string): Packaging
     kegPercent: kegPercent(run.outputs ?? []),
     ...againstPlan(run),
   };
-  if (run.packaging_pending) return { ...common, verb: "Pending reconciliation", tone: "attention" };
+  if (run.packaging_pending) return { ...common, verb: PENDING_RECONCILIATION, tone: "attention" };
   const verb = shortfall ? "Resolve" : phase === "started" ? "Close" : phase === "planned" ? "Start" : "Pick source";
   return {
     ...common,

@@ -46,7 +46,7 @@ export type BrewRecordView = { id: string; turn: number; initial_bbl: number; br
   plan_snapshot: BrewPlan; process: Record<string, number>; additions: { id: string; material_name: string; unit: string; confirmed_qty: number; stage: IngredientStage; recipe_ingredient_id: string | null; lot_code: string | null; location_name: string; bin_name: string;
     source: { material_id: string; location_id: string; bin_id: string; lot_id: string | null } }[] };
 export type BatchPackagingRun = {
-  id: string; run_no: number | null; planned_on: string; started_at: string | null; closed_at: string | null;
+  id: string; run_no: number | null; planned_on: string; started_at: string | null; closed_at: string | null; packaging_pending?: boolean;
   lot_code: string | null; packaged_on: string | null;
   formats: { format: string; qty_planned: number; qty_actual: number | null; bbl: number | null }[];
 };

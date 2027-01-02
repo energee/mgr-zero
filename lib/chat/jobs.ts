@@ -243,8 +243,14 @@ export async function runChatDeliveryBatch({ limit = 50, now = new Date(), db = 
   for (const [i, lease] of leased.entries()) {
     // Not failed: lease expiry returns these rows to `retrying` for the next batch.
     if (leaseSpent(lease)) { counts.expired += leased.length - i; break; }
+    // A stale lease (an overlapping run swept it) or a database failure: leave
+    // the row to its lease owner or expiry and keep the batch going.
+    const notRecorded = (code: string, error: unknown) =>
+      console.error(`chat delivery ${lease.id} outcome (${code}) could not be recorded:`, error instanceof Error ? error.message : error);
     const stop = async (state: "suppressed" | "terminal", code: string) => {
-      await unwrap(db.rpc("suppress_chat_delivery", { p_delivery: lease.id, p_lease: lease.lease_expires_at, p_state: state, p_error_code: code }));
+      try {
+        await unwrap(db.rpc("suppress_chat_delivery", { p_delivery: lease.id, p_lease: lease.lease_expires_at, p_state: state, p_error_code: code }));
+      } catch (recordError) { return notRecorded(code, recordError); }
       counts[state]++;
       if (state === "terminal" && REAUTH_CODES.has(code)) {
         // The delivery is already terminal; a flag failure must not retry it.
@@ -252,6 +258,12 @@ export async function runChatDeliveryBatch({ limit = 50, now = new Date(), db = 
           console.error(`chat installation ${lease.installation_id} reauthorization flag (${code}) could not be recorded:`, flagError instanceof Error ? flagError.message : flagError);
         });
       }
+    };
+    const retry = async (nextAttemptAt: string, code: string) => {
+      try {
+        await unwrap(db.rpc("retry_chat_delivery", { p_delivery: lease.id, p_lease: lease.lease_expires_at, p_next_attempt_at: nextAttemptAt, p_error_code: code }));
+      } catch (recordError) { return notRecorded(code, recordError); }
+      counts.retried++;
     };
     const complete = async (ref: ProviderMessageRef, kind: "sent" | "updated") => {
       await unwrap(db.rpc("complete_chat_delivery", { p_delivery: lease.id, p_lease: lease.lease_expires_at, p_conversation_id: ref.conversationId, p_message_id: ref.messageId, p_resolved: resolved }));
@@ -271,9 +283,7 @@ export async function runChatDeliveryBatch({ limit = 50, now = new Date(), db = 
     const resolved = !ctx.source_current || (ctx.occurrence.reason !== "delivery_next" && ctx.occurrence.state !== "active");
     if (resolved && !existing) { await stop("suppressed", "resolved"); continue; }
     if (personal && ctx.quiet_release_at && new Date(ctx.quiet_release_at) > now) {
-      await unwrap(db.rpc("retry_chat_delivery", { p_delivery: lease.id, p_lease: lease.lease_expires_at,
-        p_next_attempt_at: ctx.quiet_release_at, p_error_code: "quiet_hours" }));
-      counts.retried++; continue;
+      await retry(ctx.quiet_release_at, "quiet_hours"); continue;
     }
     const notification = ctx.occurrence.reason === "operations_digest" ? digestNotification(ctx) : toNotification(ctx.occurrence);
     const installationId = ctx.installation.external_installation_id;
@@ -323,19 +333,8 @@ export async function runChatDeliveryBatch({ limit = 50, now = new Date(), db = 
       if (e === leaseExpired) { counts.expired += leased.length - i; break; }
       const failedAt = currentTime();
       const cls = e === contextChanged ? { retryable: true as const, code: "context_changed", retryAfterMs: 0 } : classifySlackError(e);
-      try {
-        if (cls.retryable) {
-          const next = new Date(failedAt + (cls.retryAfterMs ?? backoffMs(lease.attempt_count)));
-          await unwrap(db.rpc("retry_chat_delivery", { p_delivery: lease.id, p_lease: lease.lease_expires_at, p_next_attempt_at: next.toISOString(), p_error_code: cls.code }));
-          counts.retried++;
-        } else {
-          await stop("terminal", cls.code);
-        }
-      } catch (recordError) {
-        // A stale lease (an overlapping run swept it) or a database failure:
-        // leave the row to its lease owner or expiry and keep the batch going.
-        console.error(`chat delivery ${lease.id} failure (${cls.code}) could not be recorded:`, recordError instanceof Error ? recordError.message : recordError);
-      }
+      if (cls.retryable) await retry(new Date(failedAt + (cls.retryAfterMs ?? backoffMs(lease.attempt_count))).toISOString(), cls.code);
+      else await stop("terminal", cls.code);
       continue;
     }
     // Recorded outside the send's try: the provider already accepted the

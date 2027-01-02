@@ -7,7 +7,7 @@
 import { z } from "zod";
 import { canRun, CommandError, completeRows, defineQuery, inChunks, PAGE_SIZE, runCommand, STAFF_ROLES, unwrap } from "./registry";
 import type { TodayItem } from "./today";
-import { formatDate } from "@/lib/date-format";
+import { breweryDate, formatDate } from "@/lib/date-format";
 import { poNo } from "@/lib/mgr/doc-no";
 import { plural } from "@/lib/mgr/plural";
 import { purchaseOrderNext } from "@/lib/mgr/purchase-orders-view";
@@ -140,7 +140,8 @@ defineQuery({
   description: "Work queue: Today's tasks except taproom excess notices, plus open purchase orders and routes the caller may open, sorted by due date. Planned brews and open packaging runs appear from their planned day. Stock transfers are in their own list. Purchase-order rows include poNumber (formatted PO ID) and supplierName alongside the combined label.",
   input: z.object({}), roles: ["admin", "sales", "warehouse", "brewer"],
   handler: async (ctx): Promise<WorkRow[]> => {
-    const [today, pos, routes] = await Promise.all([
+    const [brewery, today, pos, routes] = await Promise.all([
+      unwrap(ctx.db.from("staff_brewery").select("timezone").eq("id", ctx.breweryId).single()),
       runCommand("get_today", {}, ctx) as Promise<TodayItem[]>,
       canRun(ctx, "list_purchase_orders") ? runCommand("list_purchase_orders", {}, ctx) as Promise<{ id: string; po_no: number; status: string; expected_on: string | null; vendor_name: string | null }[]> : [],
       // The open routes list_routes lists (gated by its roles), with a stop count: Work never shows the
@@ -188,6 +189,8 @@ defineQuery({
         };
       }),
     ];
-    return rows.sort((a, b) => (a.dueAt ?? "9999").localeCompare(b.dueAt ?? "9999"));
+    // Today rows carry a UTC time and the others a plain day, so order by the brewery's day first. In one day, plain days lead.
+    const dueKey = ({ dueAt }: WorkRow) => !dueAt ? "9999" : dueAt.length === 10 ? dueAt : `${breweryDate(brewery!.timezone!, new Date(dueAt))} ${dueAt}`;
+    return rows.sort((a, b) => dueKey(a).localeCompare(dueKey(b)));
   },
 });

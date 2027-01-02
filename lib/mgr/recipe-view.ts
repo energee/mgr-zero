@@ -570,7 +570,7 @@ function percentRange(fractions: number[]): string {
  *  Efficiency follows the mash, so it is read from every batch on the shown copy's grain bill, whichever recipe or copy
  *  brewed it; undefined under two such batches. Attenuation follows the yeast, so it is read from the shown copy's own
  *  batches, and is left out under two values. When every batch counted is the shown copy's own, the line is one
- *  sentence ("2 batches: efficiency …; attenuation …."); otherwise it names the grain bill, then this recipe. */
+ *  sentence ("2 batches: efficiency …; attenuation …."), or two when the counts differ; otherwise it names the grain bill, then this recipe. */
 export function outcomeSummary(outcomes: RecipeOutcome[], shown: OutcomeBasis): string | undefined {
   const closed = outcomes.filter((o) => o.closed);
   const isOwn = (o: RecipeOutcome) => o.recipeName === undefined && o.version === shown.version;
@@ -579,11 +579,15 @@ export function outcomeSummary(outcomes: RecipeOutcome[], shown: OutcomeBasis): 
   const fermented = closed.filter((o) => isOwn(o) && o.apparentAttenuation !== null);
   const efficiency = `efficiency ${percentRange(mash.map((o) => o.brewhouseEfficiency!))} against ${wholePercent(shown.assumedEfficiency)} assumed`;
   const attenuation = batchCount(fermented) >= 2 ? `attenuation ${percentRange(fermented.map((o) => o.apparentAttenuation!))} against ${wholePercent(shown.assumedAttenuation)} assumed` : "";
-  if (mash.every(isOwn)) return `${plural(batchCount(mash), "batch", "batches")}: ${efficiency}${attenuation && `; ${attenuation}`}.`;
+  const batches = (rows: RecipeOutcome[]) => plural(batchCount(rows), "batch", "batches");
+  if (mash.every(isOwn)) {
+    const sameBatches = batchCount(mash) === batchCount(fermented);
+    return `${batches(mash)}: ${efficiency}${attenuation && (sameBatches ? `; ${attenuation}` : `. ${batches(fermented)}: ${attenuation}`)}.`;
+  }
   // Two recipes of one name count as one, as they read in the table.
   const recipes = new Set(mash.map((o) => o.recipeName)).size;
-  return `This grain bill, ${plural(batchCount(mash), "batch", "batches")}${recipes > 1 ? ` across ${recipes} recipes` : ""}: ${efficiency}.`
-    + (attenuation && ` This recipe, ${plural(batchCount(fermented), "batch", "batches")}: ${attenuation}.`);
+  return `This grain bill, ${batches(mash)}${recipes > 1 ? ` across ${recipes} recipes` : ""}: ${efficiency}.`
+    + (attenuation && ` This recipe, ${batches(fermented)}: ${attenuation}.`);
 }
 
 /** The same heading for the screen and its browser tab: the recipe's title, whichever copy is shown. */

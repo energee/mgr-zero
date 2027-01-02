@@ -199,6 +199,26 @@ describe("delivery batch", () => {
     expect([first.id, second.id]).toContain(stolen);
   });
 
+  it("goes on to the next delivery when recording a stopped one fails", async () => {
+    await drain();
+    await submittedOrder();
+    let failed = false;
+    const db = new Proxy(admin, { get: (target, key) => key === "rpc"
+      ? (fn: string, args: unknown) => {
+        if (fn === "get_chat_delivery_context") return Promise.resolve({ data: null, error: null });
+        if (fn === "suppress_chat_delivery" && !failed) { failed = true; return Promise.resolve({ data: null, error: { message: "record failed" } }); }
+        return target.rpc(fn as never, args as never);
+      }
+      : Reflect.get(target, key) });
+    const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    try {
+      expect(await runChatDeliveryBatch({ limit: 50, now: new Date(NOW), transport, db: db as typeof admin })).toMatchObject({ terminal: 1, sent: 0 });
+      expect(logged).toHaveBeenCalledWith(expect.stringContaining("context_missing"), "record failed");
+    } finally {
+      logged.mockRestore();
+    }
+  });
+
   it("updates a sent message when its occurrence resolves and suppresses unsent ones", async () => {
     await drain(); calls.updates.length = 0;
     const id = await submittedOrder();

@@ -271,6 +271,22 @@ describe("list_work", () => {
   });
 });
 
+it("sorts Work by the brewery's day, so tonight's reading comes before a purchase order due tomorrow", async () => {
+  const fresh = await makeBrewery();
+  const ctx = await makeStaffCtx(fresh.id, "admin");
+  expect((await admin.from("breweries").update({ timezone: "America/New_York" }).eq("id", fresh.id)).error).toBeNull();
+  const vessel = await ins("vessels", { brewery_id: fresh.id, name: "FV1", kind: "fermenter", capacity_bbl: 20 });
+  const batch = await ins("batches", { brewery_id: fresh.id, planned_on: "2026-09-01", planned_bbl: 10, created_by: ctx.userId });
+  // The reading is due a whole number of days later at the same clock time: 9 PM in New York is 01:00 UTC the next day.
+  await ins("vessel_occupancies", { brewery_id: fresh.id, vessel_id: vessel.id, batch_id: batch.id, started_at: "2026-09-02T01:00:00Z", initial_bbl: 10 });
+  const vendor = await ins("vendors", { brewery_id: fresh.id, name: "Malt Co" });
+  const reading = (await runCommand("list_work", {}, ctx) as WorkRow[]).find(row => row.dueAt?.includes("T01:00:00"))!;
+  const utcDay = reading.dueAt!.slice(0, 10);
+  const po = await ins("purchase_orders", { brewery_id: fresh.id, vendor_id: vendor.id, status: "sent", sent_via: "external", ordered_on: "2026-09-01", expected_on: utcDay, created_by: ctx.userId });
+  const rows = await runCommand("list_work", {}, ctx) as WorkRow[];
+  expect(rows.map(row => row.id).filter(id => id === reading.id || id === po.id)).toEqual([reading.id, po.id]);
+});
+
 it("distinguishes an empty queue from a completed action on a new brewery's actual reads", async () => {
   const owner = await makeStaffCtx((await makeBrewery()).id, "admin");
   const reads = {
