@@ -8,6 +8,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 
 const h = vi.hoisted(() => ({
   slots: [] as unknown[], next: 0, actorId: "actor",
+  blocks: [] as { sku_id: string; reason: string }[],
   opts: {} as { build: () => unknown; onSuccess: (data: unknown) => void; target: string },
   submit: vi.fn(async () => {}), setOpen: vi.fn(), setError: vi.fn(),
   /** Whether the stock was read again (useFreshPage), and what the next read comes to. */
@@ -25,6 +26,7 @@ vi.mock("react", async importOriginal => ({
   useEffect: (effect: () => void) => { h.effects.push(effect); },
 }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh() {} }) }));
+vi.mock("@/components/mgr/query-provider", () => ({ useCommandQuery: () => ({ data: h.blocks }) }));
 vi.mock("@/components/mgr/kept-entries", async importOriginal => ({
   ...await importOriginal<typeof KeptEntriesModule>(),
   useFreshPage: () => ({ state: h.page, read: () => { h.page = h.answer; } }),
@@ -81,6 +83,7 @@ let tab: Map<string, string>;
 beforeEach(() => {
   tab = new Map();
   h.actorId = "actor"; h.answer = "fresh";
+  h.blocks = [];
   h.submit.mockReset();
   vi.stubGlobal("sessionStorage", { getItem: (k: string) => tab.get(k) ?? null, setItem: (k: string, v: string) => { tab.set(k, v); }, removeItem: (k: string) => { tab.delete(k); } });
   vi.useFakeTimers({ now: new Date("2026-12-30T23:00:00Z") });
@@ -99,6 +102,13 @@ it("brings back the counts and the day they were taken after a reload, and says 
   expect(input().countedOn).toBe("2026-12-30");
   expect(view.notice).toContain("Restored the count");
   expect(view.notice).toContain("Start over");
+});
+
+it("does not submit a restored count for a beer now blocked by a transfer", () => {
+  enter();
+  h.blocks = [{ sku_id: "stout", reason: "Transfer not finished" }];
+  expect(load().notice).toContain("Restored the count");
+  expect(counted()).toEqual([["pils", 8]]);
 });
 
 it("leaves a row blank when its stock moved since", () => {

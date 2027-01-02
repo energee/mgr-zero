@@ -4,6 +4,7 @@ import type * as React from "react";
 import type * as CommandClient from "@/lib/commands/client";
 import { BatchCompletionForm } from "@/app/(app)/cellar/batch-completion-form";
 import { ReadingForm } from "@/app/(app)/cellar/[occupancyId]/reading/reading-form";
+import { FileButton } from "@/app/(app)/compliance/[period]/file-button";
 import { LossReviewForm } from "@/app/(app)/compliance/[period]/loss-review-form";
 import { CloseRunForm } from "@/app/(app)/packaging/[id]/run-actions";
 import { packagingBalance, packagingCloseReason } from "@/lib/mgr/close-packaging-run-view";
@@ -213,6 +214,20 @@ it("locks a loss allocation before render and does not reinterpret an uncertain 
   vi.mocked(command).mockResolvedValueOnce({});
   await lossForm().props.children.props.onSubmit(event());
   expect(vi.mocked(command).mock.calls[1]).toEqual(first);
+});
+
+it("closes the filing sheet on a refusal, so refreshed figures are seen before the next Save, and keeps the note (#2738)", async () => {
+  const form = () => render(() => FileButton({ jurisdiction: "TTB", periodStart: "2026-08-01", periodEnd: "2026-08-31", expectedVersion: "reviewed", reason: null })).props;
+  form().onNote("Tracking 0042");
+  const answer = (kind: "definitive" | "unknown") => action.run.mockImplementationOnce(async (_name, _input, _onSuccess, options) => { options.onFailure({ kind, message: "no" }); return false; });
+  answer("definitive");
+  expect(await form().onFile()).toBe(true); // true closes the sheet
+  expect(router.refresh).toHaveBeenCalledOnce();
+  expect(form().note).toBe("Tracking 0042");
+  // A lost reply is not a refusal: the sheet stays, so the next press repeats the same request.
+  answer("unknown");
+  expect(await form().onFile()).toBe(false);
+  expect(router.refresh).toHaveBeenCalledOnce();
 });
 
 it("refreshes source balances even when the packaging BOM revision is unchanged, and withholds an overspend", async () => {

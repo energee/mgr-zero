@@ -77,7 +77,7 @@ describe("Save filed snapshot", () => {
     expect(save).toContain('data-variant="irreversible"');
     const live = readFileSync("app/(app)/compliance/[period]/file-button.tsx", "utf8");
     expect(live).toMatch(/<FileSnapshotForm\b/);
-    expect(live).toMatch(/onFile=\{\(\) => run\("file_compliance_report"/);
+    expect(live).toMatch(/run\("file_compliance_report"/);
     expect(live).not.toMatch(/<Input\b|<Label\b/);
   });
 

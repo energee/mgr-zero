@@ -19,6 +19,16 @@ changes the underlying records. Filing refuses not only an exact repeat of a
 period already on file but any period whose dates overlap one, in the same
 jurisdiction — the guard is a date range, not an equality check.
 
+To record exactly the figures you reviewed, pass the `version` that
+`generate_compliance_report` returned as `expectedVersion` when you file. If the
+period's figures have changed since, filing answers 409 and saves nothing.
+Generate the report again and review it. Without `expectedVersion`, filing saves
+the figures as they are at that moment.
+
+`list_compliance_reports` returns `figures` only for one exact period. A list
+returns each filing's taxpaid barrels as `taxable_bbl`, or null when there are
+none.
+
 To check older periods for activity, send `periods` to `list_compliance_active_periods`
 as an array of month (`YYYY-MM`), quarter (`YYYY-Q1` through `YYYY-Q4`) or year
 (`YYYY`) keys. The result lists only active periods. A period starting after today
@@ -155,6 +165,7 @@ Generate and save an immutable filed snapshot; refused for imbalance, a negative
 | `periodStart` | date (YYYY-MM-DD) | yes |
 | `periodEnd` | date (YYYY-MM-DD) | yes |
 | `note` | string | no |
+| `expectedVersion` | string | no |
 
 ```bash
 curl -X POST "$MGR_URL/api/command" \
@@ -254,7 +265,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `query` · admin, sales
 
-The keys of the requested month, quarter and year periods holding any row the period report reads (a finished-goods movement, cellar removal or invoice line); an inspected period not listed has no activity. Omit periods to inspect recent periods of every cadence
+The keys of the requested month, quarter and year periods holding any row the period report reads (a finished-goods movement, brew turn, cellar removal or invoice line); an inspected period not listed has no activity. Omit periods to inspect recent periods of every cadence
 
 | Field | Type | Required |
 | --- | --- | --- |
@@ -271,7 +282,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `query` · admin, sales
 
-Filed snapshots, newest period first, optionally one jurisdiction and exact period, or all snapshots overlapping a complete period when overlapping is true, plus the brewery's today and books-opened date; activity for displayed periods is list_compliance_active_periods
+Filed snapshots, newest period first, optionally one jurisdiction and exact period, or all snapshots overlapping a complete period when overlapping is true, plus the brewery's today and books-opened date; only one exact period (periodStart and periodEnd without overlapping) returns its figures, every other list returns taxable_bbl instead; activity for displayed periods is list_compliance_active_periods
 
 | Field | Type | Required |
 | --- | --- | --- |

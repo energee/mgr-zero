@@ -40,7 +40,7 @@ async function query(name: string, input: unknown) {
     case "list_skus": return [{ id: "active", name: "Keg", active: true, formats: { name: "keg", package_type: "keg" }, format_volume: { bbl_per_unit: .5 } }, { id: "inactive", name: "Old", active: false }];
     case "get_shortfalls": return [{ skuId: "active", skuName: "Keg", onHand: 1, allocated: 3, atp: -2, reservations: state.reservations ?? [{ id: "reserve", source: "order_line", ref: "line", qty: 3, orderId: "order", orderNo: 42 }] }];
     case "list_standing_allocations": return [];
-    case "replenishment_suggestions": return [];
+    case "replenishment_suggestions": return [{ skuId: "active", sku: "Keg", par: 1, onHand: 1, onOrder: 0, suggested: 0, available: -2, elsewhere: [{ locationId: "main", qty: 1 }] }];
     case "portal_catalog": return [];
     case "portal_brands": return [];
     case "get_portal_account": return { membership: { userId: "actor" }, shipTos: [{ id: "ship", label: "Door", is_default: true, city: "Town", state: "PA" }], fulfillmentSource: state.source };
@@ -137,6 +137,10 @@ it("keeps global shortfall facts separate from taproom scope and Warehouse reado
   const model = page.props.model;
   expect(model.locationId).toBe("tap");
   expect(model.canEdit).toBe(false);
+  // Warehouse creates the order too, so it gets the stock the shortage warning reads. The form refills its
+  // quantities when a suggestion changes, so stock that moves elsewhere must not be part of one.
+  expect(model.stock).toEqual([{ skuId: "active", available: -2, elsewhere: [{ locationId: "main", qty: 1 }] }]);
+  expect(model.suggestions).toEqual([{ skuId: "active", sku: "Keg", par: 1, onHand: 1, onOrder: 0, suggested: 0 }]);
   expect(model.shortfalls[0]).toMatchObject({ onHand: 1, allocated: 3, atp: -2 });
   expect(model.shortfalls[0].detail.atp).toContain("−2 kegs");
   expect(model.shortfalls[0].detail.atp).toContain("−1 bbl");

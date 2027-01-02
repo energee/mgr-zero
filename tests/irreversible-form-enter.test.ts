@@ -36,10 +36,12 @@ import { CountForm } from "@/app/(app)/materials/count-form";
 import { CorrectRefusalForm } from "@/app/(app)/work/deliveries/[id]/correct-refusal-form";
 import { BrewTimelineView } from "@/components/mgr/views/brew-timeline";
 import { BrewDayView } from "@/components/mgr/views/brew-day";
+import { ReattributeLossView } from "@/components/mgr/views/reattribute-loss";
 import { TapBoardView } from "@/components/mgr/views/tap-board";
 import { RefusedReturnFormView, type RefusedReturnModel } from "@/components/mgr/views/refused-return";
 import type { ReturnSource } from "@/lib/commands/orders";
 import { brewTimelineQuarry, cellarAdditionCitra, cellarTransferPils } from "./fixtures/production";
+import { monthlyComplianceAugust } from "./fixtures/monthly-compliance";
 import { swapKeg, tapBoard, tapBoardSkus } from "./fixtures/taproom";
 
 /** The view inside the form, whose callbacks fill it in. */
@@ -92,6 +94,7 @@ const brewTurn = () => BrewDayView({
 const swap = () => TapBoardView({
   state: { ...tapBoard, sheet: swapKeg }, skus: tapBoardSkus, timeZone: "UTC", navigation: { locations: [], location: "" }, onOpen: vi.fn(), onSubmit: () => { harness.sent.push("swap_keg"); },
 });
+const reattribute = () => ReattributeLossView({ loss: monthlyComplianceAugust.losses[0], amount: "0.01", target: "destruction", onSubmit: () => { harness.sent.push("reattribute_loss"); } });
 
 /** Draws the form with its button enabled: each `fill` is what someone enters, followed by a fresh render. */
 async function ready(draw: () => ReactNode, fills: ((view: View) => unknown)[]) {
@@ -217,6 +220,7 @@ it.each<[string, () => ReactNode, ((view: View) => unknown)[], string]>([
   ["Record brew day", brewDay, [], "record_brew_day"],
   ["Record brew turn", brewTurn, [], "record_brew_day"],
   ["Swap keg", swap, [], "swap_keg"],
+  ["Save reattribution", reattribute, [], "reattribute_loss"],
 ])("%s: Enter in a box posts nothing, and the button posts once", async (_name, draw, fills, command) => {
   const form = await ready(draw, fills);
   pressEnterIn("INPUT", form);
