@@ -1,7 +1,6 @@
 // Both delivery verbs save their request under the stop's id, so an unresolved
 // request on one stop never locks another stop's actions. Either verb returns
-// the driver to the route (#1505), and Received by starts from the stop's
-// earlier signers.
+// the driver to the route (#1505) and closes the stop in this tab (#2776).
 import { afterEach, expect, it, vi } from "vitest";
 import { deliveryDraftKey } from "@/lib/mgr/confirm-delivery-view";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -41,8 +40,6 @@ it("totals the checked-in sources and replaces the spent form only after success
 });
 
 it("runs confirm_delivery and leave_delivery_for_later targeted at the stop, each returning to the route", () => {
-  const removeItem = vi.fn();
-  vi.stubGlobal("sessionStorage", { removeItem });
   renderToStaticMarkup(createElement(DeliveredForm, { ...props, signers: [] }));
   view.props.onSubmit?.({ signedBy: "Ann", refused: [], note: "", transferRefused: false });
   view.props.onLeave?.();
@@ -50,14 +47,26 @@ it("runs confirm_delivery and leave_delivery_for_later targeted at the stop, eac
   expect(targets).toEqual(["stop"]);
   expect(action.run).toHaveBeenNthCalledWith(1, "confirm_delivery", expect.objectContaining({ deliveryId: "stop" }), expect.any(Function), { refresh: false });
   expect(action.run).toHaveBeenNthCalledWith(2, "leave_delivery_for_later", { routeId: "route", deliveryId: "stop" }, expect.any(Function), { refresh: false });
+});
+
+it.each([
+  ["confirm_delivery", () => view.props.onSubmit?.({ signedBy: "Ann", refused: [], note: "", transferRefused: false }), "You recorded this stop"],
+  ["leave_delivery_for_later", () => view.props.onLeave?.(), "You left this stop for a later route"],
+])("after %s, Back skips the stop, and an older copy of it further back offers nothing (#2776)", (name, send, said) => {
+  const removeItem = vi.fn();
+  vi.stubGlobal("sessionStorage", { removeItem });
+  const stop = () => renderToStaticMarkup(createElement(DeliveredForm, { ...props, deliveryId: name, signers: [] }));
+  expect(stop()).toBe(""); // The mocked form: still open.
+  send();
+  expect(stop()).toBe(""); // Sent, but not answered.
   expect(removeItem).not.toHaveBeenCalled();
-  for (const [, , success] of action.run.mock.calls) {
-    success();
-    expect(removeItem).toHaveBeenCalledWith(deliveryDraftKey(context, "stop"));
-    expect(router.push).toHaveBeenCalledWith("/routes/route");
-    removeItem.mockClear();
-    router.push.mockClear();
-  }
+  action.run.mock.calls[0][2]();
+  expect(removeItem).toHaveBeenCalledWith(deliveryDraftKey(context, name));
+  // Replaced, not pushed, so Back does not return to the finished stop.
+  expect(router.replace).toHaveBeenCalledExactlyOnceWith("/routes/route");
+  expect(router.push).not.toHaveBeenCalled();
+  // The stop opened twice is in the history twice. Next.js draws that copy from its cache, also without a connection.
+  expect(stop()).toContain(said);
 });
 
 it("keeps previous signers available without treating the first as a typed name", () => {
