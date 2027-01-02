@@ -171,7 +171,7 @@ describe("packages whose barrels are rounded", () => {
     expect((await rows(next.batchId)).get(next.releaseId)).toMatchObject({ remaining });
     const suggested = await runCommand("portal_suggested_order", {}, regular) as { releaseId: string }[];
     expect(suggested.some(s => s.releaseId === next.releaseId)).toBe(remaining > 0);
-    expect(sql(`select count(*) from private.suggested_order('${breweryId}', '${regular.customerId}') where release_id = '${next.releaseId}'`, true)).toEqual([String(remaining)]);
+    expect(sql(`select count(*) from private.suggested_order('${breweryId}', '${regular.customerId}', '[]'::jsonb, false) where release_id = '${next.releaseId}'`, true)).toEqual([String(remaining)]);
     const checkout = submit(regular, [{ skuId: next.skuId, releaseId: next.releaseId, qty: 1 }]);
     if (remaining) await expect(checkout).resolves.toMatchObject({ order_id: expect.any(String) });
     else await expect(checkout).rejects.toThrow(/left in this release/);

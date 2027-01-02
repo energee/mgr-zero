@@ -504,7 +504,7 @@ describe("Shop ship dates, limits and suggestions", () => {
     { volume: 2.0005, limit: 2, fits: false },
     { volume: 2.0008, limit: 2, fits: false },
     { volume: 20.0005, limit: 20, fits: false },
-  ])("uses the same barrel boundary for $volume bbl suggestions, pallet filling, reorder and warnings", ({ volume, limit, fits }) => {
+  ])("uses the same barrel boundary for $volume bbl suggestions, reorder and warnings", ({ volume, limit, fits }) => {
     const release = rel("precision", "2026-12-09", { bblPerUnit: volume, limitLeftBbl: limit });
     const catalog = [item("precision", "Precision", 0, {
       bblPerUnit: volume, palletFit: 8, releases: [release], offer: release.releaseId,
@@ -516,7 +516,20 @@ describe("Shop ship dates, limits and suggestions", () => {
     expect(reordered.unavailable).toEqual(fits ? [] : ["Half"]);
     const selected = [{ ...catalog[0], qty: 1 }];
     expect(toShopViewProps({ ...ridgelineShop, catalog: selected }).preOrder?.groups[0].overLimit).toBe(fits ? undefined : true);
-    expect(fillPallet(selected, release.shipsFrom)).toEqual({});
+  });
+
+  it.each([
+    { volume: 0.5, fits: true },
+    { volume: 0.5004, fits: true },
+    { volume: 0.50049999, fits: true },
+    { volume: 0.5005, fits: false },
+    { volume: 0.5008, fits: false },
+  ])("fills one more $volume bbl package only when its excess over the half-barrel allowance fits", ({ volume, fits }) => {
+    const release = rel("pallet-precision", "2026-12-09", { bblPerUnit: volume, limitLeftBbl: volume + 0.5 });
+    const selected = [item("precision", "Precision", 1, {
+      bblPerUnit: volume, palletFit: 8, releases: [release], offer: release.releaseId,
+    })];
+    expect(fillPallet(selected, release.shipsFrom)).toEqual(fits ? { precision: 2 } : {});
   });
 
   it("does not multiply a barrel tolerance into many tiny packages or recover any from a zero limit", () => {
