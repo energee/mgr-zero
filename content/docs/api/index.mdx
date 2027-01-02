@@ -872,8 +872,13 @@ The list is read again each time, so a change between calls can shift a row.
 `total` counts the rows this request returned. If the query takes `page` and
 `limit`, that is one page: keep the same `page` while you use `offset`, then ask
 for the next page.
-For a history page, pass `data.nextCursor` as `cursor` without `page` to read
-on from the last row shown. A numbered page keeps its own `data.total`.
+For history queries that accept `cursor`, pass `data.nextCursor` as `cursor`
+without `page` to read on from the last row shown. A numbered page keeps its
+own `data.total`.
+`list_keg_events` takes page numbers only. If a page is too large, `data` is
+null. Restart at `page: 1` with a smaller `limit` and keep that limit for each
+following page. If even one event or the customer list cannot fit, use **Keg
+event history** in MGR instead.
 If a single record cannot fit, `data` is null. Narrow the request and retry. In a
 plain list, `nextOffset` steps past that record.
 
