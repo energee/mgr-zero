@@ -3,7 +3,7 @@ import { z } from "zod";
 import "@/lib/commands/all";
 import { describeOperation, findOperations, operationsFor, refuseUnknownFields } from "@/lib/agent/operations";
 import { boundToolResult } from "@/lib/chat/agent";
-import type { Ctx } from "@/lib/commands/registry";
+import type { CommandError, Ctx } from "@/lib/commands/registry";
 
 const ctx = (roles: Ctx["roles"], external = true) => ({
   roles, userId: "person", breweryId: "brewery", agent: external ? { clientId: "test" } : undefined,
@@ -161,6 +161,17 @@ describe("finding an operation", () => {
 });
 
 describe("refusing fields a schema does not know", () => {
+  it("answers a body of junk fields with a short refusal", () => {
+    const junk = Object.fromEntries(Array.from({ length: 5_000 }, (_, index) => [`junk${index}`, 1]));
+    try {
+      refuseUnknownFields("probe", z.object({ id: z.string() }), junk);
+      expect.unreachable();
+    } catch (error) {
+      expect((error as CommandError).issues).toHaveLength(10);
+      expect(JSON.stringify(error).length + (error as CommandError).message.length).toBeLessThan(2_000);
+    }
+  });
+
   const schema = z.object({
     id: z.string(), note: z.string().nullable().optional(), extra: z.record(z.string(), z.unknown()).optional(),
     lines: z.array(z.object({ sku: z.string(), qty: z.number() })).optional(),

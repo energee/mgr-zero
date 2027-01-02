@@ -20,6 +20,8 @@ export function operationsFor(ctx: OperationCtx): Operation[] {
   return listTools().filter(tool => visibleOperation(ctx, tool));
 }
 
+const MAX_UNKNOWN_FIELDS = 10;
+
 /** A schema would drop a field it does not know without a word, so a misspelled filter or value would vanish.
  * This refuses them by name instead, at any depth. */
 export function refuseUnknownFields(name: string, schema: Operation["inputSchema"], input: unknown) {
@@ -34,10 +36,11 @@ function checkFields(name: string, known: string[][], value: unknown, at: (strin
   if (typeof value !== "object" || value === null || known.some(path => path.length === 0) || Array.isArray(value) !== isList) return;
   if (Array.isArray(value)) return value.forEach((item, index) => checkFields(name, below("*"), item, [...at, index]));
   const fields = [...new Set(known.map(([first]) => first))];
-  const unknown = Object.keys(value).filter(key => !fields.includes(key)).map(key => [...at, key]);
+  // A few are enough to correct. Naming every one would let a body of junk fields ask for a huge answer.
+  const unknown = Object.keys(value).filter(key => !fields.includes(key)).slice(0, MAX_UNKNOWN_FIELDS).map(key => [...at, key]);
   if (unknown.length) {
     const message = `${name} has no field ${unknown.map(path => path.join(".")).join(", ")}. Its fields are: ${fields.join(", ") || "none"}.`;
-    throw new CommandError(message, 400, "invalid_input", unknown.map(path => ({ path, code: "unrecognized_keys", message })));
+    throw new CommandError(message, 400, "invalid_input", unknown.map(path => ({ path, code: "unrecognized_keys", message: "unknown field" })));
   }
   for (const [key, child] of Object.entries(value)) checkFields(name, below(key), child, [...at, key]);
 }
