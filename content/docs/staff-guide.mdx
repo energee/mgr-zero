@@ -61,6 +61,10 @@ Open the link in the invitation email and select **Accept invitation** on the pa
 
 The link can be accepted once. If you accept it again while still signed in to the same browser, you return to **Join**, or go straight into MGR if you have joined. Otherwise, a used link shows **Invite expired**, and so does an expired or wrong-audience link. That page has **Reset password** and **Back to sign in**; contact the brewery if access is still missing. An existing account receives a pending invitation instead of immediate access.
 
+The emailed link works for 24 hours. Select **Accept invitation** within an hour of opening it. If you wait longer and see **Invite expired**, open the link in your newest invitation email again.
+
+If the page says **MGR could not check the invitation. Try again in a few minutes.**, wait, then select **Accept invitation** again.
+
 If you already have an MGR sign-in and someone invites that email to staff a brewery, signing in sends you to **Invitations** first. If you are already signed in, every page in the staff app, and **No brewery yet**, shows **You have an invitation** at the top. Select it, or go to `/invitations`, to open **Invitations**. The **ⓘ** beside the title says that accepting gives you access to the brewery shown and does not change your password. Each pending invitation names the brewery and the role offered; select **Accept invitation** to join. Accepting switches you to that brewery and opens Today with your new role active. Consent expires seven days after the invitation is sent; an expired or revoked invitation needs a new one from the brewery. Replaying an old accepted invitation never restores removed access. With nothing pending, the page says **No pending invitations. Ask the brewery for a new invitation if yours expired.** If acceptance fails, MGR asks you to check you're signed in with the invited email and ask the brewery whether it expired or was revoked.
 
 On hosted MGR, a signed-in account can open **Create brewery** from **No brewery yet**. Enter **Brewery name**, a **Timezone** (choose a suggested US zone or type another valid IANA zone, such as America/New_York), and an optional **TTB registry number**. **Create brewery** makes you its first admin, then opens Today. Dedicated installations hide this entry and refuse brewery creation from the page and the API alike.
@@ -790,6 +794,8 @@ Admin and Sales can select **Delete** beside a ship-to, then confirm. The defaul
 **Invite a buyer.** Admin and Sales can select **Invite portal user**, enter an email, and **Send invite**. It stays unavailable, with *Still needed: a valid email address*, until the email is complete and within 64 characters before the @ and 254 in total. This creates buyer access for this customer only; there is no Account admin choice. A new buyer chooses their name and password from the email. An existing sign-in account gets no email: they see **You have an invitation** at the top of MGR, or [Invitations](/invitations) when they next sign in, and have no access until they accept there, within seven days. One buyer can be invited to several customers; they accept each invitation on its own.
 
 After an uncertain response, use **Retry saved request** to recover the original invitation; you can change the email only once that request is recovered. If the first attempt was clearly rejected, send a corrected invitation. An invitation interrupted before its email was sent stops blocking after 15 minutes.
+
+If MGR says **This person already has an open invitation. Resend or cancel it on the customer's page.**, find the buyer under **Portal users**. An Admin can resend the invitation, and Admin and Sales can cancel it.
 
 **Portal users** lists each buyer who can sign in for this customer, by email, and says **No portal users yet** when there are none. It also lists each buyer you invited who has not joined yet:
 
