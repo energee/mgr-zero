@@ -7,14 +7,14 @@ export type Database = {
           Tables: {
             "agent_proposals": {
                   Row: {
-                    "actor_id": string,"brewery_id": string,"client_id": string,"command": string,"created_at": string,"decided_at": string | null,"edits": Json | null,"expires_at": string,"failure": string | null,"id": string,"input": NonNullable<Json>,"request_id": string,"reviewer_id": string | null,"slack_agent_name": string | null,"slack_channel": string | null,"slack_requester_id": string | null,"slack_requester_name": string | null,"slack_thread_ts": string | null,"status": string
+                    "actor_id": string,"brewery_id": string,"client_id": string,"command": string,"created_at": string,"decided_at": string | null,"edits": Json | null,"expires_at": string,"failure": string | null,"id": string,"input": NonNullable<Json>,"record_ids": Json | null,"request_id": string,"reviewer_id": string | null,"slack_agent_name": string | null,"slack_channel": string | null,"slack_requester_id": string | null,"slack_requester_name": string | null,"slack_thread_ts": string | null,"status": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "actor_id": string,"brewery_id": string,"client_id": string,"command": string,"created_at"?: string,"decided_at"?: string | null,"edits"?: Json | null,"expires_at"?: string,"failure"?: string | null,"id"?: string,"input": NonNullable<Json>,"request_id"?: string,"reviewer_id"?: string | null,"slack_agent_name"?: string | null,"slack_channel"?: string | null,"slack_requester_id"?: string | null,"slack_requester_name"?: string | null,"slack_thread_ts"?: string | null,"status"?: string
+                    "actor_id": string,"brewery_id": string,"client_id": string,"command": string,"created_at"?: string,"decided_at"?: string | null,"edits"?: Json | null,"expires_at"?: string,"failure"?: string | null,"id"?: string,"input": NonNullable<Json>,"record_ids"?: Json | null,"request_id"?: string,"reviewer_id"?: string | null,"slack_agent_name"?: string | null,"slack_channel"?: string | null,"slack_requester_id"?: string | null,"slack_requester_name"?: string | null,"slack_thread_ts"?: string | null,"status"?: string
                   }
                   Update: {
-                    "actor_id"?: string,"brewery_id"?: string,"client_id"?: string,"command"?: string,"created_at"?: string,"decided_at"?: string | null,"edits"?: Json | null,"expires_at"?: string,"failure"?: string | null,"id"?: string,"input"?: NonNullable<Json>,"request_id"?: string,"reviewer_id"?: string | null,"slack_agent_name"?: string | null,"slack_channel"?: string | null,"slack_requester_id"?: string | null,"slack_requester_name"?: string | null,"slack_thread_ts"?: string | null,"status"?: string
+                    "actor_id"?: string,"brewery_id"?: string,"client_id"?: string,"command"?: string,"created_at"?: string,"decided_at"?: string | null,"edits"?: Json | null,"expires_at"?: string,"failure"?: string | null,"id"?: string,"input"?: NonNullable<Json>,"record_ids"?: Json | null,"request_id"?: string,"reviewer_id"?: string | null,"slack_agent_name"?: string | null,"slack_channel"?: string | null,"slack_requester_id"?: string | null,"slack_requester_name"?: string | null,"slack_thread_ts"?: string | null,"status"?: string
                   }
                   Relationships: [
                     {
@@ -5745,7 +5745,7 @@ isOneToOne: false
 { Args: { "p_actor": string,"p_state_hash": string }; Returns: Json
                            },
 "finish_agent_proposal":
-{ Args: { "p_failure"?: string,"p_proposal": string,"p_status": string }; Returns: undefined
+{ Args: { "p_failure"?: string,"p_proposal": string,"p_record_ids"?: Json,"p_status": string }; Returns: undefined
                            },
 "finish_order_email":
 { Args: { "p_delivery": string,"p_error": string,"p_lease": string,"p_provider_id": string }; Returns: boolean

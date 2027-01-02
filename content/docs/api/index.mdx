@@ -988,6 +988,13 @@ authorizing Admin then cannot approve it, when all of these hold at creation:
 
 Later changes do not move an existing proposal.
 
+Proposing the same change again while it waits returns the waiting proposal, with
+its original `expiresAt` and `alreadyWaiting: true`. "The same" means the same
+agent, brewery, command, input, Slack thread and reviewer. To ask for a second
+identical change, wait until the first is decided. Once a proposal is decided or
+about to expire, the same call makes a new one. So after a lost answer, read the
+record first: the change may already have been approved and run.
+
 One agent can have 50 proposals waiting at a brewery, including those assigned to
 other reviewers. Further proposals return `bad_request` until one is decided or
 expires. An input over 64 kB is refused the same way; propose it in smaller parts.
@@ -997,6 +1004,12 @@ only the proposals it made itself, including those routed to a Slack requester;
 any other answers `not_found`. `status` is `pending`, `approved`, `declined`,
 `committed`, `failed` or `expired`. `failure` gives a `failed` proposal's reason.
 `edits` holds the values the person changed before approving, or `null`.
+`recordIds` holds the ids in a `committed` command's result, under the names and
+nesting the command uses, such as `{ "id": "<uuid>" }` or
+`{ "batch": { "id": "<uuid>" } }`. A name such as `location_id` can point to a
+record the change belongs to, not one it made. No other part of the result is
+given. It is `null` when the result held no ids, and for proposals committed before
+this was recorded.
 `approved` that stays `approved` means the result is unknown, so check the record
 before proposing it again. A rejected or superseded Square publication, or a
 superseded sync, is not a commit: review the provider's current state before
