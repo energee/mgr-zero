@@ -111,7 +111,10 @@ Owner dispositions (#1667):
 3. Deploy through the existing `vercel.json` build command. Production builds
    run `scripts/vercel-build.sh`, which pushes migrations before building.
 4. Stop on any migration, build, or required-check failure; do not retry with a
-   changed schema or environment under the same release record.
+   changed schema or environment under the same release record. A deliberate
+   pre-push maintenance-gate refusal may be retried after completing a fresh
+   operator preflight and recording its evidence; this exception does not permit
+   bypassing a migration or build failure.
 5. Run hosted Supabase security and performance advisors and attach sanitized
    results. Local `db lint` is not hosted-advisor evidence. Compare them with the
    [accepted findings](#accepted-advisor-findings).
@@ -137,7 +140,9 @@ Keep this external fence in place until the recovery procedure below permits
 reopening. Deployment success or failure must not change it.
 
 Production runs `scripts/release-cutover.ts` before `supabase db push`. It reads
-the actual target's migration history. The gate stays active through
+the actual target's migration history. Initial incompatible versions are
+`20261231185110`, `20261231185120`, `20261231185121` and `20261231185210`.
+The gate stays active through
 `20270101210301`, `20270101210600`, `20270102040100` and `20270102040200`,
 including retries after the portal/Square migrations have committed. It refuses
 the cutover if the ending migrations are missing from the checkout. After both
@@ -156,10 +161,12 @@ are true. It contains these fields:
   Preparation and production compute the same value without Git metadata.
   A changed migration manifest requires fresh preparation.
 - `dataApiDisabled`: supplied by the operator-side Management API verification.
-- `databaseHost`: hostname from the production migration URL.
+- `databaseTarget`: hostname, port, database and username from the migration URL,
+  without password. The verifier also checks direct-host or pooler-username project
+  identity against the public project URL.
 - `supabaseUrl`: exact production `NEXT_PUBLIC_SUPABASE_URL`.
 - `pending`: sorted array of **all** unapplied migration versions, not just
-  the four incompatible versions.
+  the named incompatible versions.
 - `expiresAt`: preparation sets a 30-minute validity window.
 - `owner`: the operator recording the evidence in the release PR.
 - `oldDeploymentsBlocked`, `jobsDrained`, `squarePaused`,
@@ -172,7 +179,15 @@ after completing the gate. Never invent a record to get a build through.
 The digest binds the immutable migration release, not application source;
 record the reviewed application SHA separately in the release PR.
 
-The build also makes a negative reachability probe using the existing public
+For a private database certificate chain, set `MGR_RELEASE_DATABASE_CA` to the
+project CA PEM in both the operator environment and production build environment.
+It retains certificate verification and overrides URL SSL options so they cannot
+discard the supplied CA. Without a custom CA, normal pg/system trust applies;
+never disable certificate verification to get through the gate.
+
+The build also makes a negative reachability probe of the zero-row
+`breweries?select=id&limit=0` table endpoint (not the public-key-forbidden
+OpenAPI root), using the existing public
 key and public profile. Only 404, 406 or 503 passes this secondary check;
 successful responses, authentication errors, redirects and timeouts fail.
 A negative response does not establish maintenance: the operator-side Management
