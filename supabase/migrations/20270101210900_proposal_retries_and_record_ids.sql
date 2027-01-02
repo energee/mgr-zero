@@ -31,9 +31,9 @@ begin
         into requester,requester_label,reviewer from private.slack_requester(p_brewery,dest,root) r;
     end if;
   end if;
-  -- An agent that lost the answer proposes again. Hand back the card still waiting, so the person never
-  -- sees two and approves both. The lock makes two simultaneous calls take turns. A card about to lapse
-  -- does not count: it could expire before the agent's reply reaches the person.
+  -- An agent that lost the answer proposes again. Hand back the card still waiting, so the person is
+  -- not shown two and does not approve both. The lock makes two simultaneous calls take turns. A card about
+  -- to lapse gets a successor: it could expire before the agent's reply reaches the person.
   perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended(
     concat_ws('|','agent_proposal',p_brewery,auth.uid(),v_client,p_command,p_input),0));
   select * into v_row from public.agent_proposals
