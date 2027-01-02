@@ -270,6 +270,20 @@ describe("Route", () => {
     expect(page.props.model.note).toBe(shown);
   });
 
+  // One customer can have two orders on a route, so the customer's name alone does not say which stop this is.
+  it.each([
+    [231, null, "ORD-0231 · Ridgeline"], [231, "2026-09-10T15:00:00Z", "ORD-0231 · Ridgeline"], [null, null, "Order · Ridgeline"],
+  ])("heads the stop with its order, open or finished (#2778): %j", async (order_no, delivered_at, heading) => {
+    stop.mockResolvedValue({
+      delivery: {
+        id: "s1", stop_no: 1, delivered_at, signed_by: null, outcome: delivered_at && "delivered", stock_transfers: null,
+        routes: { id: "r1", name: "Route A", delivery_date: "2026-09-10", driver_user_id: "driver", departed_at: "2026-09-10T12:00:00Z" },
+        shipments: { invoice_timing: "now", orders: { order_no, note: null, customers: { name: "Ridgeline" }, ship_tos: null } },
+      },
+      lines: [], invoice: null, signers: [], corrections: [],
+    });
+    expect((await DeliveryStopPage({ params: Promise.resolve({ id: `heading-${order_no}-${delivered_at}` }) })).props.model.heading).toBe(heading);
+  });
   it.each([
     ["customer", { invoice_timing: "now", orders: { order_no: 231, note: null, customers: { id: "c1", name: "Ridgeline" }, ship_tos: null } }, null, "/kegs/customers/c1?from=/work/deliveries/s1"],
     ["transfer", null, { id: "t1", transfer_no: 4, status: "in_transit", to_location: { name: "Storage" } }, undefined],
@@ -433,8 +447,8 @@ describe("Confirm delivery", () => {
       title: "Check in", locationId: "wh", locations: [{ value: "wh", label: "Warehouse" }],
       bins: [{ value: "cold", label: "Cold", locationId: "wh" }],
       lines: [
-        { id: "case", name: "Case", outstanding: 1, sources: [{ id: "half", label: "Half case", shipped: 0.5, packageType: "can" as const }] },
-        { id: "keg", name: "Keg", outstanding: 1, sources: [{ id: "whole", label: "Whole keg", shipped: 1, packageType: "keg" as const }] },
+        { id: "case", name: "Case", outstanding: 1, sources: [{ id: "half", label: "Half case", returnable: 0.5, packageType: "can" as const }] },
+        { id: "keg", name: "Keg", outstanding: 1, sources: [{ id: "whole", label: "Whole keg", returnable: 1, packageType: "keg" as const }] },
       ],
     };
     const markup = htmlOf(createElement(RefusedReturnFormView, { model }));
@@ -446,7 +460,7 @@ describe("Confirm delivery", () => {
     const model = {
       title: "Check in", locationId: "wh", locations: [{ value: "wh", label: "Warehouse" }],
       bins: [{ value: "cold", label: "Cold", locationId: "wh" }, { value: "dry", label: "Dry", locationId: "wh" }],
-      lines: [{ id: "case", name: "Case", outstanding: 2, sources: [{ id: "s1", label: "No lot · Cold", shipped: 6, packageType: "can" as const }] }],
+      lines: [{ id: "case", name: "Case", outstanding: 2, sources: [{ id: "s1", label: "No lot · Cold", returnable: 6, packageType: "can" as const }] }],
     };
     const markup = htmlOf(createElement(RefusedReturnFormView, { model }));
     expect(markup).toContain("Still needed: a destination bin for each received quantity.");

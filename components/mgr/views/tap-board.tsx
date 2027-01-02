@@ -43,8 +43,9 @@ const kegSkuEmptyState = (skusHref: string | null | undefined): PickEmpty => sku
   : { text: `${NO_KEG_SKUS} An admin or sales member adds keg beers in Catalog.` };
 
 /** `timeZone` is the brewery's: the server renders this client view first, so both sides must format in one zone (#442).
- *  `taproomBin` names the bin a tapped keg of ours moves to (TapBoardNavigation). */
-export function TapKegView({ sheet: controlledSheet, skus, skusHref, taproomBin, timeZone, onEdit, closedFact, onReload }: { sheet: TapBoardSheet; skus: TapSku[]; skusHref?: string | null; taproomBin?: string; timeZone: string; onEdit?: (fields: Partial<TapSheetFields>) => void; closedFact?: string | null; onReload?: () => void }) {
+ *  `taproomBin` names the bin a tapped keg of ours moves to (TapBoardNavigation).
+ *  `closedFact` says who already closed this keg and when. The sheet then offers only `onBack`, unless its own save is still uncertain: that keeps **Retry unchanged**. */
+export function TapKegView({ sheet: controlledSheet, skus, skusHref, taproomBin, timeZone, onEdit, closedFact, onBack }: { sheet: TapBoardSheet; skus: TapSku[]; skusHref?: string | null; taproomBin?: string; timeZone: string; onEdit?: (fields: Partial<TapSheetFields>) => void; closedFact?: string | null; onBack?: () => void }) {
   const idPrefix = useId();
   const [internalSheet, setInternalSheet] = useState(controlledSheet);
   const [customGuestSize, setCustomGuestSize] = useState(false);
@@ -53,8 +54,10 @@ export function TapKegView({ sheet: controlledSheet, skus, skusHref, taproomBin,
   const sheet = onEdit ? controlledSheet : internalSheet;
   const locked = sheet.attempt.kind === "submitting" || sheet.attempt.kind === "unknown";
   const edit = (patch: Partial<TapSheetFields>) => { if (!locked) { if (onEdit) onEdit(patch); else setInternalSheet(current => ({ ...current, fields: { ...current.fields, ...patch } })); } };
+  // An unanswered save may itself be what closed the keg, so it keeps its retry, with the fact above the button.
+  const alreadyClosed = !locked && Boolean(closedFact);
   const needs = tapSheetNeeds(sheet);
-  const stockNote = tapStockNote(sheet);
+  const stockNote = alreadyClosed ? null : tapStockNote(sheet);
   const fieldError = (field: "guestLabel" | "guestNominalBbl" | "tapNumber") => blurred[field] && needs[field] ? `Enter ${needs[field]}.` : undefined;
   // E.submit and IrreversibleSubmit show "Saving" themselves from submit.submitting.
   const label = sheet.attempt.kind === "unknown" ? "Retry unchanged" : VERBS[sheet.kind];
@@ -67,8 +70,7 @@ export function TapKegView({ sheet: controlledSheet, skus, skusHref, taproomBin,
   let guestSize = standardSize ?? "";
   if (customGuestSize || (!standardSize && sheet.fields.guestNominalBbl)) guestSize = "other";
   return <>
-    {closedFact && E.row("Already swapped", closedFact, <Button type="button" variant="outline" onClick={onReload}>Reload</Button>, "w")}
-    <fieldset disabled={locked} className="flex flex-col gap-3">
+    <fieldset disabled={locked || alreadyClosed} className="flex flex-col gap-3">
       {sheet.interval && <>{E.ttl(sheet.kind === "kick" ? sheet.interval.tap_number === null ? VERBS.kick : `Kick tap ${sheet.interval.tap_number}` : "Coming off")}{E.fld(sheet.kind === "kick" ? "Coming off" : tapName(sheet.interval) ?? "Keg", `${tapLabel(sheet.interval)} · ${volume(sheet.interval.nominal_bbl)} · on since ${formatDateTime(sheet.interval.opened_at, timeZone)} · ${actor(sheet.interval.opened_by_label)}`)}</>}
       {sheet.kind !== "tap" && <>
         {E.pick("Reason", sheet.fields.reason, CLOSING_REASONS, { id: `${idPrefix}-close-reason`, onChange: (nextValue: string) => edit(closingFields(nextValue)) })}
@@ -94,7 +96,10 @@ export function TapKegView({ sheet: controlledSheet, skus, skusHref, taproomBin,
     {sheet.kind !== "tap" && E.info("A closed keg’s entry cannot be edited or deleted.")}
     {sheet.attempt.kind === "unknown" && <CommandFormMessage tone="warning">No trustworthy response arrived. Retry unchanged to recover the original result.</CommandFormMessage>}
     {(sheet.attempt.kind === "error" || sheet.attempt.kind === "unknown") && <CommandFormMessage error={sheet.attempt.message} />}
-    <CommandFormFooter>{sheet.kind === "swap" ? <IrreversibleSubmit label={label} {...submit} /> : E.submit(label, { ...submit, variant: sheet.kind === "kick" ? "destructive" : "default" })}</CommandFormFooter>
+    {sheet.attempt.kind === "unknown" && <CommandFormMessage tone="warning">{closedFact}</CommandFormMessage>}
+    {alreadyClosed
+      ? <CommandFormFooter><CommandFormMessage tone="warning" className="md:self-center">{closedFact}</CommandFormMessage><Button type="button" onClick={onBack}>Back to the tap board</Button></CommandFormFooter>
+      : <CommandFormFooter>{sheet.kind === "swap" ? <IrreversibleSubmit label={label} {...submit} /> : E.submit(label, { ...submit, variant: sheet.kind === "kick" ? "destructive" : "default" })}</CommandFormFooter>}
   </>;
 }
 
@@ -104,24 +109,42 @@ export function TapKegView({ sheet: controlledSheet, skus, skusHref, taproomBin,
 export type TapBoardNavigation = { backHref?: string; countHref?: string; varianceHref?: string; moveStockHref?: string; skusHref?: string | null; locationsHref?: string | null; locations: ScopeOption[]; location: string; taproomBin?: string };
 
 /** `timeZone` is the brewery's: the server renders this client view first, so both sides must format in one zone (#442). */
-export function TapBoardView({ state: controlledState, skus, timeZone, navigation, pollError, onOpen, onClose, onEdit, onSubmit, onReload }: {
+export function TapBoardView({ state: controlledState, skus, timeZone, navigation, pollError, onOpen, onClose, onEdit, onSubmit }: {
   state: TapBoardState; skus: TapSku[]; timeZone: string; navigation: TapBoardNavigation; pollError?: string | null;
   onOpen?: (kind: "tap" | "kick" | "swap", interval: TapInterval | null) => void; onClose?: () => void;
-  onEdit?: (fields: Partial<TapSheetFields>) => void; onSubmit?: (event: FormEvent<HTMLFormElement>) => void; onReload?: () => void;
+  onEdit?: (fields: Partial<TapSheetFields>) => void; onSubmit?: (event: FormEvent<HTMLFormElement>) => void;
 }) {
   const [internalState, setInternalState] = useState(controlledState);
   const state = onOpen ? controlledState : internalState;
   const open = onOpen ?? ((kind: "tap" | "kick" | "swap", interval: TapInterval | null) => setInternalState(current => openTapBoardSheet(current.snapshot, kind, interval, navigation.location)));
   const edit = onEdit ?? ((fields: Partial<TapSheetFields>) => setInternalState(current => editTapBoardSheet(current, fields)));
+  const close = onClose ?? (() => setInternalState(current => ({ ...current, sheet: null })));
   const sheet = state.sheet;
   const closed = sheet?.interval && state.snapshot.history.find(tap => tap.id === sheet.interval?.id);
   const locked = sheet?.attempt.kind === "submitting" || sheet?.attempt.kind === "unknown";
-  const actions = (tap: TapInterval) => <div className="mt-2 flex flex-wrap gap-1"><Button type="button" size="sm" variant="outline" disabled={state.refreshing} onClick={() => open("swap", tap)}>{E.verb("Swap", tapTitle(tap))}</Button><Button type="button" size="sm" variant="destructive" disabled={state.refreshing} onClick={() => open("kick", tap)}>{E.verb("Kick", tapTitle(tap))}</Button></div>;
+  const actionNames = new Map<string, string>();
+  for (const [title, taps] of Map.groupBy(state.snapshot.open, tapTitle)) {
+    if (taps.length === 1) {
+      actionNames.set(taps[0].id, title);
+      continue;
+    }
+    const details = Map.groupBy(taps, tap => `${title} · ${volume(tap.nominal_bbl)} · opened ${formatDateTime(tap.opened_at, timeZone)}`);
+    for (const [name, matches] of details) {
+      for (const tap of matches) actionNames.set(tap.id, matches.length === 1 ? name : `${name} · reference ${tap.id}`);
+    }
+  }
+  const actions = (tap: TapInterval) => {
+    const name = actionNames.get(tap.id)!;
+    return <div className="mt-2 flex flex-wrap gap-1">
+      <Button type="button" size="sm" variant="outline" disabled={state.refreshing} onClick={() => open("swap", tap)}>{E.verb("Swap", name)}</Button>
+      <Button type="button" size="sm" variant="destructive" disabled={state.refreshing} onClick={() => open("kick", tap)}>{E.verb("Kick", name)}</Button>
+    </div>;
+  };
   return <>
     <TaproomHeader title="Tap board" backHref={navigation.backHref} countHref={navigation.countHref} varianceHref={navigation.varianceHref} moveStockHref={navigation.moveStockHref} locations={navigation.locations} location={navigation.location} />
     <div className="flex items-center justify-between gap-2">{E.ttl("On tap")}<Button type="button" size="sm" disabled={navigation.locations.length === 0 || state.refreshing} onClick={() => open("tap", null)}>Tap keg</Button></div>
-    <CommandForm open={Boolean(sheet)} onOpenChange={next => { if (!next && !locked) { if (onClose) onClose(); else setInternalState(current => ({ ...current, sheet: null })); } }} title={sheet?.kind === "kick" ? "Kick keg" : sheet?.kind === "swap" ? "Swap keg" : "Tap keg"}>
-      {sheet && <form onKeyDown={stopEnterSubmit} onSubmit={event => { event.preventDefault(); onSubmit?.(event); }} className="flex flex-col gap-3"><TapKegView key={sheet.interval?.id ?? "new-tap"} sheet={sheet} skus={skus} skusHref={navigation.skusHref} taproomBin={navigation.taproomBin} timeZone={timeZone} onEdit={edit} onReload={onReload} closedFact={closed ? `${tapLabel(closed)} was closed ${formatDateTime(closed.closed_at, timeZone)} by ${actor(closed.closed_by_label)}. Review the board before acting.` : null} /></form>}
+    <CommandForm open={Boolean(sheet)} onOpenChange={next => { if (!next && !locked) close(); }} title={sheet?.kind === "kick" ? "Kick keg" : sheet?.kind === "swap" ? "Swap keg" : "Tap keg"}>
+      {sheet && <form onKeyDown={stopEnterSubmit} onSubmit={event => { event.preventDefault(); onSubmit?.(event); }} className="flex flex-col gap-3"><TapKegView key={sheet.interval?.id ?? "new-tap"} sheet={sheet} skus={skus} skusHref={navigation.skusHref} taproomBin={navigation.taproomBin} timeZone={timeZone} onEdit={edit} onBack={close} closedFact={closed ? `${tapLabel(closed)} was already closed ${formatDateTime(closed.closed_at, timeZone)} by ${actor(closed.closed_by_label)}.` : null} /></form>}
     </CommandForm>
     <CommandFormMessage tone="warning">{pollError}</CommandFormMessage>
     <div role="status">{state.refreshing && E.polite("Updating the board…")}</div>

@@ -4,6 +4,7 @@
 // command-request claim; a move inside one location is move_stock_bin
 // (inventory.ts), and create_stock_transfer refuses same-location pairs.
 import { z } from "zod";
+import { trfNo } from "@/lib/mgr/doc-no";
 import { fromTicks, toTicks } from "@/lib/mgr/quantity-input";
 import { isoDate, completeRows, defineCommand, defineQuery, inChunks, PAGE_SIZE, unwrap, type Ctx } from "./registry";
 import { stockLine } from "./stock-line";
@@ -44,7 +45,7 @@ defineCommand({
 });
 
 defineCommand({
-  name: "receive_stock_transfer", description: "Receive a picked transfer: paired volume-neutral ledger rows per line (FG, material or kegs) in one transaction; the transfer becomes received",
+  name: "receive_stock_transfer", description: "Receive a picked transfer: paired volume-neutral ledger rows per line (FG, material or kegs) in one transaction, with the shells of full returnable kegs, which move whole; the transfer becomes received",
   compensation: "Cannot be undone; send the stock back with a new create_stock_transfer.",
   roles: [...roles], requiresConfirmation: true,
   input: z.object({ transferId: z.string().uuid(), lines: z.array(z.object({ lineId: z.string().uuid().describe("The stock transfer line received"), qty: z.number().nonnegative().describe("How much was received: units of the SKU, the material's base units, or whole kegs"), sources: z.array(z.object({ lotId: z.string().uuid().nullable().describe("The lot received: finished goods on a SKU line, material on a material line; null for no lot"), qty: z.number().positive().describe("How much came from this lot, in the line's units") })).optional() })) }),
@@ -69,18 +70,18 @@ type TransferLine = { sku_id: string | null; material_id: string | null; keg_poo
 /** What each line of a received transfer moved, read from the rows its receipt wrote: one out of the source bin and one into the destination bin.
  *  A line takes up to its pick from what both bins recorded. Lines with the same item and the same two bins share those rows, in entry order.
  *  The rows do not name their line. When one item's lines cross between several source and destination bins, a line these bin totals cannot settle reads null. */
-async function receivedPerLine(ctx: Ctx, transfer: { id: string; received_at: string | null }, lines: TransferLine[]): Promise<(number | null)[]> {
+async function receivedPerLine(ctx: Ctx, transfer: { id: string; transfer_no: number | null; received_at: string | null }, lines: TransferLine[]): Promise<(number | null)[]> {
   const receivedAt = transfer.received_at!;
-  const note = `transfer ${transfer.id}`;
   const [skus, materials, kegs] = await Promise.all([
     // Beer rows carry the clock, not the transaction's start, so they come just after received_at. The next day bounds the scan.
     lines.some(line => line.sku_id) ? completeRows("Received beer", start => ctx.db.from("inventory_movements").select("sku_id, bin_id, qty", { count: "exact" })
       .eq("brewery_id", ctx.breweryId).gte("created_at", receivedAt).lt("created_at", new Date(Date.parse(receivedAt) + 86_400_000).toISOString())
       .eq("ref", transfer.id).order("id").range(start, start + PAGE_SIZE - 1)) : [],
     lines.some(line => line.material_id) ? completeRows("Received materials", start => ctx.db.from("material_movements").select("material_id, bin_id, qty", { count: "exact" })
-      .eq("brewery_id", ctx.breweryId).eq("created_at", receivedAt).eq("note", note).order("id").range(start, start + PAGE_SIZE - 1)) : [],
+      .eq("brewery_id", ctx.breweryId).eq("created_at", receivedAt).eq("note", `transfer ${transfer.id}`).order("id").range(start, start + PAGE_SIZE - 1)) : [],
     lines.some(line => line.keg_pool_id) ? completeRows("Received kegs", start => ctx.db.from("keg_events").select("pool_id, keg_size, bin_id, qty", { count: "exact" })
-      .eq("brewery_id", ctx.breweryId).eq("at", receivedAt).eq("note", note).order("id").range(start, start + PAGE_SIZE - 1)) : [],
+      .eq("brewery_id", ctx.breweryId).eq("at", receivedAt).in("reason", ["transferred_out", "transferred_in"])
+      .in("note", [`transfer ${transfer.id}`, `empty kegs ${trfNo(transfer.transfer_no)}`]).order("id").range(start, start + PAGE_SIZE - 1)) : [],
   ]);
   // A transfer is between two locations, so a bin is only ever a source or a destination.
   const left = new Map<string, number>();
@@ -122,7 +123,7 @@ defineQuery({
         .select("*, deliveries(delivered_at), from_location:locations!stock_transfers_from_location_id_brewery_id_fkey(name), to_location:locations!stock_transfers_to_location_id_brewery_id_fkey(name)")
         .eq("id", i.transferId).single()),
       completeRows("Transfer lines", start => ctx.db.from("stock_transfer_lines")
-        .select("*, skus(name), materials(name, base_uom), keg_pools(name)", { count: "exact" })
+        .select("*, skus(name, formats(package_type)), materials(name, base_uom), keg_pools(name)", { count: "exact" })
         .eq("brewery_id", ctx.breweryId).eq("transfer_id", i.transferId).order("seq").range(start, start + PAGE_SIZE - 1)),
     ]);
     // Submitted transfers still offer to pick the request. After picking, an omitted line moves nothing.

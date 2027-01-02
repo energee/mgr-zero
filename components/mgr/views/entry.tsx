@@ -33,7 +33,6 @@ function textLink(link: { label: string }, reach: string, href?: string) {
 export function EntryView({
   model,
   action,
-  secondaryAction,
   extraAction,
   primaryHref,
   secondaryHref,
@@ -44,7 +43,6 @@ export function EntryView({
 }: {
   model: EntryViewModel;
   action?: (formData: FormData) => void | Promise<void>;
-  secondaryAction?: (formData: FormData) => void | Promise<void>;
   extraAction?: (formData: FormData) => void | Promise<void>;
   primaryHref?: string | null;
   secondaryHref?: string;
@@ -119,12 +117,12 @@ export function EntryView({
       {primary ? <Field>{primary}</Field> : null}
       {model.secondary ? (
         <Field>
-          {secondaryHref ? <Button variant="outline" asChild><Link href={secondaryHref}>{model.secondary}</Link></Button> : secondaryAction || emailLink
-            ? <Button type="submit" formAction={secondaryAction} formNoValidate={emailLink} onClick={emailLink ? (event) => {
+          {secondaryHref ? <Button variant="outline" asChild><Link href={secondaryHref}>{model.secondary}</Link></Button> : emailLink
+            ? <Button type="submit" name="signInMethod" value="link" formNoValidate onClick={(event) => {
               // The passwordless action validates email, not the required password.
               const email = event.currentTarget.form?.elements.namedItem("email") as HTMLInputElement;
               if (!email.reportValidity()) event.preventDefault();
-            } : undefined} variant="outline">{model.secondary}</Button>
+            }} variant="outline">{model.secondary}</Button>
             : E.btn(model.secondary, "g")}
         </Field>
       ) : null}
@@ -144,7 +142,7 @@ export function EntryView({
         <Icon icon={Alert02Icon} />
         <AlertDescription>{model.error}</AlertDescription>
       </Alert> : null}
-      {model.field ? E.fld(model.field.label, model.field.value) : null}
+      {model.fields?.map(field => <Fragment key={field.label}>{E.fld(field.label, field.value)}</Fragment>)}
       {/* A local fixture action prevents native GET submission before hydration too. */}
       {action || emailLink || passwordChange ? <form action={action ?? (() => {})} noValidate={passwordChange} onSubmit={submit}>{controls}</form> : controls}
       {model.extraPrimary ? extraAction ? <form action={extraAction}><Button type="submit" variant="outline">{model.extraPrimary}</Button></form> : E.btn(model.extraPrimary, "g") : null}

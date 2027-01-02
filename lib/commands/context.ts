@@ -2,7 +2,7 @@ import type { Database } from "@/lib/supabase/database";
 import { pickedCustomerId } from "@/lib/portal";
 // lib/commands/context.ts — resolves a command caller's verified identity and brewery membership.
 import { cache } from "react";
-import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import { createClient, isAuthRetryableFetchError, type SupabaseClient } from "@supabase/supabase-js";
 import {
   createRequestAuthContext,
   getRequestAuthContext,
@@ -141,20 +141,26 @@ export async function buildRouteContext(breweryId?: string, expected?: CommandCo
   return (await routeCaller(breweryId, expected)).context();
 }
 
-/** The caller of an API request, from its bearer token. The token's validation
- *  and RLS-bound client are intentionally explicit rather than sharing
- *  cookie-scoped request state. */
-export async function bearerCaller(breweryId: string | undefined, accessToken: string, expected?: CommandContextExpectation): Promise<Caller> {
+/** Who a bearer token belongs to, checked once. `db` acts as them with no brewery scope. */
+export type BearerIdentity = { accessToken: string; userId: string; db: SupabaseClient<Database>; agent?: Ctx["agent"] };
+
+/** Checks a bearer token. Its client is intentionally explicit rather than sharing
+ *  cookie-scoped request state. A check that could not run is never
+ *  `unauthenticated`, which tells a client to sign in again. */
+export async function verifyBearer(accessToken: string): Promise<BearerIdentity> {
   if (!accessToken) throw unauthenticated();
 
   const verifier = createClient<Database>(publicEnv.supabaseUrl, publicEnv.supabasePublishableKey, {
     auth: { persistSession: false, autoRefreshToken: false },
   });
   const { data, error } = await verifier.auth.getClaims(accessToken);
+  if (error && (isAuthRetryableFetchError(error) || error.status === 429 || (error.status ?? 0) >= 500)) {
+    throw new CommandError("Sign-in could not be checked. Try again shortly.", 503, "auth_unavailable");
+  }
   const userId = data?.claims.sub;
   if (error || typeof userId !== "string") throw unauthenticated();
 
-  const discoveryDb = createClient<Database>(publicEnv.supabaseUrl, publicEnv.supabasePublishableKey, {
+  const db = createClient<Database>(publicEnv.supabaseUrl, publicEnv.supabasePublishableKey, {
     auth: { persistSession: false, autoRefreshToken: false },
     accessToken: async () => accessToken,
   });
@@ -162,22 +168,28 @@ export async function bearerCaller(breweryId: string | undefined, accessToken: s
   // agent token with no live session is a 401: the client must connect again.
   const clientId: unknown = data?.claims.client_id;
   const agent = typeof clientId === "string" ? { clientId } : undefined;
-  if (agent && !(await unwrap(discoveryDb.rpc("agent_session_is_live")))) throw unauthenticated();
-  return {
-    db: discoveryDb,
-    async context() {
-      const discovered = breweryId === undefined
-        ? ({ db: discoveryDb, userId, breweryId: null, roles: [] } satisfies PreTenantCtx)
-        : await ctxForBearer(discoveryDb, userId, breweryId, expected?.customerId);
-      assertExpectedContext(discovered, expected);
-      const db = createClient<Database>(publicEnv.supabaseUrl, publicEnv.supabasePublishableKey, {
-        auth: { persistSession: false, autoRefreshToken: false },
-        accessToken: async () => accessToken,
-        global: { headers: scopeHeaders(discovered) },
-      });
-      return { ...discovered, db, agent };
-    },
-  };
+  if (agent && !(await unwrap(db.rpc("agent_session_is_live")))) throw unauthenticated();
+  return { accessToken, userId, db, agent };
+}
+
+/** The command context of a checked token's owner at one brewery, or at none. */
+export async function bearerContext({ accessToken, userId, db: discoveryDb, agent }: BearerIdentity, breweryId: string | undefined, expected?: CommandContextExpectation): Promise<OperationCtx> {
+  const discovered = breweryId === undefined
+    ? ({ db: discoveryDb, userId, breweryId: null, roles: [] } satisfies PreTenantCtx)
+    : await ctxForBearer(discoveryDb, userId, breweryId, expected?.customerId);
+  assertExpectedContext(discovered, expected);
+  const db = createClient<Database>(publicEnv.supabaseUrl, publicEnv.supabasePublishableKey, {
+    auth: { persistSession: false, autoRefreshToken: false },
+    accessToken: async () => accessToken,
+    global: { headers: scopeHeaders(discovered) },
+  });
+  return { ...discovered, db, agent };
+}
+
+/** The caller of an API request, from its bearer token. */
+export async function bearerCaller(breweryId: string | undefined, accessToken: string, expected?: CommandContextExpectation): Promise<Caller> {
+  const identity = await verifyBearer(accessToken);
+  return { db: identity.db, context: () => bearerContext(identity, breweryId, expected) };
 }
 
 /** The command context of a bearer token's caller. */

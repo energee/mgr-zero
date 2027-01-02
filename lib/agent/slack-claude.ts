@@ -2,7 +2,7 @@ import { z } from "zod";
 import { FEATURE_REQUEST, featureRequest } from "@/lib/agent/feature-requests";
 import { describeOperation, refuseUnknownFields, type operationsFor } from "@/lib/agent/operations";
 import { CommandError } from "@/lib/commands/registry";
-import { boundToolResult } from "@/lib/chat/agent";
+import { boundToolResult, rowOffset } from "@/lib/chat/agent";
 import { SLACK_CLAIM, SLACK_CLAIM_REFUSAL, SLACK_REPLY_MAX, SLACK_REPLY_STYLE, SLACK_SHARE_RULE, slackReaction, slackReply } from "@/lib/chat/mgr-bot";
 
 const MODEL = "claude-sonnet-5-5";
@@ -10,7 +10,7 @@ const MAX_ROUNDS = 12;
 const MAX_CALLS = 24;
 const operationInput = z.strictObject({ name: z.string().min(1), input: z.record(z.string(), z.unknown()) });
 const toolInputs = {
-  run_query: operationInput,
+  run_query: operationInput.extend({ offset: rowOffset }),
   propose_command: operationInput,
   request_feature: featureRequest,
   reply_in_slack_thread: slackReply.omit({ proposalId: true, featureIssue: true }),
@@ -83,7 +83,7 @@ function toolDefinitions(operations: ReturnType<typeof operationsFor>) {
   const queries = operations.filter(operation => operation.kind === "query").map(operation => operation.name);
   const commands = operations.filter(operation => operation.kind === "command").map(operation => operation.name);
   const descriptions = {
-    run_query: `Read an allowed query with {name,input}. Available queries: ${queries.join(", ") || "none"}. Also available: describe_operation with input {name}, a read-only schema lookup for any allowed query or command.`,
+    run_query: `Read an allowed query with {name,input}, plus offset to read on through a shortened list. Available queries: ${queries.join(", ") || "none"}. Also available: describe_operation with input {name}, a read-only schema lookup for any allowed query or command.`,
     propose_command: `Create one proposal awaiting human approval in MGR, never commit it. Available commands: ${commands.join(", ") || "none"}. Use describe_operation through run_query for the operation's input schema.`,
     request_feature: FEATURE_REQUEST,
     reply_in_slack_thread: `Send the one permitted reply in the bound thread: a question you need answered, a listening-check or cancellation answer, an answer from production records, a few words that a request is one you cannot do, a successful proposal awaiting approval in MGR, or a logged feature request. Single-line plain text, no formatting, links or mentions; max ${SLACK_REPLY_MAX} characters.`,
@@ -214,7 +214,7 @@ export async function runSlackClaude(options: {
             featured = true;
           } else if (name === "run_query") {
             queried = true;
-            const bounded = boundToolResult(result);
+            const bounded = boundToolResult(result, { name: input.name }, { offset: input.offset });
             output = bounded;
             summary = { returned: bounded.returned, truncated: bounded.truncated };
           } else {

@@ -4,6 +4,8 @@ import { z } from "zod";
 import { runSlackClaude } from "@/lib/agent/slack-claude";
 import { SLACK_REPLY_MAX, SLACK_REPLY_STYLE, SLACK_SHARE_RULE } from "@/lib/chat/mgr-bot";
 import type { operationsFor } from "@/lib/agent/operations";
+import { listTools } from "@/lib/commands/registry";
+import "@/lib/commands/taproom";
 
 type Options = Parameters<typeof runSlackClaude>[0];
 const operations: ReturnType<typeof operationsFor> = [
@@ -79,6 +81,31 @@ describe("Slack Claude tool loop", () => {
       expect.objectContaining({ tool_use_id: "call-react_to_slack_message", is_error: true }),
       expect.objectContaining({ tool_use_id: "bad-write", is_error: true, content: expect.stringContaining("Its fields are: sku, qty.") }),
     ]);
+  });
+
+  it("restarts oversized keg history with numbered pages unless even the customer list cannot fit", async () => {
+    const read = (limit: number) => [toolUse("run_query", { name: "list_keg_events", input: { limit } }, `page-${limit}`)];
+    const run = setup([read(50), read(1), [toolUse("mark_slack_message_handled")]]);
+    const rows = Array.from({ length: 50 }, (_, id) => ({ id, note: "x".repeat(450) }));
+    const pages = [
+      { rows, total: 50, nextCursor: null, customerIds: [] },
+      { rows: rows.slice(0, 1), total: 600, nextCursor: null, customerIds: Array.from({ length: 600 }, () => crypto.randomUUID()) },
+    ];
+    await runSlackClaude({ ...run.options, operations: listTools().filter(tool => tool.name === "list_keg_events"),
+      call: async name => name === "run_query" ? pages.shift() : { ok: true } });
+    const messages = run.requests[2].body.messages as { content: { content: string }[] }[];
+    expect(JSON.parse(messages[2].content[0].content)).toMatchObject({ data: null, message: expect.stringMatching(/page 1.*smaller limit/i) });
+    expect(JSON.parse(messages[4].content[0].content)).toMatchObject({ data: null, message: expect.stringContaining("in MGR instead") });
+  });
+
+  it("reads on through a long list from the offset the last result gave", async () => {
+    const read = (id: string, offset?: number) => [toolUse("run_query", { name: "get_stock", input: { sku: "hazy" }, offset }, id)];
+    const run = setup([read("first"), read("second", 50), [toolUse("mark_slack_message_handled")]]);
+    const stock = Array.from({ length: 60 }, (_, id) => ({ id }));
+    await runSlackClaude({ ...run.options, call: async name => name === "run_query" ? stock : { ok: true } });
+    const messages = run.requests[2].body.messages as { content: { content: string }[] }[];
+    expect(JSON.parse(messages[2].content[0].content)).toMatchObject({ returned: 50, nextOffset: 50 });
+    expect(JSON.parse(messages[4].content[0].content)).toMatchObject({ data: stock.slice(50), truncated: false });
   });
 
   it("reads, proposes, replies once and handles the batch without committing", async () => {

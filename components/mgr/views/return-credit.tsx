@@ -3,25 +3,37 @@
 import { E } from "@/components/mgr/e";
 import { IrreversibleSubmit } from "@/components/mgr/irreversible-submit";
 import { OrderQuantity } from "./new-order";
-import { returnQuantityError, type ReturnCreditViewModel } from "@/lib/mgr/return-credit-view";
+import { returnQuantityError, type ReturnCreditSourceView, type ReturnCreditViewModel } from "@/lib/mgr/return-credit-view";
 import { useTouchedLines } from "@/lib/mgr/touched-lines";
 import { plural } from "@/lib/mgr/plural";
 import type { ReactNode } from "react";
-import { Fragment } from "react";
+import { useState } from "react";
 
-/** How much of each line came back from each source it shipped from. A line
- *  with one shipped source has nothing to split, so it gets no box. */
+/** How much of each line came back from each source with beer left to return.
+ *  With one source left there is nothing to split, so it gets no box. */
 export function ReturnSourcesView({ groups, quantities = {}, onQuantity }: {
-  groups: { key: string; name: string; sources: { id: string; label: string; shipped: number }[] }[];
+  groups: { key: string; name: string; sources: ReturnCreditSourceView[] }[];
   quantities?: Record<string, string>; onQuantity?: (id: string, value: string) => void;
 }) {
+  const [touched, setTouched] = useState<ReadonlySet<string>>(() => new Set());
   const split = groups.filter(group => group.sources.length > 1);
   if (!split.length) return null;
   return <>
     {E.ttl("Original shipped source")}
     {split.map(group => <div key={group.key} className="flex flex-col gap-2">
       {E.ttl(group.name)}
-      {group.sources.map(source => <Fragment key={source.id}>{E.edit(source.label + " (" + source.shipped + " originally shipped)", quantities[source.id] ?? "", "number", undefined, { onChange: onQuantity ? (nextValue: string) => onQuantity?.(source.id, nextValue) : undefined, min: "0", max: source.shipped, step: "0.01", placeholder: "Quantity from this source", "aria-label": `${group.name} · ${source.label} return quantity` })}</Fragment>)}
+      {group.sources.map(source => {
+        const value = quantities[source.id] ?? "";
+        const { maxReturning, step } = source;
+        const shown = !onQuantity || touched.has(source.id) || Number(value) > maxReturning;
+        return <div key={source.id}>{E.edit(source.label + " (" + maxReturning + " left to return)", value, "number", undefined, {
+          id: `return-source-${source.id}`, min: "0", max: maxReturning, step,
+          error: shown ? returnQuantityError(value, { maxReturning, step }) : undefined,
+          onBlur: () => setTouched(previous => previous.has(source.id) ? previous : new Set(previous).add(source.id)),
+          onChange: onQuantity ? (nextValue: string) => onQuantity(source.id, nextValue) : undefined,
+          placeholder: "Quantity from this source", "aria-label": `${group.name} · ${source.label} return quantity`,
+        })}</div>;
+      })}
     </div>)}
   </>;
 }
@@ -53,7 +65,8 @@ export function ReturnCreditView({ model, warning, sources, footer, tape, reason
           error={shown ? returnQuantityError(value, line) : undefined} onBlur={() => touched.touch(index)}
           onChange={onQuantity && (next => onQuantity(line.key, next))} />)}</div>;
     })}
-    {!model.returningBeer && model.lines.some(line => line.step === "1" && line.maxReturning > 0) && E.row("Check in empty kegs with this refund", "Turn on only if empty kegs are arriving now, not if they were already recorded.", E.sw(returnEmptyKegs, "Check in empty kegs with this refund", onReturnEmptyKegs))}
+    {model.offerCheckIn && E.row("Check in empty kegs with this refund", "Turn on only if empty kegs are arriving now, not if they were already recorded.", E.sw(returnEmptyKegs, "Check in empty kegs with this refund", onReturnEmptyKegs))}
+    {E.polite(model.checkInNote)}
     {model.returningBeer && E.chips(model.reasons, selectedReason, onReason && { onChange: onReason, label: "Reason" })}
     {(model.returningBeer || returnEmptyKegs) && <>
       {E.pick("Return to", model.returnToId, model.returnToOptions.map(option => ({ value: option.id, label: option.label })), { onChange: onReturnTo, placeholder: "Select location", required: true })}

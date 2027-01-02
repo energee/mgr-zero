@@ -135,8 +135,11 @@ describe("what closing a tap does to stock", () => {
   });
 
   it("lists our own kegs on tap by beer for the count, leaving guests out", () => {
-    expect(kegsOnTap([own, guest, { ...own, id: nextId }, { ...own, sku_id: nextId, sku_name: "Pils" }])).toEqual(["2 Porter", "1 Pils"]);
-    expect(kegsOnTap([guest])).toEqual([]);
+    const taps = [own, guest, { ...own, id: nextId }, { ...own, sku_id: nextId, sku_name: "Pils" }];
+    expect(kegsOnTap(taps, [{ sku_id: id }, { sku_id: nextId }])).toEqual({ counted: ["2 Porter", "1 Pils"], missing: [] });
+    expect(kegsOnTap(taps, [{ sku_id: id }])).toEqual({ counted: ["2 Porter"], missing: ["1 Pils"] });
+    expect(kegsOnTap(taps, [])).toEqual({ counted: [], missing: ["2 Porter", "1 Pils"] });
+    expect(kegsOnTap([guest], [])).toEqual({ counted: [], missing: [] });
   });
 });
 

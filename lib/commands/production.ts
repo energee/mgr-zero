@@ -5,8 +5,8 @@
 // its ingredients in a single RPC, snapshotting each material's extract
 // potential and alpha acid so an old version's predicted gravity and IBU cannot
 // move when the material is retyped. A version may also carry the batch size it
-// is written for (`batch_bbl`); ingredient amounts stay per barrel, and batch
-// amounts are derived from the two. `get_recipe` predicts OG/FG/ABV and IBU
+// is written for (`batch_bbl`). Totals and packs retain their original amount
+// and volume alongside the rate. `get_recipe` predicts OG/FG/ABV and IBU
 // here in TypeScript (lib/recipe-gravity.ts, lib/recipe-ibu.ts) — the schema
 // stores assumptions, never results.
 // `get_recipe_outcomes` measures each brewed batch the same way, on read: a
@@ -22,6 +22,8 @@ import type { LoggedReading, VesselReading } from "@/lib/mgr/vessel-detail-view"
 import { currentBrewRecords, type BatchLossHistory } from "@/lib/mgr/brew-day-view";
 import { INGREDIENT_STAGES, scheduleDays, timedInDays, timingLimitMinutes } from "@/lib/mgr/recipe-process-view";
 import { gristKey, type RecipeOutcome } from "@/lib/mgr/recipe-view";
+import { perBblForPacks } from "@/lib/mgr/pack-qty";
+import { MATERIAL_QTY_MAX, fromTicks, toTicks } from "@/lib/mgr/quantity-input";
 import type { BatchMeasurement } from "@/lib/mgr/recipe-assumptions";
 import { saccharificationRest, type MashStep } from "@/lib/mgr/recipe-schedule";
 import { shiftDays } from "@/lib/mgr/release-view";
@@ -50,7 +52,7 @@ const processInput = z.object({
   preBoilBbl: z.number().positive().optional(), whirlpoolMinutes: z.number().int().nonnegative().optional(), whirlpoolTempF: processTempF.optional(),
   whirlpoolRestMinutes: z.number().int().nonnegative().optional(), knockoutTempF: processTempF.optional(),
   // Each version carries its own: one saved without a batch size has none, whatever the version before it had.
-  batchBbl: bbl.optional().describe("The batch size this version is written for, in bbl; ingredient amounts stay per barrel"),
+  batchBbl: bbl.optional().describe("The batch size this version is written for, in bbl"),
 });
 const waterInput = z.object({
   targetProfileId: z.string().uuid().optional(), sourceProfileId: z.string().uuid().optional(),
@@ -134,6 +136,10 @@ defineCommand({
     ingredients: z.array(z.object({
       materialId: z.string().uuid(),
       perBblQty: z.number().positive(),
+      basis: z.object({
+        qty: z.number().positive().max(MATERIAL_QTY_MAX).describe("Original batch total in base units, up to four decimals"),
+        bbl: bbl.describe("Barrels at which this total was entered, up to three decimals"),
+      }).optional().describe("Exact scaling basis for a total or pack count; qty divided by bbl must match perBblQty to six places"),
       stage: z.enum(INGREDIENT_STAGES),
       timingMinutes: z.number().int().nonnegative().optional(),
     })).min(1),
@@ -143,6 +149,16 @@ defineCommand({
     // or one day; fermentation and dry hop are whole days (#1478). The editor enforces the same timingLimitMinutes.
     const limits = { boilMinutes: v.boilMinutes, fermentationDays: scheduleDays(v.fermentationSchedule) };
     v.ingredients.forEach((line, index) => {
+      if (line.basis) {
+        const { qty, bbl } = line.basis;
+        if (fromTicks(toTicks(qty)) !== qty) {
+          issue.addIssue({ code: "custom", path: ["ingredients", index, "basis", "qty"], message: "Enter a batch total with at most four decimal places." });
+        } else if (Math.round(bbl * 1000) / 1000 !== bbl) {
+          issue.addIssue({ code: "custom", path: ["ingredients", index, "basis", "bbl"], message: "Enter a basis volume with at most three decimal places." });
+        } else if (bbl > 0 && perBblForPacks(qty, 1, bbl) !== line.perBblQty) {
+          issue.addIssue({ code: "custom", path: ["ingredients", index, "perBblQty"], message: "Quantity per barrel must equal the batch total divided by its volume, rounded to six decimal places." });
+        }
+      }
       if (line.timingMinutes === undefined) return;
       const max = timingLimitMinutes(line.stage, limits);
       if (line.timingMinutes > max || (timedInDays(line.stage) && line.timingMinutes % 1440 !== 0)) {
@@ -164,7 +180,7 @@ defineCommand({
     p_brewhouse_efficiency: i.brewhouseEfficiency ?? null, p_yeast_attenuation: i.yeastAttenuation ?? null,
     p_boil_minutes: i.boilMinutes ?? null, p_target_ibu: i.targetIbu ?? null, p_note: i.note ?? null,
     p_ingredients: i.ingredients.map((l) => ({
-      material_id: l.materialId, per_bbl_qty: l.perBblQty, stage: l.stage, timing_minutes: l.timingMinutes ?? null,
+      material_id: l.materialId, per_bbl_qty: l.perBblQty, basis: l.basis, stage: l.stage, timing_minutes: l.timingMinutes ?? null,
     })),
     p_request_id: execution.requestId,
     p_expected_version: i.expectedVersion,
@@ -406,7 +422,7 @@ defineQuery({
 
     const [ingredients, waterAdditions] = await Promise.all([
       completeRows("Recipe ingredients", start => ctx.db.from("recipe_ingredients")
-        .select("id, material_id, per_bbl_qty, stage, timing_minutes, sort, extract_snapshot, alpha_snapshot, materials(base_uom, name, category)", { count: "exact" })
+        .select("id, material_id, per_bbl_qty, basis, stage, timing_minutes, sort, extract_snapshot, alpha_snapshot, materials(base_uom, name, category)", { count: "exact" })
         .eq("recipe_version_id", version.id).order("sort").order("id").range(start, start + PAGE_SIZE - 1)).then(r => r.sort(byBrewingOrder)),
       completeRows("Recipe water additions", start => ctx.db.from("recipe_water_additions")
         .select("material_id, qty, unit, stage", { count: "exact" })
@@ -730,7 +746,8 @@ defineQuery({
   input: z.object({ retired: z.boolean().optional() }), roles: ["admin", "brewer"],
   handler: (ctx, i) => {
     const query = ctx.db.from("vessels").select("id, name, kind, capacity_bbl, active").eq("brewery_id", ctx.breweryId);
-    return unwrap((i.retired ? query : query.eq("active", true)).order("name"));
+    // A retired vessel can share its name with the one that replaced it.
+    return unwrap((i.retired ? query : query.eq("active", true)).order("name").order("id"));
   },
 });
 
@@ -1017,7 +1034,7 @@ async function openVessels(ctx: Ctx, batchIds: string[], withReadings = false) {
 }
 
 defineQuery({
-  name: "list_batches", description: "Unfinished batches by planned date, soonest first for plans alone (open: false), newest first otherwise. Includes brand, recipe, current vessels and knockout_bbl (the sum of the latest revision of each brew turn, null without a brew record). For brewed, unclosed batches, readings adds each open occupancy's latest reading, its last two gravity readings (recent_gravity, newest first), the gravity its ABV so far is measured to (current_gravity: its own newest gravity reading, or, when it has none, the batch's newest from before beer last came into the occupancy, preferring one taken in the occupancy it came from; null otherwise), and the batch's first gravity reading (og_reading, null when it has none). Use list_batch_history for completed or cancelled batches.",
+  name: "list_batches", description: "The production schedule: unfinished batches by planned date, soonest first for plans alone (open: false), newest first otherwise. Includes brand, recipe, current vessels and knockout_bbl (the sum of the latest revision of each brew turn, null without a brew record). For brewed, unclosed batches, readings adds each open occupancy's latest reading, its last two gravity readings (recent_gravity, newest first), the gravity its ABV so far is measured to (current_gravity: its own newest gravity reading, or, when it has none, the batch's newest from before beer last came into the occupancy, preferring one taken in the occupancy it came from; null otherwise), and the batch's first gravity reading (og_reading, null when it has none). Use list_batch_history for completed or cancelled batches.",
   input: z.object({
     readings: z.boolean().optional().describe("Add each active occupancy's latest fermentation reading, last two gravity readings and current gravity, and each active batch's first gravity reading"),
     open: z.boolean().optional().describe("True keeps brewed, unclosed batches; false keeps unstarted plans; omitted returns both"),

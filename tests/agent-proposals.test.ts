@@ -5,6 +5,7 @@ import { beforeAll, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { POST } from "@/app/api/mcp/route";
 import { proposalModel, type StoredProposal } from "@/app/(app)/proposals/proposal-model";
+import { recordIdsIn } from "@/lib/commands/agent-proposals";
 import { CommandError, defineCommand, runCommand, UncertainCommandError, type Ctx } from "@/lib/commands/registry";
 import { asUser, ins, makeBrewery, makeStaff, seedCustomer, seedLocation, sql } from "./helpers";
 import { client, connectAgent } from "./agent-oauth";
@@ -35,7 +36,8 @@ describe("agent proposals", () => {
     }
     return { saved: input.note };
   });
-  const propose = async (note = "hello") => (await tool(agent.token, "propose_command", { name: "proposal_probe", input: { note } })).body;
+  // A new note each time: the same change, proposed again while it waits, is the same proposal.
+  const propose = async (note: string = randomUUID()) => (await tool(agent.token, "propose_command", { name: "proposal_probe", input: { note } })).body;
   const approve = (proposalId: string, as = ctx, edits?: Record<string, unknown>) =>
     runCommand("approve_agent_proposal", { proposalId, edits }, as, { requestId: randomUUID(), correlationId: randomUUID() });
 
@@ -71,6 +73,43 @@ describe("agent proposals", () => {
     expect((await tool(agent.token, "run_query", { name: "get_proposal_status", input: { proposalId } })).body.data.status).toBe("committed");
   });
 
+  it("returns the waiting proposal when the agent repeats a change, and a new one once it is decided", async () => {
+    const first = await propose("sent twice");
+    expect(first).not.toHaveProperty("alreadyWaiting");
+    expect(await propose("sent twice")).toEqual({ ...first, alreadyWaiting: true });
+    expect((await propose("something else")).proposalId).not.toBe(first.proposalId);
+    const second = await connectAgent(person.email);
+    expect((await tool(second.token, "propose_command", { name: "proposal_probe", input: { note: "sent twice" } })).body.proposalId).not.toBe(first.proposalId);
+    await approve(first.proposalId);
+    const again = await propose("sent twice");
+    expect(again.proposalId).not.toBe(first.proposalId);
+    sql(`update public.agent_proposals set expires_at = now() + interval '1 minute' where id = '${again.proposalId}'`);
+    expect((await propose("sent twice")).proposalId).not.toBe(again.proposalId);
+  });
+
+  it("makes one proposal when the same change arrives twice at once", async () => {
+    const all = await Promise.all(Array.from({ length: 8 }, () => propose("at once")));
+    expect(new Set(all.map(body => body.proposalId)).size).toBe(1);
+  });
+
+  it("tells the agent the record ids a committed change returned, and nothing else from the result", async () => {
+    const { proposalId } = (await tool(agent.token, "propose_command", { name: "create_location", input: { name: "Made by an agent", uses: ["warehouse"] } })).body;
+    const status = async () => (await tool(agent.token, "run_query", { name: "get_proposal_status", input: { proposalId } })).body.data;
+    expect((await status()).recordIds).toBeNull();
+    await approve(proposalId);
+    const [id] = sql(`select id from public.locations where brewery_id = '${breweryId}' and name = 'Made by an agent'`, true);
+    expect((await status()).recordIds).toEqual({ id, brewery_id: breweryId });
+  });
+
+  it.each([
+    ["a bare id", "3f2b8c1e-5d4a-4f6b-9c7d-1a2b3c4d5e6f", { id: "3f2b8c1e-5d4a-4f6b-9c7d-1a2b3c4d5e6f" }],
+    ["a row, without its other fields", { id: "3f2b8c1e-5d4a-4f6b-9c7d-1a2b3c4d5e6f", sku_id: null, external_id: "sq-1", name: "Dock", secret: "x" }, { id: "3f2b8c1e-5d4a-4f6b-9c7d-1a2b3c4d5e6f" }],
+    ["nested rows and lists", { batch: { id: "3f2b8c1e-5d4a-4f6b-9c7d-1a2b3c4d5e6f", name: "IPA" }, purchaseOrderIds: ["3f2b8c1e-5d4a-4f6b-9c7d-1a2b3c4d5e6f"], releases: [{ sku_id: "3f2b8c1e-5d4a-4f6b-9c7d-1a2b3c4d5e6f", price: 5 }], note: "3f2b8c1e-5d4a-4f6b-9c7d-1a2b3c4d5e6f" },
+      { batch: { id: "3f2b8c1e-5d4a-4f6b-9c7d-1a2b3c4d5e6f" }, purchaseOrderIds: ["3f2b8c1e-5d4a-4f6b-9c7d-1a2b3c4d5e6f"], releases: [{ sku_id: "3f2b8c1e-5d4a-4f6b-9c7d-1a2b3c4d5e6f" }] }],
+    ["nothing to name", { ok: true }, undefined],
+    ["no result", null, undefined],
+  ])("keeps only record ids from %s", (_case, result, ids) => expect(recordIdsIn(result)).toEqual(ids));
+
   it("commits once when two approvals race", async () => {
     handler.mockClear();
     const { proposalId } = await propose("race");
@@ -81,6 +120,14 @@ describe("agent proposals", () => {
 
   it("refuses bad input when proposing", async () => {
     const { isError, body } = await tool(agent.token, "propose_command", { name: "proposal_probe", input: { note: 5 } });
+    expect(isError).toBe(true);
+    expect(body.code).toBe("invalid_input");
+  });
+
+  it("refuses a mismatched recipe total before requesting approval", async () => {
+    const { isError, body } = await tool(agent.token, "propose_command", { name: "create_recipe_version", input: {
+      recipeId: randomUUID(), ingredients: [{ materialId: randomUUID(), stage: "mash", perBblQty: 3.6667, basis: { qty: 550, bbl: 150 } }],
+    } });
     expect(isError).toBe(true);
     expect(body.code).toBe("invalid_input");
   });
@@ -231,6 +278,11 @@ describe("agent proposals", () => {
     expect(status.body.data).toMatchObject({ status: "failed", failure: "That is not allowed right now." });
   });
 
+  it("ends a change that names a missing record as failed, and says why (#2692)", async () => {
+    const { body } = await tool(agent.token, "propose_command", { name: "create_keg_pool", input: { name: "Rental sixtels", kind: "leased", vendorId: randomUUID() } });
+    expect(await approve(body.proposalId)).toEqual({ status: "failed", failure: "Something this uses no longer exists. Reload the page and choose again." });
+  });
+
   it("lists what is waiting for the person", async () => {
     const { proposalId } = await propose("inbox");
     const waiting = await runCommand("list_agent_proposals", {}, ctx) as { id: string; created_at: string }[];
@@ -270,7 +322,7 @@ describe("agent proposals", () => {
     });
     const model = await proposalModel(ctx, status, () => "Your agent", "UTC");
     expect(model.agentName).toBe("MGR connector");
-    expect(model.requesterName).toBe("Sam (sam@mgr.test)");
+    expect(model.requesterName).toBe("Sam");
     expect(model.slackThreadHref).toBe(`https://slack.com/archives/${slackChannel}/p1700000000123456`);
     expect(handler).not.toHaveBeenCalled();
 
@@ -386,7 +438,7 @@ describe("agent proposals", () => {
     });
 
     it("cannot begin, finish or decline its proposals", async () => {
-      const proposeHere = async () => (await tool(leaverAgent.token, "propose_command", { name: "proposal_probe", input: { note: "left" } })).body.proposalId as string;
+      const proposeHere = async () => (await tool(leaverAgent.token, "propose_command", { name: "proposal_probe", input: { note: randomUUID() } })).body.proposalId as string;
       const [waiting, approved] = [await proposeHere(), await proposeHere()];
       sql(`update public.agent_proposals set status = 'approved' where id = '${approved}'`);
       sql(`delete from public.brewery_users where brewery_id = '${leaverBrewery}' and user_id = '${leaver.id}'`);
@@ -414,6 +466,8 @@ describe("agent proposals", () => {
       const { isError, body } = await tool(limited.token, "propose_command", { name: "proposal_probe", input: { note: "one more" } });
       expect(isError).toBe(true);
       expect(body.message).toMatch(/Too many changes are waiting/);
+      // Repeating one that is already waiting adds nothing, so the limit does not refuse it.
+      expect((await tool(limited.token, "propose_command", { name: "proposal_probe", input: { note: "waiting" } })).body).toMatchObject({ alreadyWaiting: true });
     });
 
     it("refuses an input over 64 kB", async () => {

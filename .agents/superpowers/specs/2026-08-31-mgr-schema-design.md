@@ -215,9 +215,11 @@ Decisions: `docs/plans/invoice-local-payments.md`.
 
 ## 8. Recipes
 
-A recipe can exist before its brand. Amounts are per barrel in the material's base unit, scaled at
-brew time. `batch_bbl` is the batch size a version is written for; amounts stay per barrel either
-way. `extract_snapshot` and `alpha_snapshot` freeze the material's values when the version is saved,
+A recipe can exist before its brand. `batch_bbl` is the size a version is written for.
+Each ingredient has a rate per barrel in the material's base unit. For a total or pack count,
+`recipe_ingredients.basis` also keeps the original base quantity and volume. Scale from that
+pair when present, otherwise from the rate. Round each line to four decimals before summing.
+`extract_snapshot` and `alpha_snapshot` freeze the material's values when the version is saved,
 so a material edit moves no saved version's gravity or IBU. Extract potential is SG-style (1.037 =
 37 PPG); alpha acid is a percent. Efficiency and attenuation are fractions (0.75, not 75). Predicted OG,
 FG and ABV are computed, never stored.
@@ -317,15 +319,22 @@ keg SKU. Empties at the brewery are derived: `fleet_total − at_customers − f
 
 **Physical keg events (owner amendment 2026-10-11, #815).**
 - `ship_order` posts Shipped for returnable keg lines. Full kegs that come back with beer post
-  Returned at the beer's return bin.
+  Returned at the beer's return bin, capped at the customer's recorded holding for that pool and size
+  under the keg ledger lock (#2749). This cap never reduces the beer credit, deposit refund or beer stock.
+- If a previously Lost shell is physically back in the bin but missing from its shell count after
+  the beer return, staff record Found without a customer for that missing quantity. Found restores
+  bin stock but does not reverse customer Lost history or clear a deposit mismatch after a refund.
+- Full returnable kegs moved to another location, by a taproom transfer order or a stock transfer,
+  post `transferred_out` and `transferred_in` for the quantity that moved (#2705,
+  `private.move_keg_shells`).
 - The shipped event freezes `keg_shells` per line. Returns use that snapshot, never the current SKU
   or the deposit lines. Buyer projections omit the payload.
 - A deposit refund posts Returned in the same transaction only when the empties arrive with it
   (`20261030031035`). A refund alone posts no keg event. Later empties use
   `record_keg_event`. A shipment from before this change posts no automatic Returned.
-- Automatic shipping may overdraw shells, because the beer must still leave. The shortfall warns on
-  Shipment done and flags the pool on Keg fleet. Manual events, transfers and bin moves still refuse
-  a negative balance.
+- Shipping or transferring beer may overdraw shells, because the beer must still leave. Keg fleet and Keg
+  report name the shortfall, and Shipment done warns of it for a wholesale shipment. Manual events, empty-keg transfers and bin moves
+  still refuse a negative balance.
 
 ## 13. Deliveries (self-distribution)
 

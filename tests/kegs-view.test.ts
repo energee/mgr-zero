@@ -16,7 +16,8 @@ import { kegDepositRows } from "../lib/keg-deposits";
 import { kegCounts, toKegBalanceViewProps } from "../lib/mgr/keg-balance-view";
 import { kegEventFieldErrors, kegEventReason, kegOnHand, kegPoolFieldErrors, kegPoolInput, kegShortageText, toKegFleetViewProps, withLocationBin, type KegPoolValue } from "../lib/mgr/keg-fleet-view";
 import { REASON_EFFECT, REASON_LABEL } from "../lib/mgr/keg-labels";
-import { kegHistoryScope, toKegHistoryViewProps } from "../lib/mgr/keg-history-view";
+import { numberedHistoryPage } from "../lib/mgr/history-page";
+import { kegEventPlace, kegHistoryScope, toKegHistoryViewProps } from "../lib/mgr/keg-history-view";
 import { kegBalanceBack } from "../lib/mgr/record-empties-link";
 import { formatDate } from "../lib/date-format";
 import { activeTab, STAFF_NAV } from "../lib/mgr/nav";
@@ -73,7 +74,7 @@ describe("Keg fleet", () => {
   it("#815 prints each saved location shortage with its pool and size", () => {
     const shortages = [{ pool: "Owned", keg_size: "half_bbl", location: "Warehouse", short: 2 }];
     const model = toKegFleetViewProps({ ...kegFleet, shortages: shortages.map(kegShortageText) });
-    expect(model.shortages).toEqual(["Owned ½ bbl · Warehouse: 2 kegs short · record Acquired kegs to reconcile"]);
+    expect(model.shortages).toEqual(["Owned ½ bbl · Warehouse: 2 kegs short · check your other locations, then record Acquired kegs"]);
     expect(htmlOf(createElement(KegFleetView, { model }))).toContain(model.shortages![0]);
   });
   it("shows the empty pool state without inventing actions", () => {
@@ -105,6 +106,8 @@ describe("Keg fleet", () => {
 
   it("#974 Reason is a labeled select stating the chosen reason's effect, for each of the six manual reasons", () => {
     expect(Object.keys(REASON_EFFECT)).toEqual([...KEG_EVENT_REASONS]);
+    // Returned refuses a keg written off at a customer, so Found must claim it (#2815).
+    expect(REASON_EFFECT.found).toContain("previously marked Lost that a customer brings back");
     for (const reason of KEG_EVENT_REASONS) {
       const html = htmlOf(createElement(KegEventFields, { value: { ...kegEventValue, reason }, options: kegEventOptions, onChange: () => {} }));
       expect(html, reason).toMatch(/<label[^>]*for="keg-reason"[^>]*>Reason<\/label>/);
@@ -112,11 +115,19 @@ describe("Keg fleet", () => {
       expect(trigger, reason).toContain('role="combobox"');
       expect(trigger, reason).toContain('aria-describedby="keg-reason-effect"');
       expect(html, reason).toContain(`>${REASON_LABEL[reason]}</span>`);
-      expect(html.match(/<p[^>]*id="keg-reason-effect"[^>]*>(.*?)<\/p>/)?.[1], reason).toBe(REASON_EFFECT[reason]);
+      expect(html.match(/<p[^>]*id="keg-reason-effect"[^>]*>(.*?)<\/p>/)?.[1]?.replaceAll("&#x27;", "'"), reason).toBe(REASON_EFFECT[reason]);
       expect(html, reason).not.toContain("toggle-group-item");
     }
   });
 
+
+  it("#2749 explains Found recovery without promising to erase a customer loss or deposit mismatch", () => {
+    const html = htmlOf(createElement(KegEventFields, { value: { ...kegEventValue, reason: "found" }, options: kegEventOptions, onChange: () => {} }));
+    expect(html).toContain("previously marked Lost");
+    expect(html).toContain("Use Returned for kegs still on");
+    expect(html).toContain("does not change customer Lost history or resolve a deposit mismatch");
+    expect(html).not.toContain("Returned, not Found");
+  });
 
   it("#1110 the live back link goes to the nav group that holds Kegs", () => {
     const parent = activeTab(STAFF_NAV, "/kegs")!;
@@ -176,11 +187,12 @@ describe("Customer keg balance", () => {
 });
 
 describe("Record keg event", () => {
-  it("#1401 explains empty kegs once, beside Kegs, and never as a warning", () => {
+  it("#1401 explains shell counts once, beside Kegs, and never as a warning", () => {
     const view = createElement(KegEventFields, { value: kegEventValue, options: kegEventOptions });
     const html = htmlOf(view);
     expect(html.match(/aria-label="About Kegs"/g)).toHaveLength(1);
-    expect(helpTexts(view).Kegs).toBe("Empty kegs only. Beer coming back in a keg is Return shipment, and a deposit refund is a credit memo.");
+    expect(helpTexts(view).Kegs).toContain("Shell counts only; no beer stock or credit changes.");
+    expect(helpTexts(view).Kegs).toContain("Use Found afterward for a previously Lost shell missing from the bin count.");
     expect(html).not.toContain("bg-warning");
   });
 
@@ -319,12 +331,36 @@ describe("Keg event history", () => {
     expect(html.indexOf(">Keg pool<")).toBeLessThan(html.indexOf(">Customer<"));
   });
 
+  it("#2751 names where an event happened, except a keg lost at a customer, which never touched the bin", () => {
+    const at = { locations: { name: "Warehouse" }, bins: { name: "Cold" } };
+    expect(kegEventPlace({ ...at, reason: "returned", customer_id: CUSTOMER })).toBe("Warehouse / Cold");
+    expect(kegEventPlace({ ...at, reason: "lost", customer_id: null })).toBe("Warehouse / Cold");
+    expect(kegEventPlace({ ...at, reason: "lost", customer_id: CUSTOMER })).toBeUndefined();
+    // A long place must not push the document number out of sight on a phone.
+    const html = htmlOf(createElement(KegHistoryView, { model: toKegHistoryViewProps({ rows: [{ key: "e", title: "Returned", detail: "Warehouse / Cold · CM-0003" }] }) }));
+    expect(html).toContain("line-clamp-none");
+  });
+
   it("#1030 asks to widen the filter only when a filter is set", () => {
     expect(toKegHistoryViewProps({}).empty).toEqual({ title: "No keg events yet", action: "Record keg event" });
     const widen = { title: "No matching events" };
     expect(toKegHistoryViewProps({ pool: "sixth" }).empty).toEqual(widen);
     expect(toKegHistoryViewProps({ customer: "ridgeline" }).empty).toEqual(widen);
     expect(toKegHistoryViewProps({ rows: [{ key: "e", title: "Found", detail: "" }] }).empty).toBeUndefined();
+  });
+
+  it("#2803 offers the other pages, and a page past the end does not claim the ledger is empty", () => {
+    const result = { rows: [], nextCursor: null, total: 120 };
+    const filters = { pool: POOL, customer: undefined };
+    const middle = htmlOf(createElement(KegHistoryView, { model: toKegHistoryViewProps({ rows: [{ key: "e", title: "Found", detail: "" }] }),
+      pagination: numberedHistoryPage(result, "/kegs/history", 2, 50, filters).pagination }));
+    expect(middle).toContain(`href="/kegs/history?pool=${POOL}&amp;page=3"`);
+    const past = htmlOf(createElement(KegHistoryView, { model: toKegHistoryViewProps({ backHref: "/kegs" }),
+      pagination: numberedHistoryPage(result, "/kegs/history", 9, 50, filters).pagination }));
+    expect(past).toContain("No keg events on this page");
+    expect(past).not.toContain("No keg events yet");
+    // A new pick starts over at the first page.
+    expect(kegHistoryScope({ pool: POOL, page: "3" }).customerOptions(customers)[1].href).toBe(`/kegs/history?pool=${POOL}&customer=${CUSTOMER}`);
   });
 
   it("#1517 an empty history opens Record keg event on Keg fleet", () => {

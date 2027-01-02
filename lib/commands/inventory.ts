@@ -25,7 +25,7 @@ export function insertMovement(ctx: Ctx, input: z.infer<typeof movementInput>, e
 }
 
 defineCommand({
-  name: "record_movement", description: "Append a staff-entered inventory movement (immutable; corrections are reversals); depletion names a saleChannelId, which no other supported type may carry; an adjustment counted on an earlier day takes countedOn",
+  name: "record_movement", description: "Adjust stock, or record beer lost, broken or sampled, by appending one inventory movement (immutable; corrections are reversals); depletion names a saleChannelId, which no other supported type may carry; an adjustment counted on an earlier day takes countedOn",
   compensation: "Reverse with reverse_inventory_movement for a standalone adjustment, loss, depletion, destruction, sample or festival removal; other types cannot be reversed.",
   input: movementInput, roles: ["admin", "warehouse"],
   risk: "append_only", requiresConfirmation: true,
@@ -54,7 +54,7 @@ defineCommand({
 });
 
 defineCommand({
-  name: "record_bin_count", description: "Record one count of the beer in a warehouse bin: whole packages per SKU and lot, posting an adjustment for each line that differs and nothing for one that matches; refuses all of it when stock changed since qtyBefore was read or is a part package, a counted beer (any of its packages) is on a started packaging run, in unreconciled tank packaging, on an open transfer (unless its route has not departed), or refused at a delivery and not yet returned, or the bin holds the taproom's beer (record_taproom_count)",
+  name: "record_bin_count", description: "Record one count of the beer in a warehouse bin: whole packages per SKU and lot, posting an adjustment for each line that differs and nothing for one that matches; refuses all of it, naming every beer at fault, when stock changed since qtyBefore was read or is a part package, a counted beer (any of its packages) is on a started packaging run, in unreconciled tank packaging, on an open transfer (unless its route has not departed), or refused at a delivery and not yet returned, or the bin holds the taproom's beer (record_taproom_count)",
   compensation: "Record a corrected count with record_bin_count and the same countedOn. A line counted today can instead be reversed with reverse_inventory_movement.",
   input: z.object({
     binId: z.string().uuid(), countedOn: z.string().date().optional().describe("The brewery-local day of the count; left out means today. An earlier day is refused for beer that moved since"),
@@ -71,8 +71,16 @@ defineCommand({
   })),
 });
 
+/** A beer in a bin that record_bin_count would refuse because of an unfinished entry, and the reason it gives. */
+export type BinCountBlock = { sku_id: string; reason: string };
+defineQuery({
+  name: "get_bin_count_blocks", description: "The beers in one bin that record_bin_count would refuse because of an unfinished entry, each with the reason: an open packaging run, unreconciled tank packaging, an unfinished transfer, or a refused delivery with no return recorded. Read it before counting; a beer not listed can still be refused for the other reasons record_bin_count gives",
+  input: z.object({ binId: z.string().uuid() }), roles: ["admin", "warehouse"],
+  handler: async (ctx, i): Promise<BinCountBlock[]> => (await unwrap(ctx.db.rpc("bin_count_blocks", { p_brewery: ctx.breweryId, p_bin: i.binId }))) ?? [],
+});
+
 defineCommand({
-  name: "set_taproom_par", description: "Set par level for a SKU at a taproom",
+  name: "set_taproom_par", description: "Set a taproom par for an active SKU, or use zero to remove it. A switched-off SKU keeps its par and refuses changes until switched back on.",
   compensation: "Reverse with set_taproom_par and the previous quantity.",
   input: z.object({ locationId: z.string().uuid(), skuId: z.string().uuid(), parQty: z.number().nonnegative() }),
   roles: ["admin", "sales"],
@@ -91,7 +99,7 @@ defineCommand({
  * allocation, if any.
  */
 defineCommand({
-  name: "set_standing_allocation", description: "Set or release a standing taproom allocation (source 'taproom_standing') for a SKU at a location; returns an ATP soft warning",
+  name: "set_standing_allocation", description: "Set or release a standing taproom allocation (source 'taproom_standing') for a SKU at a location; returns an ATP soft warning. A hold on a switched-off SKU reserves existing stock without restoring sales or replenishment.",
   compensation: "Reverse with set_standing_allocation and the previous quantity, or 0 to release it.",
   input: z.object({ locationId: z.string().uuid(), skuId: z.string().uuid(), qty: z.number().nonnegative().describe("Units of the SKU to hold for this location; 0 releases the allocation") }),
   roles: ["admin", "sales"],

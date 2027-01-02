@@ -62,7 +62,7 @@ it("closes a complete single source and opens incomplete or split source lines",
 
 it("names held-back beer on the immediate and reopened confirmation, but not a full shipment", () => {
   const shipped = [{ ...lines[0], qty_shipped: 2 }];
-  for (const current of [shippedLines([lines[0]], [{ lineId: "a", qty: 2, ordered: lines[0].qty_ordered, shortReason: undefined, sources: [] }]), shipped]) {
+  for (const current of [shippedLines([lines[0]], [{ lineId: "a", qty: 2, ordered: lines[0].qty_ordered, picked: 3, shortReason: undefined, sources: [] }]), shipped]) {
     const model = toShipmentDoneViewProps({ order, lines: current, invoice: null, backHref: "/orders/order" });
     expect(model.restockNote).toBe("Put back 1 Exact can SKU. Picked but not shipped.");
     expect(model.restockHref).toBe("/orders/order/restock");
@@ -89,7 +89,7 @@ it.each([
   [["warehouse", "sales"], true],
 ] as const)("keeps return permissions for %j both before shipping and after a reload", async (roles, allowed) => {
   actor.roles = [...roles];
-  const form = await ShipPage({ params });
+  const { children: form } = (await ShipPage({ params })).props;
   expect(form.props.canReturn).toBe(allowed);
   query.mockImplementation(async name => {
     if (name === "get_order") return {
@@ -125,8 +125,8 @@ it("preserves explicit bin/lot identities, decimals, transfer destinations and h
     a: [{ key: "bin:", qty: "1.5", toBinId: "destination" }],
     b: [{ key: "wrong:", qty: "2", toBinId: "" }],
   }, available)).toEqual([
-    { lineId: "a", qty: 1.5, ordered: 3, sources: [{ binId: "bin", lotId: null, qty: 1.5, toBinId: "destination" }] },
-    { lineId: "b", qty: 0, ordered: 2, sources: [] },
+    { lineId: "a", qty: 1.5, ordered: 3, picked: 3, sources: [{ binId: "bin", lotId: null, qty: 1.5, toBinId: "destination" }] },
+    { lineId: "b", qty: 0, ordered: 2, picked: 2, sources: [] },
   ]);
   expect(buildShipLines(lines, { a: "1", b: "0" }, { a: [{ key: "wrong:", qty: "1", toBinId: "" }] }, available)[0].sources[0].binId).toBeUndefined();
 });
@@ -254,7 +254,7 @@ it("guards both shipment pages before reading data", async () => {
 });
 
 it("supplies actual source options and redirects a transfer to its own flow", async () => {
-  const page = await ShipPage({ params });
+  const { children: page } = (await ShipPage({ params })).props;
   expect(page.type).toBe(ShipForm);
   expect(page.props.available).toBe(available);
   expect(page.props.snapshot.lines).toBe(lines);
@@ -277,7 +277,7 @@ it.each(["now", "on_delivery"] as const)("shows durable confirmation after route
   expect(page.props.model.invoice).toBe(invoiceTiming === "now" ? "INV-0083 · assigned" : "Deferred to delivery");
   expect(page.props.model.invoiceHref).toBe(invoiceTiming === "now" ? "/invoices/invoice" : undefined);
   expect(page.props.model.returnHref).toBe(invoiceTiming === "now" ? "/invoices/invoice/return" : undefined);
-  expect(page.props.model.warnings).toEqual(["Owned ½ bbl · Warehouse: 2 kegs short · record Acquired kegs to reconcile"]);
+  expect(page.props.model.warnings).toEqual(["Owned ½ bbl · Warehouse: 2 kegs short · check your other locations, then record Acquired kegs"]);
   expect(page.props.model.routeHref).toBe("/routes/new?add=shipment");
   expect(query.mock.calls.some(call => call[0] === "get_order_ship_sources")).toBe(false);
 });

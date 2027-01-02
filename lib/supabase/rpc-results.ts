@@ -39,7 +39,7 @@ export type RpcResults = {
   slack_routine_step: {
     messageId: string; thread: string; proposalId: string | null; featureIssue: number | null;
     indicator?: SlackIndicator;
-    proposal?: { id: string; expiresAt: string };
+    proposal?: { id: string; expiresAt: string; alreadyWaiting?: true };
     messages?: NonNullable<RpcResults["claim_slack_run"]>["messages"];
   };
   claim_slack_run: { id: string; indicator?: SlackIndicator; messages: { messageId: string | null; ts: string; user: string; text: string; context: boolean }[] } | null;
@@ -54,6 +54,7 @@ export type RpcResults = {
   };
   create_order: { order_id: string };
   create_stock_transfer: { transfer_id: string };
+  begin_csv_import: { rows: number; finished: number[] };
   import_csv_row: { status: string };
   find_chat_oauth_intent: import("@/lib/chat/oauth").Intent | null;
   begin_chat_installation: { installation_id: string };

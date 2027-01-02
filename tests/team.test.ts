@@ -3,6 +3,7 @@
 // brewery never loses its last admin; nobody removes themselves; only admins
 // write; the Auth user survives a revoke (re-invite is the compensation). A
 // new-account invitee stays invited until first sign-in, and only they can be resent.
+import { readdirSync, readFileSync } from "node:fs";
 import { beforeAll, describe, expect, it } from "vitest";
 import { admin, makeBrewery, makeStaff, makeStaffCtx, sql } from "./helpers";
 import { runCommand, type StaffRole } from "@/lib/commands/registry";
@@ -49,6 +50,42 @@ describe("team", () => {
     }
   });
 
+  it("copies the name people typed before it was saved where the labels read it (#2695)", async () => {
+    const members = await Promise.all([1, 2, 3].map(() => makeStaff(b.id, "warehouse")));
+    const names = [{ name: " Casey Miller " }, { name: "Old name", full_name: "Kept name" }, {}];
+    for (const [i, user_metadata] of names.entries()) expect((await admin.auth.admin.updateUserById(members[i].id, { user_metadata })).error).toBeNull();
+    // Found by name: landing re-dates a migration's timestamp.
+    const migration = readdirSync("supabase/migrations").find(file => file.endsWith("_invited_person_name.sql"));
+    sql(readFileSync(`supabase/migrations/${migration}`, "utf8"));
+    const rows = await roster();
+    expect(members.map(member => rows.find(row => row.userId === member.id)?.name)).toEqual([
+      `Casey Miller <${members[0].email}>`, `Kept name <${members[1].email}>`, members[2].email,
+    ]);
+  });
+
+  it.each([
+    { metadata: { name: " Casey Miller " }, expected: "Casey Miller" },
+    { metadata: { name: " Casey Miller ", full_name: null }, expected: "Casey Miller" },
+    { metadata: { name: " Casey Miller ", full_name: "" }, expected: "Casey Miller" },
+    { metadata: { name: " Casey Miller ", full_name: "   " }, expected: "Casey Miller" },
+    { metadata: { name: "Old name", full_name: " Kept name " }, expected: "Kept name" },
+    { metadata: {}, expected: null },
+    { metadata: { name: "   ", full_name: "" }, expected: null },
+    { metadata: { name: null }, expected: null },
+    { metadata: { name: 123, full_name: { first: "Not a name" } }, expected: null },
+  ])("reads legacy acceptance metadata without rewriting it: $metadata", async ({ metadata, expected }) => {
+    const member = await makeStaffCtx(b.id, "warehouse");
+    // The old Join action can still write this payload after the backfill, including after rollback.
+    const accepted = await member.db.auth.updateUser({ data: { ...metadata, mgr_invite_accepted: true } });
+    expect(accepted.error).toBeNull();
+    const saved = accepted.data.user!;
+    expect((await roster()).find(row => row.userId === member.userId)).toMatchObject({
+      name: expected ? `${expected} <${saved.email}>` : saved.email,
+      roles: ["warehouse"],
+    });
+    expect((await admin.auth.admin.getUserById(member.userId)).data.user?.user_metadata).toEqual(saved.user_metadata);
+  });
+
   it("does not expose another brewery's names or let profile metadata authorize roster access", async () => {
     const other = await makeBrewery();
     const outsider = await makeStaffCtx(other.id, "admin");
@@ -57,7 +94,7 @@ describe("team", () => {
     expect((await roster()).some((row) => row.userId === otherMember.id)).toBe(false);
     expect((await outsider.db.rpc("list_team_members", { p_brewery: b.id })).data).toEqual([]);
     const brewer = await makeStaffCtx(b.id, "brewer");
-    expect((await admin.auth.admin.updateUserById(brewer.userId, { user_metadata: { full_name: "Admin", role: "admin" } })).error).toBeNull();
+    expect((await brewer.db.auth.updateUser({ data: { name: "Admin", role: "admin", brewery_id: b.id } })).error).toBeNull();
     expect((await brewer.db.rpc("list_team_members", { p_brewery: b.id })).data).toEqual([]);
   });
 

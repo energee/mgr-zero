@@ -36,8 +36,8 @@ vi.mock("@/lib/chat/oauth", () => ({ completeSlackInstall: boundary.slackComplet
 vi.mock("@/lib/chat/slack-adapter", () => ({ slackOAuthPort: vi.fn() }));
 
 import {
-  acceptInvite, approveAgent, denyAgent, emailLogin, endPasswordSessions, login,
-  logout, revokeAgent, savePassword, sendReset, switchBrewery, switchCustomer,
+  acceptInvite, approveAgent, denyAgent, endPasswordSessions, login,
+  logout, openInvite, revokeAgent, savePassword, sendReset, switchBrewery, switchCustomer,
 } from "@/app/(auth)/actions";
 import PasswordPage from "@/app/(auth)/password/page";
 import AcceptPage from "@/app/(auth)/accept/page";
@@ -64,10 +64,15 @@ afterEach(() => { vi.restoreAllMocks(); });
 
 const protectedActions = [
   ["password login", () => login({}, new FormData())],
-  ["email login", () => emailLogin(new FormData())],
+  ["email login", () => {
+    const form = new FormData();
+    form.set("signInMethod", "link");
+    return login({}, form);
+  }],
   ["password reset", () => sendReset({}, new FormData())],
   ["password change", () => savePassword(new FormData())],
   ["session revocation", () => endPasswordSessions()],
+  ["emailed invitation code", () => openInvite(new FormData())],
   ["Auth invitation acceptance", () => acceptInvite(new FormData())],
   ["agent approval", () => approveAgent(new FormData())],
   ["agent denial", () => denyAgent(new FormData())],

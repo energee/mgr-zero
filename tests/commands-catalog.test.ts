@@ -1,10 +1,11 @@
 import type { Database } from "@/lib/supabase/database";
 import type { StaffRole } from "@/lib/commands/registry";
 // tests/commands-catalog.test.ts — catalog commands must use the idempotent database API.
-import { beforeAll, describe, expect, it } from "vitest";
+import { afterEach, beforeAll, describe, expect, it } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { makeBrewery, makeStaffCtx, seedCatalog, seedPriceGroup } from "./helpers";
+import { admin, closePgSessions, ins, makeBrewery, makeStaffCtx, pgSession, seedCatalog, seedCustomer, seedPriceGroup, staffSession } from "./helpers";
 import { runCommand } from "../lib/commands/registry";
+import { BRAND_COLUMNS, savedColumns } from "../lib/mgr/saved-columns";
 import "../lib/commands/all";
 
 let adminCtx: { db: SupabaseClient<Database>; userId: string; breweryId: string; roles: StaffRole[] };
@@ -19,6 +20,28 @@ beforeAll(async () => {
 });
 
 describe("catalog commands", () => {
+  it("distinguishes an unpriced brand from an unchecked request and guards both assignment and clearing", async () => {
+    const manager = await makeStaffCtx(adminCtx.breweryId, "pricing_manager");
+    const { id } = await runCommand("upsert_brand", { name: "Example Lager" }, salesCtx) as { id: string };
+    const first = await seedPriceGroup(adminCtx.breweryId, "Example A", 41);
+    const second = await seedPriceGroup(adminCtx.breweryId, "Example B", 42);
+    const assign = { brandId: id, priceGroupId: first };
+    const execution = { requestId: crypto.randomUUID(), correlationId: crypto.randomUUID() };
+    const legacy = await runCommand("set_brand_price_group", assign, adminCtx, execution);
+    const conflict = { status: 409, message: "This brand was changed after you opened it. Reload the page, then make your change again." };
+    const fromEmpty = { ...assign, priceGroupId: second, expected: { price_group_id: null } };
+    await expect(runCommand("set_brand_price_group", fromEmpty, manager)).rejects.toMatchObject(conflict);
+    await runCommand("upsert_brand", { id, name: "Example Lager", description: "Updated" }, salesCtx);
+    const clear = { brandId: id, priceGroupId: null, expected: { price_group_id: first } };
+    await expect(runCommand("set_brand_price_group", clear, manager)).resolves.toMatchObject({ price_group_id: null, description: "Updated" });
+    await expect(runCommand("set_brand_price_group", { ...assign, expected: clear.expected }, adminCtx)).rejects.toMatchObject(conflict);
+    expect(await runCommand("set_brand_price_group", assign, adminCtx, execution)).toEqual(legacy);
+    await expect(runCommand("set_brand_price_group", { ...assign, expected: fromEmpty.expected }, adminCtx, execution)).rejects.toMatchObject({ status: 409 });
+    await expect(runCommand("set_brand_price_group", fromEmpty, manager)).resolves.toMatchObject({ price_group_id: second });
+    await expect(runCommand("set_brand_price_group", clear, adminCtx)).rejects.toMatchObject(conflict);
+    await expect(runCommand("set_brand_price_group", { ...assign, expected: { price_group_id: second } }, manager)).resolves.toMatchObject({ price_group_id: first });
+  });
+
   it("validates price-group Position before Postgres integer conversion (#1385)", async () => {
     await expect(runCommand("upsert_price_group", { name: "Out of range", position: 99999999999 }, adminCtx))
       .rejects.toMatchObject({ code: "invalid_input", status: 400 });
@@ -213,6 +236,93 @@ describe("list_brands COLA facts", () => {
       const rows = await runCommand("list_brands", {}, ctx) as { id: string; colas: { ttb_id: string; approved_on: string | null }[] }[];
       expect(rows.map((b) => [b.id, b.colas.map(({ ttb_id, approved_on }) => ({ ttb_id, approved_on }))])).toEqual([[brand.id, [{ ttb_id: "00123456789012", approved_on: "2026-10-02" }]]]);
     }
+  });
+});
+
+// #2732: a SKU keeps the name MGR gave it in step with its brand and format.
+describe("renaming a brand or a format", () => {
+  afterEach(closePgSessions);
+  const save = (command: "upsert_brand" | "upsert_format", input: Record<string, unknown>) => runCommand(command, input, salesCtx) as Promise<{ id: string }>;
+  const can = (name: string) => ({ name, basis: "packaged", packageType: "can", bblPerUnit: 0.004 });
+  const sku = (brandId: string, formatId: string, name?: string) => runCommand("create_sku", { brandId, formatId, name }, salesCtx) as Promise<{ id: string }>;
+  // What the brand page sends as `expected`, from the row it last read or got back from a save.
+  const formOf = (row: object) => savedColumns(row as Database["public"]["Tables"]["brands"]["Row"], BRAND_COLUMNS);
+  const namesOf = async (brandId: string) =>
+    (await runCommand("list_skus", {}, salesCtx) as { name: string; brand_id: string }[]).filter(s => s.brand_id === brandId).map(s => s.name).sort();
+
+  it("renames the brand's SKUs, except one with its own name, and leaves issued invoice lines alone", async () => {
+    const [four, six, own] = [await save("upsert_format", can("Kite four-pack")), await save("upsert_format", can("Kite six-pack")), await save("upsert_format", can("Kite single"))];
+    const brand = await save("upsert_brand", { name: "Copper Kiet" });
+    const billed = await sku(brand.id, four.id);
+    await sku(brand.id, six.id);
+    await sku(brand.id, own.id, "Festival can");
+    const { customerId } = await seedCustomer(salesCtx.breweryId);
+    const invoice = await ins("invoices", { brewery_id: salesCtx.breweryId, customer_id: customerId, kind: "invoice", issued_on: "2026-09-01", due_on: "2026-10-01" });
+    const line = await ins("invoice_lines", { brewery_id: salesCtx.breweryId, invoice_id: invoice.id, kind: "sku", sku_id: billed.id, qty: 1, unit_price_cents: 100, description: "Copper Kiet · Kite four-pack" });
+
+    // Saving without a new name changes nothing.
+    await save("upsert_brand", { id: brand.id, name: "Copper Kiet", abv: 5 });
+    expect(await namesOf(brand.id)).toEqual(["Copper Kiet · Kite four-pack", "Copper Kiet · Kite six-pack", "Festival can"]);
+    await save("upsert_brand", { id: brand.id, name: "Copper Kite", abv: 5 });
+    expect(await namesOf(brand.id)).toEqual(["Copper Kite · Kite four-pack", "Copper Kite · Kite six-pack", "Festival can"]);
+    expect((await admin.from("invoice_lines").select("description").eq("id", line.id).single().throwOnError()).data).toEqual({ description: "Copper Kiet · Kite four-pack" });
+  });
+
+  it("renames the format's SKUs under every brand", async () => {
+    const [format, other] = [await save("upsert_format", can("Case")), await save("upsert_format", can("Tray"))];
+    const [amber, brown] = [await save("upsert_brand", { name: "Rename Amber" }), await save("upsert_brand", { name: "Rename Brown" })];
+    for (const brand of [amber, brown]) for (const f of [format, other]) await sku(brand.id, f.id);
+    await save("upsert_format", { id: format.id, ...can("16 oz case") });
+    expect(await namesOf(amber.id)).toEqual(["Rename Amber · 16 oz case", "Rename Amber · Tray"]);
+    expect(await namesOf(brown.id)).toEqual(["Rename Brown · 16 oz case", "Rename Brown · Tray"]);
+  });
+
+  it("does not make the person's next save of a renamed beer look outdated, but still refuses a coworker's older page", async () => {
+    const [format, brand] = [await save("upsert_format", can("Next case")), await save("upsert_brand", { name: "Next Kiet" })];
+    await sku(brand.id, format.id);
+    const open = formOf(brand);
+    const renamed = await save("upsert_brand", { id: brand.id, name: "Next Kite", expected: open });
+    await save("upsert_format", { id: format.id, ...can("Next tray") });
+    await save("upsert_brand", { id: brand.id, name: "Next Kite", abv: 5, expected: formOf(renamed) });
+    await expect(save("upsert_brand", { id: brand.id, name: "Next Kiet", expected: open })).rejects.toThrow("This brand was changed after you opened it");
+    expect(await namesOf(brand.id)).toEqual(["Next Kite · Next tray"]);
+  });
+
+  it("renames the SKU of a package built from smaller ones and keeps its can count", async () => {
+    const [four, brand] = [await save("upsert_format", { ...can("Built four"), unitsPerCase: 4 }), await save("upsert_brand", { name: "Built Kite" })];
+    const built = await runCommand("create_composed_format", { name: "Built case", packageType: "can", components: [{ childFormatId: four.id, qty: 6 }] }, salesCtx) as { id: string };
+    await sku(brand.id, built.id);
+    await save("upsert_format", { id: built.id, name: "Built tray", basis: "packaged", packageType: "can", unitsPerCase: 24 });
+    expect(await namesOf(brand.id)).toEqual(["Built Kite · Built tray"]);
+    expect((await admin.from("formats").select("units_per_case, bbl_per_unit").eq("id", built.id).single().throwOnError()).data).toEqual({ units_per_case: 24, bbl_per_unit: null });
+  });
+
+  it("refuses a rename while an order holds one of the SKUs, so the two cannot deadlock, and saves it on a retry", async () => {
+    const [format, brand] = [await save("upsert_format", can("Held case")), await save("upsert_brand", { name: "Held Kiet" })];
+    const { id } = await sku(brand.id, format.id);
+    const order = await pgSession();
+    await order.query("begin");
+    await order.query("select 1 from public.skus where id = $1 for update", [id]);
+    const busy = { message: "Another change is using these packages. Nothing was saved. Save again.", status: 409 };
+    await expect(save("upsert_brand", { id: brand.id, name: "Held Kite" })).rejects.toMatchObject(busy);
+    await expect(save("upsert_format", { id: format.id, ...can("Held tray") })).rejects.toMatchObject(busy);
+    await order.query("commit");
+    await save("upsert_brand", { id: brand.id, name: "Held Kite" });
+    await save("upsert_format", { id: format.id, ...can("Held tray") });
+    expect(await namesOf(brand.id)).toEqual(["Held Kite · Held tray"]);
+  });
+
+  it("gives a SKU created during a rename the new name", async () => {
+    const [format, brand] = [await save("upsert_format", can("Late case")), await save("upsert_brand", { name: "Late Kiet" })];
+    const [rename, create, observer] = [await staffSession(salesCtx.userId), await staffSession(salesCtx.userId), await pgSession()];
+    await rename.query("select public.upsert_brand($1,$2,'Late Kite',null,null,null,null,null,null,gen_random_uuid())", [salesCtx.breweryId, brand.id]);
+    const { pid } = (await create.query("select pg_backend_pid() as pid")).rows[0];
+    const waiting = create.query("select public.create_sku($1,$2,$3,null,null,gen_random_uuid())", [salesCtx.breweryId, brand.id, format.id]);
+    await expect.poll(async () => (await observer.query("select wait_event_type from pg_stat_activity where pid=$1", [pid])).rows[0]?.wait_event_type, { timeout: 3000 }).toBe("Lock");
+    await rename.query("commit");
+    await waiting;
+    await create.query("commit");
+    expect(await namesOf(brand.id)).toEqual(["Late Kite · Late case"]);
   });
 });
 

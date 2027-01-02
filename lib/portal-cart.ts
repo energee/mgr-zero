@@ -2,6 +2,8 @@ import { isoDate } from "@/lib/commands/registry";
 import { canRetireCommandFailure } from "@/lib/commands/failure";
 import { docNo } from "@/lib/mgr/doc-no";
 import { plural } from "@/lib/mgr/plural";
+import { roundBbl } from "@/lib/mgr/release-view";
+import { batchBbl, chosenOffer, type ShopCatalogItem } from "@/lib/mgr/shop-view";
 import { submitReason } from "@/lib/mgr/submit-reason";
 import { isUuid } from "@/lib/uuid";
 // lib/portal-cart.ts — pure decisions behind the portal cart's Save draft /
@@ -72,7 +74,10 @@ const fieldsSchema = z.object({ shipToId: z.string().uuid(), poNumber: z.string(
 const identitySchema = z.object({ actorId: z.string().uuid(), customerId: z.string().uuid() }).strict();
 const createInputSchema = fieldsSchema.extend({ expectedIdentity: identitySchema });
 const submitInputSchema = z.object({ orderId: z.string().uuid(), expectedIdentity: identitySchema }).strict();
-const submitQuoteInputSchema = z.object({ quoteId: z.string().uuid(), orderId: z.string().uuid().optional(), expectedIdentity: identitySchema }).strict();
+// Optional here so exact pre-upgrade requests remain recoverable; the server refuses new draft writes without it.
+const expectedLinesSchema = z.record(z.string().uuid(), z.number().positive()).optional();
+const updateInputSchema = createInputSchema.extend({ orderId: z.string().uuid(), expectedLines: expectedLinesSchema });
+const submitQuoteInputSchema = z.object({ quoteId: z.string().uuid(), orderId: z.string().uuid().optional(), expectedLines: expectedLinesSchema, expectedIdentity: identitySchema }).strict();
 /** What the browser keeps of a cart. A package's name is kept so one later removed from the catalog can still be named.
  *  offer is the chosen release id ("" or absent: packaged stock). shipWith holds the buyer's "Ship with" choices: an
  *  order's ship date ("" for stock) to the later date it ships with. */
@@ -85,18 +90,18 @@ export type KeptCart = z.infer<typeof keptCartSchema>;
 const attemptSchema = z.object({
   scope: scopeSchema, requestId: z.string().uuid(), purpose: z.enum(["draft", "submit"]), fields: fieldsSchema,
   command: z.enum(["portal_create_order", "portal_update_draft_order", "portal_submit_order", "portal_submit_quote"]),
-  input: z.union([createInputSchema, createInputSchema.extend({ orderId: z.string().uuid() }), submitInputSchema, submitQuoteInputSchema]),
+  input: z.union([createInputSchema, updateInputSchema, submitInputSchema, submitQuoteInputSchema]),
   // Everything not ordered yet when it was sent, and the draft it came from. It belongs to this attempt, not to
   // whichever page Retry opens on. An attempt an earlier version stored has none, or another shape.
   cart: keptCartSchema.extend({ draft: z.object({ id: z.string(), version: z.string().optional() }).optional() }).optional().catch(undefined),
 }).strict().superRefine((a, ctx) => {
   const expected = a.command === "portal_submit_quote" ? submitQuoteInputSchema
     : a.command === "portal_submit_order" ? submitInputSchema
-    : a.command === "portal_create_order" ? createInputSchema : createInputSchema.extend({ orderId: z.string().uuid() });
+    : a.command === "portal_create_order" ? createInputSchema : updateInputSchema;
   if (a.input.expectedIdentity.actorId !== a.scope.actorId || a.input.expectedIdentity.customerId !== a.scope.customerId) ctx.addIssue({ code: "custom", message: "Recovery identity changed" });
   if (!expected.safeParse(a.input).success || (a.command === "portal_submit_order" && a.purpose !== "submit")) ctx.addIssue({ code: "custom", message: "Invalid recovery stage" });
   if (a.command === "portal_create_order" || a.command === "portal_update_draft_order") {
-    const fields = fieldsSchema.parse(Object.fromEntries(Object.entries(a.input).filter(([key]) => key !== "orderId" && key !== "expectedIdentity")));
+    const fields = fieldsSchema.parse(Object.fromEntries(Object.entries(a.input).filter(([key]) => key !== "orderId" && key !== "expectedIdentity" && key !== "expectedLines")));
     if (JSON.stringify(fields) !== JSON.stringify(a.fields)) ctx.addIssue({ code: "custom", message: "Recovery fields changed" });
   }
 });
@@ -127,7 +132,7 @@ export function storePortalAttempt(storage: Pick<Storage, "setItem">, attempt: P
  *    ordered yet (#2871). `leftSince` is when that began. With nothing left it
  *    stays, without lines, so that every tab can tell the draft was placed. */
 export const WORKING_CART_TTL_MS = 7 * 24 * 60 * 60 * 1000;
-type CartScope = PortalScope & { draft?: { id: string; version?: string } };
+type CartScope = PortalScope & { draft?: { id: string; version?: string; legacyVersion?: string } };
 export const workingCartKey = (s: CartScope) => ["mgr-portal-cart", s.actorId, s.customerId, s.breweryId, ...(s.draft ? [s.draft.id] : [])].join(":");
 type WorkingItem = { skuId: string; releases?: { releaseId: string }[] };
 type WorkingShipTo = { id: string; is_default?: boolean };
@@ -330,7 +335,7 @@ export function adoptTabCart(tab: CartStorage, browser: CartStorage, scope: Port
  *  stay kept, in case that beer is sold again. */
 export function openPortalCart(
   { tab, browser }: { tab: CartStorage; browser: BrowserStorage }, scope: PortalScope,
-  { attempt, draft, draftDone = false }: { attempt: PortalAttempt | null; draft?: { id: string; version: string }; draftDone?: boolean },
+  { attempt, draft, draftDone = false }: { attempt: PortalAttempt | null; draft?: { id: string; version: string; legacyVersion?: string }; draftDone?: boolean },
   items: WorkingItem[], shipTos: WorkingShipTo[], now = Date.now(),
 ) {
   const open = (from?: CartScope["draft"]) => openWorkingCart(browser, { ...scope, draft: from }, items, shipTos, now, attempt?.requestId);
@@ -366,7 +371,9 @@ function readSavedCart(storage: CartStorage, scope: CartScope, items: WorkingIte
     return { working: null, saved, raw: clearWorkingCart(storage, scope) };
   }
   // Browser Back can show an older draft, so what is kept for the newer one stays.
-  if (!saved || (!saved.leftSince && saved.draftVersion !== scope.draft?.version)) return { working: null, saved, raw };
+  const matchesDraft = saved?.draftVersion === scope.draft?.version
+    || (scope.draft?.legacyVersion !== undefined && saved?.draftVersion === scope.draft.legacyVersion);
+  if (!saved || (!saved.leftSince && !matchesDraft)) return { working: null, saved, raw };
   return { working: fitWorkingCart(saved, items, shipTos), saved, raw };
 }
 
@@ -404,7 +411,7 @@ export function cartLines(qty: Record<string, string>) {
 }
 export type PortalSavedOrder = {
   order: { id: string; order_no: number | null; status: string; ship_to_id: string | null; po_number: string | null; note: string | null; requested_ship_date: string | null };
-  lines: { sku_id: string; qty_ordered: number; release_id?: string | null; skus?: { name: string } | null }[];
+  lines: { id: string; sku_id: string; qty_ordered: number; release_id?: string | null; skus?: { name: string } | null }[];
 };
 /** The saved lines the catalog still offers, and the names of the others. */
 function offeredLines(saved: PortalSavedOrder, items: { skuId: string }[]) {
@@ -430,28 +437,68 @@ export function reorderFrom(saved: PortalSavedOrder, items: { skuId: string }[],
  *  release it was on. `skipped` names the packages left as they are because the cart refuses a quantity: the old
  *  order's (staff can sell 2.5, or more than 999), or one the buyer typed and has yet to correct.
  *  `added` counts units, as the cart's own total does. */
-export function addReorder(cart: { qty: Record<string, string>; offers: Record<string, string> }, lines: { skuId: string; qty: number }[]) {
-  const inCart = (skuId: string) => Number(cart.qty[skuId] ?? 0);
-  const refused = (l: { skuId: string; qty: number }) => cartQtyError(String(l.qty)) ?? cartQtyError(cart.qty[l.skuId] ?? "");
-  const raised = lines.filter(l => !refused(l) && l.qty > inCart(l.skuId));
-  const returning = new Set(raised.filter(l => inCart(l.skuId) === 0).map(l => l.skuId));
-  return {
-    qty: { ...cart.qty, ...Object.fromEntries(raised.map(l => [l.skuId, String(l.qty)])) },
-    offers: Object.fromEntries(Object.entries(cart.offers).filter(([skuId]) => !returning.has(skuId))),
-    added: raised.reduce((sum, l) => sum + l.qty - inCart(l.skuId), 0),
-    skipped: lines.filter(refused).map(l => l.skuId),
-  };
+export function addReorder(
+  cart: { qty: Record<string, string>; offers: Record<string, string> },
+  lines: { skuId: string; qty: number }[],
+  items: Omit<ShopCatalogItem, "qty" | "offer">[],
+) {
+  const qty = { ...cart.qty };
+  const offers = { ...cart.offers };
+  const skipped: string[] = [];
+  const unavailable: string[] = [];
+  const inCart: ShopCatalogItem[] = [];
+  for (const item of items) {
+    const raw = qty[item.skuId];
+    const held = Number(raw);
+    if (held > 0 && !cartQtyError(raw)) inCart.push({ ...item, qty: held, offer: offers[item.skuId] });
+  }
+  let added = 0;
+  for (const line of lines) {
+    const { skuId } = line;
+    const raw = qty[skuId] ?? "";
+    if (cartQtyError(String(line.qty)) || cartQtyError(raw)) {
+      skipped.push(skuId);
+      continue;
+    }
+    const held = Number(raw);
+    const extra = line.qty - held;
+    if (extra <= 0) continue;
+    // reorderFrom already matched each line to this catalog. Never switch a buyer's existing choice.
+    const item = items.find(i => i.skuId === skuId)!;
+    const selected = held ? chosenOffer({ ...item, qty: held, offer: offers[skuId] }) : undefined;
+    const stock = !selected && item.badge != null && item.badge !== "out";
+    const release = stock ? undefined : item.releases?.find(r => {
+      if (r.badge === "out" || (selected !== undefined && r.releaseId !== selected)) return false;
+      if (r.limitLeftBbl == null) return true;
+      if (!r.bblPerUnit) return r.limitLeftBbl > 0;
+      return roundBbl(batchBbl(inCart, r.batchId) + extra * r.bblPerUnit - r.limitLeftBbl) <= 0;
+    });
+    if (!stock && !release) {
+      unavailable.push(item.name);
+      continue;
+    }
+    // Other packages from this batch must fit after both the original cart and earlier additions.
+    if (release) inCart.push({ ...item, qty: extra, offer: release.releaseId });
+    if (!held) {
+      if (release) offers[skuId] = release.releaseId;
+      else delete offers[skuId];
+    }
+    qty[skuId] = String(line.qty);
+    added += extra;
+  }
+  return { qty, offers, added, skipped, unavailable };
 }
 /** The success message after a reorder. Null when there is no success to report: no line can be ordered now, or nothing
  *  was added and some lines were skipped. The cart page then shows its own alert, which names that beer. */
-export function reorderNotice(reorder: { orderNo: string; lines: unknown[]; removed: string[] }, { added, skipped }: { added: number; skipped: string[] }): string | null {
-  if (!reorder.lines.length || (!added && skipped.length)) return null;
-  if (!added) return `Everything ${reorder.removed.length ? "you can still order " : ""}from ${reorder.orderNo} is already in your cart.`;
+export function reorderNotice(reorder: { orderNo: string; lines: unknown[]; removed: string[] }, { added, skipped, unavailable }: { added: number; skipped: string[]; unavailable: string[] }): string | null {
+  if (reorder.lines.length === unavailable.length || (!added && skipped.length)) return null;
+  if (!added) return `Everything ${reorder.removed.length || unavailable.length ? "you can still order " : ""}from ${reorder.orderNo} is already in your cart.`;
   return `Added ${plural(added, "item")} from ${reorder.orderNo}.`;
 }
-/** Changes when what the draft orders changes, and not when a beer or address on it is renamed. */
-function draftVersion({ order, lines }: PortalSavedOrder): string {
-  const ordered = lines.map(l => [l.sku_id, Number(l.qty_ordered), l.release_id ?? null].join()).sort();
+/** A save replaces line IDs, so even an unchanged save invalidates this browser's older edits.
+ * Renaming a beer or address alone does not. */
+function draftVersion({ order, lines }: PortalSavedOrder, withLineIds = true): string {
+  const ordered = lines.map(l => [...(withLineIds ? [l.id] : []), l.sku_id, Number(l.qty_ordered), l.release_id ?? null].join()).sort();
   return JSON.stringify([order.ship_to_id, order.po_number, order.note, order.requested_ship_date, ordered]);
 }
 /** A saved draft as the cart opens it. `releasesClosed` names the lines whose release is no longer offered:
@@ -463,7 +510,10 @@ export function reconcilePortalOrder(saved: PortalSavedOrder, items: { skuId: st
   return {
     releasesClosed: kept.filter(l => l.release_id && !offered(l)).map(l => l.skus?.name ?? l.sku_id),
     draftId: saved.order.id,
+    expectedLines: Object.fromEntries(saved.lines.map(line => [line.id, Number(line.qty_ordered)])),
     version: draftVersion(saved),
+    // Restore pre-rollout unsaved edits only if their content version still matches this actual saved draft.
+    legacyVersion: draftVersion(saved, false),
     removed,
     fields: {
       shipToId: shipTos.some(s => s.id === saved.order.ship_to_id) ? saved.order.ship_to_id! : "",
@@ -483,7 +533,16 @@ export function canRetirePortalFailure(command: PortalAttempt["command"] | undef
         message === "quote expired; review the order again"
         || message === "order details changed; review the current quote again"
       )));
-  return refusedBeforeOrdering || canRetireCommandFailure(status, retrying, code);
+  // Both draft writers replay before checking this baseline, including a legacy request without one.
+  const refusedDraft = (command === "portal_submit_quote" || command === "portal_update_draft_order")
+    && status === 409 && code === "conflict" && isPortalDraftConflict(message);
+  return refusedDraft || refusedBeforeOrdering || canRetireCommandFailure(status, retrying, code);
+}
+
+/** These exact replay-first refusals prove that this request did not overwrite or place a draft. */
+export function isPortalDraftConflict(message: string) {
+  return message === "This draft was changed after you opened it. Reload the page, then make your change again."
+    || message === "Reload this draft before you change it. A draft save or checkout must send expectedLines, the lines as last read.";
 }
 
 /** Explicit retry only. Each stage is durable before transport; a lost submit

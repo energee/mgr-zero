@@ -54,6 +54,20 @@ unused integration defaults: `SUPABASE_SERVICE_ROLE_KEY`, `SUPABASE_ANON_KEY`,
 `SUPABASE_JWT_SECRET` and `POSTGRES_*`. Remove them, but keep
 `POSTGRES_URL_NON_POOLING`: `scripts/vercel-build.sh` needs it for migrations.
 
+Every Production build first connects to that database to inspect migration
+history, including routine releases after the maintenance cutover is complete.
+Hosted Supabase uses its project CA. Keep `MGR_RELEASE_DATABASE_CA` set to the
+project CA PEM in the Production build environment, and in the operator
+environment used for cutover preparation. This is ongoing TLS configuration,
+not an expiring cutover approval; do not remove it when the maintenance record
+expires. `CHAT_STATE_DATABASE_CA` is separate and does not configure the build.
+Certificate and hostname validation stay enabled. Never use
+`NODE_TLS_REJECT_UNAUTHORIZED=0` or disable certificate verification.
+
+Preview and local development builds do not run this production migration gate.
+New projects without migration history need the owner bootstrap in the
+[release checklist](release-checklist.md#fresh-project-bootstrap).
+
 QuickBooks setup uses server-only `QBO_CLIENT_ID`, `QBO_CLIENT_SECRET`,
 `QBO_REDIRECT_URI`, and `QBO_API_BASE`. The example API base is Intuit sandbox;
 production must use `https://quickbooks.api.intuit.com`. The redirect must
@@ -103,6 +117,11 @@ template by hand:
 - Do not use the stock invite template. Its `{{ .ConfirmationURL }}` signs the
   person in through a URL fragment the server never sees, so they land on `/login`
   instead of `/accept` and never set a password.
+- The invite link only opens a page in MGR. Its code is used when the person selects
+  **Accept invitation** there, so a mail scanner that opens every link cannot use it up
+  (#2697). Until then the code waits in an HttpOnly cookie on `/accept`, so it is not in the
+  page's address or in the telemetry and error logs that record addresses. The template and
+  the hosted settings did not change for this.
 - Keep the hosted Site URL free of a trailing slash: the invite template appends
   `/auth/confirm` to it. Both were set on 2026-11-23.
 - Keep `{{ .ConfirmationURL }}` in `recovery.html`. The app exchanges its code with

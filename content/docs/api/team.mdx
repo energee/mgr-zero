@@ -5,9 +5,10 @@ description: "Staff, invitations, brewery setup, operating defaults, imports and
 
 ### Members
 
-`list_team_members` returns `{ userId, name, email, roles, createdAt, invited }` for each member. `name` is
-display-only and never grants permissions. `invited` is `true` until a person sent a new-account invitation first
-signs in.
+`list_team_members` returns `{ userId, name, email, roles, createdAt, invited, invitedAt, inviteExpired }` for each
+member. `name` is display-only and never grants permissions. `invited` is `true` until a person sent a new-account
+invitation first signs in. `invitedAt` is when that invitation was last emailed, or null when `invited` is
+`false`. `inviteExpired` is `true` while `invited` is `true` and 24 hours have passed since that email.
 
 `update_staff_role` replaces a member's roles with the nonempty `roles` array and removes duplicates. Dropping
 `admin` is refused when it would leave the brewery without one, even if other roles remain. A request that sends
@@ -28,8 +29,9 @@ a membership ends access without deleting the history that member wrote.
 - The inviter must still have permission when membership is completed, including at consent time.
 - `list_my_invitations` and `accept_account_invitation` act on the signed-in caller's own pending invitations.
   Accepting returns `{ breweryId, kind, customerId }`, with `customerId` null for a staff invitation.
-- `list_pending_invitations` returns unexpired staff invitations still `pending_consent`, as
-  `{ id, email, role, createdAt }`, oldest first. New-account invitations appear in `list_team_members` instead.
+- `list_pending_invitations` returns staff invitations still `pending_consent`, as
+  `{ id, email, role, createdAt, expired }`, oldest first. An `expired` one can be resent or revoked but not
+  accepted. New-account invitations appear in `list_team_members` instead.
 - `resend_account_invitation` revokes the old invitation and returns `{ inviteId }` for a new one with the same
   email and role and a fresh seven days. Only the new one can be accepted.
 - `resend_staff_invite` refuses a `userId` whose `invited` is not `true` with `409 no_pending_invite`, and a
@@ -66,7 +68,7 @@ Required fields precede the semicolon:
 
 | Kind | Fields |
 | --- | --- |
-| `customers` | `name`, `type`, `state`, `saleChannelId`; `licenseNumber`, `paymentTerms` |
+| `customers` | `name`, `type`, `saleChannelId`, `state` (US only); `alias`, `country`, `licenseNumber`, `paymentTerms` |
 | `ship_tos` | `customerId`, `label`, `state` (US only); `address1`, `address2`, `city`, `country`, `zip` |
 | `products_skus` | `product`, `formatId`; `sku_name`, `style`, `abv`, `upc` |
 | `channel_prices` | `saleChannelId`, `priceGroupId`, `formatId`, `unitPriceCents` |
@@ -155,7 +157,7 @@ Consent to join the brewery or customer account in an invitation.
 
 | Field | Type | Required |
 | --- | --- | --- |
-| `inviteId` | string | yes |
+| `inviteId` | uuid | yes |
 
 ```bash
 curl -X POST "$MGR_URL/api/command" \
@@ -172,7 +174,7 @@ Approve a change assigned to you and run it now with your permissions
 
 | Field | Type | Required |
 | --- | --- | --- |
-| `proposalId` | string | yes |
+| `proposalId` | uuid | yes |
 | `edits` | record of string or number | no |
 
 ```bash
@@ -243,7 +245,7 @@ Decline a change assigned to you so it never runs
 
 | Field | Type | Required |
 | --- | --- | --- |
-| `proposalId` | string | yes |
+| `proposalId` | uuid | yes |
 
 ```bash
 curl -X POST "$MGR_URL/api/command" \
@@ -294,7 +296,7 @@ One agent session with its steps and the notes the agent left
 
 | Field | Type | Required |
 | --- | --- | --- |
-| `sessionId` | string | yes |
+| `sessionId` | uuid | yes |
 
 ```bash
 curl -X POST "$MGR_URL/api/command" \
@@ -465,11 +467,11 @@ curl -X POST "$MGR_URL/api/command" \
 
 `query` · admin, sales, warehouse, brewer, taproom, pricing_manager
 
-Whether a proposed change is waiting, was approved or declined, and why it failed if it did
+Whether a proposed change is waiting, was approved or declined, the record ids its result held (recordIds), and why it failed if it did
 
 | Field | Type | Required |
 | --- | --- | --- |
-| `proposalId` | string | yes |
+| `proposalId` | uuid | yes |
 
 ```bash
 curl -X POST "$MGR_URL/api/command" \
@@ -549,7 +551,7 @@ Invite a person by email to join this brewery's staff with one role; use update_
 
 | Field | Type | Required |
 | --- | --- | --- |
-| `email` | string | yes |
+| `email` | email | yes |
 | `role` | admin or sales or warehouse or brewer or taproom or pricing_manager | yes |
 
 ```bash
@@ -623,7 +625,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `query` · admin
 
-Staff invitations an existing account has not yet accepted (admin): invite id, email, role and when it was sent
+Staff invitations an existing account has not yet accepted (admin): invite id, email, role, when it was sent and whether it expired
 
 Takes no input.
 
@@ -717,7 +719,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `query` · admin, sales, warehouse
 
-Staff roster for the brewery: user id, name as `Profile name <email>` (the email alone when no profile name is saved), email, roles, and whether they were invited and have not signed in yet
+Staff roster for the brewery: user id, name as `Profile name <email>` (the email alone when no profile name is saved), email, roles, whether they were invited and have not signed in yet, when the invitation was last emailed, and whether its link has expired
 
 Takes no input.
 
@@ -794,7 +796,7 @@ Resend a pending existing-account invitation with the same role (admin); the old
 
 | Field | Type | Required |
 | --- | --- | --- |
-| `inviteId` | string | yes |
+| `inviteId` | uuid | yes |
 
 ```bash
 curl -X POST "$MGR_URL/api/command" \
@@ -845,7 +847,7 @@ Revoke a pending existing-account invitation so it can no longer be accepted; us
 
 | Field | Type | Required |
 | --- | --- | --- |
-| `inviteId` | string | yes |
+| `inviteId` | uuid | yes |
 
 ```bash
 curl -X POST "$MGR_URL/api/command" \

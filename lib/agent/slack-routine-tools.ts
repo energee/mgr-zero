@@ -1,17 +1,16 @@
 import { setTimeout as delay } from "node:timers/promises";
-import type { AuthInfo, McpServer } from "@modelcontextprotocol/server";
+import type { McpServer } from "@modelcontextprotocol/server";
 import { after } from "next/server";
 import { z } from "zod";
-import { boundToolResult } from "@/lib/chat/agent";
+import { boundToolResult, rowOffset } from "@/lib/chat/agent";
 import { recordSlackRun } from "@/lib/chat/jobs";
 import { postInSlack, setSlackWorking, SLACK_SHARE_RULE, slackReaction, slackReply } from "@/lib/chat/mgr-bot";
 import { requireAdmission } from "@/lib/commands/admission";
-import { buildContextFromBearer } from "@/lib/commands/context";
 import { CommandError, unwrap, type Ctx } from "@/lib/commands/registry";
 import type { RpcResults } from "@/lib/supabase/rpc-results";
 import { FEATURE_REQUEST, featureRequest, fileFeatureRequest } from "./feature-requests";
 import { guideSection, READ_GUIDE, readGuide } from "./guide";
-import { answer, proposeCommand, requireSlackAgent } from "./mcp-tools";
+import { agentCall, answer, proposeCommand, requireSlackAgent } from "./mcp-tools";
 import { DESCRIBE_OPERATION, describeOperation, FIND_OPERATIONS, findOperations, operationsFor, runModelQuery } from "./operations";
 import { slackRoutineConfig } from "./slack-routine";
 import { processSlackThread } from "./slack-worker";
@@ -22,17 +21,14 @@ const operation = batch.extend({ name: z.string(), input: z.record(z.string(), z
 type Step = RpcResults["slack_routine_step"];
 
 /** The trigger is a locator, not authorization. Recheck the grant and reserve each effect in the active batch. */
-type RequestContext = { http?: { authInfo?: AuthInfo } };
-type StepName = Parameters<typeof answer>[2];
+type RequestContext = Parameters<typeof agentCall>[0];
+type StepName = Parameters<typeof answer>[1];
 
 function routineAnswer(request: RequestContext, name: StepName, run: (ctx: Ctx) => Promise<object>) {
-  const token = request.http!.authInfo!.token;
   const breweryId = process.env.SLACK_MGR_BREWERY_ID;
-  return answer(token, { breweryId }, name, async () => {
+  return answer(agentCall(request, breweryId), name, async ({ context }) => {
     if (!breweryId || !slackRoutineConfig()) throw new CommandError("Slack routine unavailable.", 403, "permission_denied");
-    const ctx = await buildContextFromBearer(breweryId, token);
-    if (!ctx.breweryId) throw new CommandError("No Slack brewery.", 403, "permission_denied");
-    return run(ctx);
+    return run(await context());
   });
 }
 
@@ -66,9 +62,9 @@ export function registerSlackRoutineTools(server: McpServer) {
     description: DESCRIBE_OPERATION, inputSchema: batch.extend({ name: z.string() }),
   }, ({ slackRunId, name }, req) => step(req, slackRunId, { tool: "describe_operation", operation: name }, ctx => describeOperation(operationsFor(ctx), name)));
   server.registerTool("run_query", {
-    description: `Read one authorized MGR query. ${SLACK_SHARE_RULE}`, inputSchema: operation,
-  }, ({ slackRunId, name, input }, req) => step(req, slackRunId, { tool: "run_query", operation: name, kind: "query" },
-    async ctx => boundToolResult(await runModelQuery(ctx, name, input))));
+    description: `Read one authorized MGR query. ${SLACK_SHARE_RULE}`, inputSchema: operation.extend({ offset: rowOffset }),
+  }, ({ slackRunId, name, input, offset }, req) => step(req, slackRunId, { tool: "run_query", operation: name, kind: "query" },
+    async ctx => boundToolResult(await runModelQuery(ctx, name, input), { name }, { offset })));
   // The guides are public, so reading one takes no run. It leaves request_feature open, unlike run_query.
   server.registerTool("read_guide", {
     description: READ_GUIDE, inputSchema: guideSection,

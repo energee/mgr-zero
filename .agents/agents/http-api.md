@@ -82,11 +82,13 @@ command, run this before calling the work done.
    drift — `tests/api-docs.test.ts` re-renders them — so the risk lives in the
    sentences around them. Every factual assertion about behavior is a claim you
    must be able to disprove with a grep or a file read, and the ones that state
-   a *refusal* are where it goes wrong: the page once said an undeclared field
-   like `bbl` "is rejected rather than trusted", but no command schema uses
-   `.strict()`, so Zod strips the key and the request succeeds. A caller
-   waiting for a 400 got none. Re-read every claim about what the endpoint
-   rejects, requires, freezes, computes or retries, and name the file that
+   a *refusal* are where it goes wrong. The page once promised that an
+   undeclared field like `bbl` was rejected when Zod actually stripped it.
+   Don't infer behavior from Zod's `.strict()` alone. Today
+   `app/api/command/route.ts` calls `refuseUnknownFields` for authorized
+   Bearer requests and returns 400 `invalid_input` for unknown fields.
+   Re-read every claim about what the endpoint rejects, requires, freezes,
+   computes or retries, and name the file that
    proves it. If you cannot prove a claim, it is wrong until it is rewritten.
 
 7. **Report coverage.** Compare the published operations with the registry.

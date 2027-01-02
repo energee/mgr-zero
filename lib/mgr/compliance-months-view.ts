@@ -1,6 +1,6 @@
 // lib/mgr/compliance-months-view.ts — view-model for Compliance months.
-import type { Filing } from "@/lib/commands/compliance";
-import { cadenceOf, firstPeriodFrom, periodLabel, periodOver, type Cadence } from "@/lib/compliance-period";
+import type { FilingSummary } from "@/lib/commands/compliance";
+import { cadenceOf, filingPeriodLabel, firstPeriodFrom, periodLabel, periodOver, periodRange, unfiledMonths, type Cadence } from "@/lib/compliance-period";
 import { formatDate } from "@/lib/date-format";
 import { bblFixed } from "@/lib/volume";
 import type { EmptyState } from "./empty-state";
@@ -48,14 +48,35 @@ export function noPeriodsYet(cadence: Cadence, booksOpenedOn: string, today: str
   };
 }
 
+const count = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
+
+/** A period with no filing of its own whose days another filing already holds, so it can never be filed (#2739). */
+function settledRow(key: string, overlapping: FilingSummary[], today: string): ComplianceNavView {
+  const { periodStart, periodEnd } = periodRange(key)!;
+  const title = periodLabel(key);
+  const covering = overlapping.find((filing) => filing.period_start <= periodStart && filing.period_end >= periodEnd);
+  if (!covering) {
+    const parts = `Filed in parts · ${count(overlapping.length, "filing")}`;
+    const unfiled = unfiledMonths(key, overlapping, today).length;
+    // Older unfiled months appear on Monthly only when selected.
+    return unfiled ? { key, title, detail: `${parts} · ${count(unfiled, "month")} not filed`, tone: "w" } : { key, title, detail: parts };
+  }
+  const detail = `Covered by the ${filingPeriodLabel(covering)} filing`;
+  return filingState(covering) === "needs_amendment"
+    ? { key, title, detail: `${detail} · Needs amendment`, tone: "w" }
+    : { key, title, detail, tone: "ok" };
+}
+
 /** One period row: filed (with its day and taxpaid barrels), needs amendment,
  *  not filed, or still in progress, in sentence case (#1144). An ended, unfiled
  *  period reads No activity when `active` is false: the report reads no row
  *  dated in it (list_compliance_active_periods, #1209). It is still
  *  Not filed, because an empty period is filed too. The live page adds
  *  the href; inventory rows stay inert. A filing whose filed_at is unset still
- *  reads as filed; only its day is unknown. */
-export function periodRow(key: string, filing: Filing | undefined, today: string, timeZone: string, active: boolean): ComplianceNavView {
+ *  reads as filed; only its day is unknown. `overlapping` is the filings that
+ *  share a day with a period that has none of its own (settledRow). */
+export function periodRow(key: string, filing: FilingSummary | undefined, today: string, timeZone: string, active: boolean, overlapping: FilingSummary[] = []): ComplianceNavView {
+  if (!filing && overlapping.length) return settledRow(key, overlapping, today);
   const title = periodLabel(key);
   if (!filing) {
     if (!periodOver(key, today)) return { key, title, detail: `In progress · File after the ${cadenceOf(key)} ends` };
@@ -64,5 +85,5 @@ export function periodRow(key: string, filing: Filing | undefined, today: string
   const filed = filing.filed_at ? `Filed ${formatDate(filing.filed_at, timeZone)}` : "Filed";
   return filingState(filing) === "needs_amendment"
     ? { key, title, detail: `Needs amendment · ${filed}`, tone: "w" }
-    : { key, title, detail: `${filed} · ${bblFixed(filing.figures.removals.taxable ?? 0)} taxpaid`, tone: "ok" };
+    : { key, title, detail: `${filed} · ${bblFixed(filing.taxable_bbl ?? 0)} taxpaid`, tone: "ok" };
 }

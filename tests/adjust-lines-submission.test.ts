@@ -16,6 +16,7 @@ vi.mock("react", async importOriginal => ({
   },
 }));
 vi.mock("@/lib/brewery-provider", () => ({ useCommandContext: () => ({ actorId: "actor", breweryId: "brewery" }) }));
+vi.mock("@/components/mgr/kept-entries", () => ({ useKeptChecked: () => true }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }) }));
 vi.mock("@/components/mgr/query-provider", () => ({ useCommandQuery: () => ({ data: undefined, error: null }) }));
 vi.mock("@/lib/commands/use-command-form", () => ({ useCommandAction: () => ({

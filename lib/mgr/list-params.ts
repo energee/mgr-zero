@@ -4,9 +4,11 @@
 // queryWith/hrefWith build the query or link for one changed control while
 // keeping the others. searchQuery is the `q` field every list shares.
 import { z } from "zod";
+import { SEARCH_QUERY_MAX_LENGTH } from "./search-view";
 
-/** The longest list search; the box stops typing here (components/mgr/list-controls.tsx). */
-export const SEARCH_MAX = 100;
+/** The longest list search; the box stops typing here (components/mgr/list-controls.tsx). It is the header
+ *  search's limit because Compliance sends the same text to search_entities. */
+export const SEARCH_MAX = SEARCH_QUERY_MAX_LENGTH;
 
 /** A list's `q`: trimmed, and a longer one hand-typed into the URL is cut to
  *  SEARCH_MAX rather than dropped, so it still narrows the list and keeps Clear search. */

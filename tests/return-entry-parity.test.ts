@@ -1,23 +1,120 @@
 import { beforeEach, expect, it, vi } from "vitest";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { ReturnCreditView } from "@/components/mgr/views/return-credit";
+import { ReturnCreditView, ReturnSourcesView } from "@/components/mgr/views/return-credit";
 const { query, permission } = vi.hoisted(() => ({ query: vi.fn(), permission: vi.fn() }));
 vi.mock("@/lib/brewery", () => ({ getActiveBrewery: async () => ({ id: "brewery" }) }));
-vi.mock("@/lib/commands/context", () => ({ buildContext: async () => ({ breweryId: "brewery" }) }));
-vi.mock("@/lib/mgr/page-query", () => ({ runPageQuery: query, requirePagePermission: permission }));
-vi.mock("next/navigation", () => ({ redirect: (href: string) => { throw new Error(href); }, notFound: () => { throw new Error("not found"); } }));
+vi.mock("@/lib/commands/context", () => ({ buildContext: async () => ({ breweryId: "brewery", roles: ["admin"] }) }));
+vi.mock("@/lib/mgr/page-query", () => ({ requirePagePermission: permission, runPageQuery: async (...call: [string, unknown, unknown]) => {
+  const data = await query(...call);
+  // Every other list these pages read is a plain array; a customer with no kegs is an empty `rows`.
+  return call[0] === "get_customer_keg_balance" && Array.isArray(data) ? { rows: data } : data;
+} }));
+vi.mock("@/lib/commands/use-command-form", () => ({ useCommandAction: () => ({ busy: false, succeeded: null, error: null, run: async () => {} }) }));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push: () => {} }), redirect: (href: string) => { throw new Error(href); }, notFound: () => { throw new Error("not found"); } }));
 import ReturnPage from "@/app/(app)/invoices/[id]/return/page";
+import RefusedReturnPage from "@/app/(app)/work/deliveries/[id]/return/page";
+import { defaultRefusedEntries, RefusedReturnFormView, refusedReturnOverage } from "@/components/mgr/views/refused-return";
 import { CreditMemoForm, buildReturnLines } from "@/app/(app)/invoices/[id]/credit-memo-form";
-import { returnQuantities, toReturnCreditViewProps } from "@/lib/mgr/return-credit-view";
+import { returnCreditReason, returnQuantities, returnQuantityError, toReturnCreditViewProps } from "@/lib/mgr/return-credit-view";
 
 const params = Promise.resolve({ id: "invoice" });
 const invoice = { id: "invoice", invoice_no: 35, kind: "invoice", shipment_id: "shipment", shipments: { deliveries: [{ id: "actual-stop" }] } };
 const line = { id: "line", kind: "sku", sku_id: "sku", keg_size: null, qty: 2, qty_returnable: 0.5, qty_creditable: 1.5, unit_price_cents: 101, description: "Actual line", skus: null };
-const deposit = { ...line, id: "deposit", kind: "keg_deposit", sku_id: null, keg_size: "half_bbl", qty_returnable: 1, qty_creditable: 1, unit_price_cents: 3000, description: "Keg deposit" };
+const deposit = { ...line, id: "deposit", kind: "keg_deposit", sku_id: null, keg_pool_id: "fleet", keg_size: "half_bbl", qty_returnable: 1, qty_creditable: 1, unit_price_cents: 3000, description: "Keg deposit" };
 beforeEach(() => {
   query.mockReset(); permission.mockReset();
   query.mockImplementation(async name => name === "get_invoice" ? { invoice, lines: [line, deposit, { ...line, id: "adjustment", kind: "adjustment", sku_id: null }] } : []);
+});
+
+it.each([undefined, "stop"])("validates each split keg source before ordinary/refused credit (%s)", refusedDeliveryId => {
+  const sources = ["a", "b"].map(id => ({ id, qty: -1, qty_returnable: 1, package_type: "keg" as const, lots: null, bins: { name: id } }));
+  const model = toReturnCreditViewProps({
+    invoice, locations: [], refusedDeliveryId,
+    lines: [{ id: "beer", kind: "sku", isKeg: true, sources, qty_shipped: 2, qty_returning: 1, unit_price_cents: 100, skus: { name: "Keg" } }],
+  });
+  const returning = [{ invoiceLineId: "beer", qty: 1, sources: sources.map(source => ({ movementId: source.id, qty: 0.5 })) }];
+  expect(returnCreditReason({ lines: model.lines, quantities: { beer: "1" }, returning, reason: "unsold", locationId: "wh", binMissing: false }))
+    .toContain("valid shipped source quantities for Keg");
+  const markup = renderToStaticMarkup(createElement(ReturnSourcesView, {
+    groups: [{ key: "beer", name: "Keg", sources: model.lines[0].sources! }], quantities: { a: "0.5", b: "0.5" },
+  }));
+  expect(markup.match(/Enter a whole number of kegs from 0 to 1\./g)).toHaveLength(2);
+  expect(markup).toContain('aria-invalid="true"');
+});
+
+it("accepts fractional source remainders even when their combined keg balance is whole", () => {
+  const sources = [
+    { id: "a", qty: -2, qty_returnable: 1.5, package_type: "keg" as const, lots: null, bins: null },
+    { id: "b", qty: -0.5, qty_returnable: 0.5, package_type: "keg" as const, lots: null, bins: null },
+  ];
+  const model = toReturnCreditViewProps({
+    invoice, locations: [],
+    lines: [{ id: "beer", kind: "sku", isKeg: true, sources, qty_shipped: 2.5, qty_returnable: 2, qty_returning: 0.5, unit_price_cents: 100, skus: { name: "Legacy keg" } }],
+  });
+  expect(returnQuantityError("0.5", model.lines[0])).toBeUndefined();
+  expect(returnCreditReason({
+    lines: model.lines, quantities: { beer: "0.5" }, returning: [{ invoiceLineId: "beer", qty: 0.5, sources: [{ movementId: "a", qty: 0.5 }] }],
+    reason: "unsold", locationId: "wh", binMissing: false,
+  })).toBeNull();
+  const markup = renderToStaticMarkup(createElement(ReturnSourcesView, { groups: [{ key: "beer", name: "Legacy keg", sources: model.lines[0].sources! }], quantities: { a: "2" } }));
+  expect(markup).toContain("Enter a quantity from 0 to 1.5, with at most two decimal places.");
+});
+
+it.each(["keg", "can"] as const)("uses actual SKU package type for shipmentless %s invoices", async packageType => {
+  query.mockImplementation(async name => name === "get_invoice"
+    ? { invoice: { ...invoice, shipment_id: null, shipments: null }, lines: [{ ...line, qty_returnable: 2, skus: { name: "Older beer", formats: { package_type: packageType } } }] }
+    : []);
+  const page = await ReturnPage({ params, searchParams: Promise.resolve({}) });
+  expect(page.props.lines[0]).toMatchObject({ isKeg: packageType === "keg" });
+});
+
+it.each([null, { pool_id: "fleet", keg_size: "half_bbl", order_line_id: "order-line" }])(
+  "requires whole keg beer returns independently of a shell pool (%j)", async shell => {
+    query.mockImplementation(async name => {
+      if (name === "get_invoice") return { invoice, lines: [{ ...line, qty_returnable: 2, qty_creditable: 2 }] };
+      if (name === "get_invoice_return_sources") return [{ sku_id: "sku", package_type: "keg", shell }];
+      return [];
+    });
+    const page = await ReturnPage({ params, searchParams: Promise.resolve({}) });
+    const beer = page.props.lines[0];
+    expect(beer).toMatchObject({ kind: "sku", isKeg: true });
+    const model = toReturnCreditViewProps({
+      invoice, locations: [], reason: "",
+      lines: [{ id: beer.id, kind: beer.kind, isKeg: beer.kind === "sku" && beer.isKeg, qty_shipped: beer.qty, qty_returnable: beer.qtyReturnable, qty_returning: 0.5, unit_price_cents: beer.unitPriceCents, skus: { name: beer.label } }],
+    });
+    expect(returnQuantityError("0.5", model.lines[0])).toBe("Enter a whole number of kegs from 0 to 2.");
+    expect(returnCreditReason({ lines: model.lines, quantities: { line: "1" }, reason: "", locationId: "", binMissing: false }))
+      .toBe("Still needed: a reason and a return location.");
+    const markup = renderToStaticMarkup(createElement(ReturnCreditView, { model }));
+    expect(markup).toContain("Enter a whole number of kegs from 0 to 2.");
+    expect(markup).toContain("Return to");
+    expect(markup).not.toContain("Check in empty kegs with this refund");
+    const idle = { ...model, returningBeer: false };
+    expect(renderToStaticMarkup(createElement(ReturnCreditView, { model: idle }))).not.toContain("Check in empty kegs with this refund");
+  },
+);
+
+it.each([
+  { isKeg: true, remaining: 1.5, qty: "1.5" },
+  { isKeg: true, remaining: 0.5, qty: "0.5" },
+  { isKeg: false, remaining: 2, qty: "0.5" },
+])("preserves legacy fractional kegs and fractional cases ($remaining, $isKeg)", ({ isKeg, remaining, qty }) => {
+  const model = toReturnCreditViewProps({
+    invoice, locations: [],
+    lines: [{ id: "beer", kind: "sku", isKeg, qty_shipped: 2, qty_returnable: remaining, qty_returning: Number(qty), unit_price_cents: 101, skus: { name: "Beer" } }],
+  });
+  expect(model.lines[0].step).toBe("0.01");
+  expect(returnQuantityError(qty, model.lines[0])).toBeUndefined();
+});
+
+it("offers empty-keg check-in for deposit refunds only", () => {
+  const model = toReturnCreditViewProps({
+    invoice, locations: [],
+    lines: [{ id: "deposit", kind: "keg_deposit", qty_shipped: 2, qty_returning: 1, unit_price_cents: 3000, skus: { name: "Deposit" } }],
+  });
+  expect(renderToStaticMarkup(createElement(ReturnCreditView, { model }))).toContain("Check in empty kegs with this refund");
+  expect(returnCreditReason({ lines: model.lines, quantities: { deposit: "1" }, reason: "", locationId: "", binMissing: true })).toBeNull();
 });
 
 it.each([
@@ -44,6 +141,41 @@ it.each([
     expect(returnQuantities(page.props.lines, { line: "1", deposit: "1" }).warning).toBeUndefined();
     expect(returnQuantities(page.props.lines, { line: "2", deposit: "1" }).warning).toBe(result.warning);
   }
+});
+
+it("says on each deposit line what the customer holds of its own pool and size (#2750)", async () => {
+  const other = { ...deposit, id: "other", keg_size: "sixth_bbl" };
+  query.mockImplementation(async name => {
+    if (name === "get_invoice") return { invoice: { ...invoice, customer_id: "bar" }, lines: [line, deposit, other] };
+    if (name === "get_customer_keg_balance") return [
+      { pool_id: "other", keg_size: "half_bbl", kegs_out: 9, kegs_on_deposit: 9 }, { pool_id: "fleet", keg_size: "half_bbl", kegs_out: 1, kegs_on_deposit: 2 },
+    ];
+    return [];
+  });
+  const page = await ReturnPage({ params, searchParams: Promise.resolve({}) });
+  expect(query).toHaveBeenCalledWith("get_customer_keg_balance", { customerId: "bar" }, expect.anything());
+  const html = renderToStaticMarkup(page);
+  expect(html).toContain("deposit on 2 kegs · 1 remaining to refund · 1 out · 2 on deposit");
+  expect(html).toContain("deposit on 2 kegs · 1 remaining to refund · 0 out<");
+});
+
+it("does not read keg balances for an invoice with no deposit", async () => {
+  query.mockImplementation(async name => name === "get_invoice" ? { invoice, lines: [line] } : []);
+  await ReturnPage({ params, searchParams: Promise.resolve({}) });
+  expect(query.mock.calls.map(([name]) => name)).not.toContain("get_customer_keg_balance");
+});
+
+it("offers to check in empties only up to the kegs the customer has out, across lines that share a pool and size (#2750)", () => {
+  const depositLine = (id: string, qty_returning: number, out = 2) => ({ id, kind: "keg_deposit" as const, qty_shipped: 2, qty_returning, unit_price_cents: 3000, skus: null, kegs: { poolSize: "fleet half_bbl", out, onDeposit: 4 } });
+  const model = (...entered: number[]) => toReturnCreditViewProps({ invoice: { invoice_no: 35 }, locations: [], reason: "", lines: entered.map((qty, index) => depositLine(`d${index}`, qty)) });
+  expect(model(2)).toMatchObject({ offerCheckIn: true, checkInNote: undefined });
+  expect(model(1, 1).offerCheckIn).toBe(true);
+  // Beer returned after its keg was recorded lost leaves the customer below zero.
+  const below = toReturnCreditViewProps({ invoice: { invoice_no: 35 }, locations: [], reason: "", lines: [depositLine("d", 0, -1)] });
+  expect(below).toMatchObject({ offerCheckIn: true, checkInNote: undefined });
+  const tooMany = model(2, 1);
+  expect(tooMany.offerCheckIn).toBe(false);
+  expect(renderToStaticMarkup(createElement(ReturnCreditView, { model: tooMany }))).toContain("You entered more kegs than this customer has out, so this saves the refund only.");
 });
 
 it("does not warn for a zero-deposit shell or borrow another line's deposit", async () => {
@@ -74,7 +206,7 @@ it("caps only suggested refunds and preserves staff entries including zero", () 
 it("guards deep links before loading invoice, sources and bins", async () => {
   permission.mockImplementation(() => { throw new Error("denied"); });
   await expect(ReturnPage({ params, searchParams: Promise.resolve({}) })).rejects.toThrow("denied");
-  expect(permission).toHaveBeenCalledWith({ breweryId: "brewery" }, "return_shipment");
+  expect(permission).toHaveBeenCalledWith(expect.objectContaining({ breweryId: "brewery" }), "return_shipment");
   expect(query).not.toHaveBeenCalled();
 });
 
@@ -82,8 +214,8 @@ it("binds invoice identities and captured prices without fabricated order data",
   const page = await ReturnPage({ params, searchParams: Promise.resolve({}) });
   expect(page.type).toBe(CreditMemoForm);
   expect(page.props.lines).toEqual([
-    { id: "line", kind: "sku", skuId: "sku", label: "Actual line", qty: 2, qtyReturnable: 0.5, qtyRefused: 1, unitPriceCents: 101 },
-    { id: "deposit", kind: "keg_deposit", skuId: null, label: "Keg deposit · ½ bbl", qty: 2, qtyReturnable: 1, unitPriceCents: 3000 },
+    { id: "line", kind: "sku", skuId: "sku", isKeg: false, label: "Actual line", qty: 2, qtyReturnable: 0.5, qtyRefused: 1, unitPriceCents: 101 },
+    { id: "deposit", kind: "keg_deposit", skuId: null, label: "Keg deposit · ½ bbl", qty: 2, qtyReturnable: 1, unitPriceCents: 3000, kegs: { poolSize: "fleet half_bbl", out: 0, onDeposit: 0 } },
   ]);
   expect(page.props.invoiceNo).toBe(35);
   expect(page.props.shipmentId).toBe("shipment");
@@ -211,6 +343,25 @@ it("retains exhausted invoice lines with a zero maximum", async () => {
   ]);
 });
 
+it.each([2, 1.7])("caps refused check-in at the source's %s remaining, not its original shipment (#2811)", async returnable => {
+  query.mockImplementation(async name => {
+    if (name === "get_delivery_stop") return { delivery: { routes: { id: "route" } }, invoice: null };
+    if (name === "list_refused_returns") return [{ order_line_id: "line", sku_id: "sku", sku_name: "Pils", outstanding_qty: 4, customer_name: "Test buyer", needs_credit: false }];
+    if (name === "get_invoice_return_sources") return [{ id: "remaining", sku_id: "sku", qty: -2, qty_returnable: returnable, package_type: "can", location_id: "wh", lots: { code: "B" }, bins: { name: "Cold" } }];
+    if (name === "list_locations") return [{ id: "wh", name: "Warehouse" }];
+    if (name === "list_bins") return [{ id: "bin", name: "Cold", location_id: "wh" }];
+    return [];
+  });
+  const page = await RefusedReturnPage({ params: Promise.resolve({ id: "stop" }) });
+  const model = page.props.model;
+  const initial = defaultRefusedEntries(model, model.locationId);
+  expect(initial).toEqual({ remaining: { qty: returnable, binId: "bin", damaged: false } });
+  expect(refusedReturnOverage(model, { remaining: { ...initial.remaining, qty: returnable + 0.01 } })).toContain(`0 to ${returnable}`);
+  const fields = renderToStaticMarkup(createElement(RefusedReturnFormView, { model }));
+  expect(fields).toContain(`max="${returnable}"`);
+  expect(fields).toContain(`value="${returnable}"`);
+});
+
 it("refuses returning a credit memo", async () => {
   query.mockImplementation(async name => name === "get_invoice" ? { invoice: { ...invoice, kind: "credit_memo" }, lines: [] } : []);
   await expect(ReturnPage({ params, searchParams: Promise.resolve({}) })).rejects.toThrow("/invoices/invoice");
@@ -218,7 +369,7 @@ it("refuses returning a credit memo", async () => {
 
 it("keeps explicit shipped movement IDs, and omits sources only for legacy invoices", () => {
   const rows = [{ id: "line", kind: "sku" as const, skuId: "sku", label: "Actual line", qty: 2 }];
-  const sources = [{ id: "movement", sku_id: "sku", qty: -2, package_type: "can" as const, lot_id: null, location_id: "wh", lots: null, bins: null }];
+  const sources = [{ id: "movement", sku_id: "sku", qty: -2, qty_returnable: 2, package_type: "can" as const, lot_id: null, location_id: "wh", lots: null, bins: null }];
   expect(buildReturnLines(rows, { line: "0.5" }, sources, { movement: "0.5" }, "bin", "shipment")).toEqual([
     { invoiceLineId: "line", qty: 0.5, sources: [{ movementId: "movement", binId: "bin", qty: 0.5 }] },
   ]);
@@ -235,7 +386,7 @@ it("keeps explicit shipped movement IDs, and omits sources only for legacy invoi
 
 it("takes the whole line from its only shipped source, and only what was entered from several (#2463)", () => {
   const rows = [{ id: "line", kind: "sku" as const, skuId: "sku", label: "Actual line", qty: 3 }];
-  const source = (id: string, qty: number) => ({ id, sku_id: "sku", qty: -qty, package_type: "keg" as const, lot_id: null, location_id: "wh", lots: null, bins: null });
+  const source = (id: string, qty: number) => ({ id, sku_id: "sku", qty: -qty, qty_returnable: qty, package_type: "keg" as const, lot_id: null, location_id: "wh", lots: null, bins: null });
   const sent = (sources: ReturnType<typeof source>[], typed: Record<string, string>) => buildReturnLines(rows, { line: "1.5" }, sources, typed, "bin", "shipment")[0].sources;
   expect(sent([source("only", 3)], {})).toEqual([{ movementId: "only", binId: "bin", qty: 1.5 }]);
   const split = [source("a", 2), source("b", 1)];

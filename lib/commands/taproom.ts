@@ -9,9 +9,12 @@
 // keg_deposit_balances. Tap board writes
 // and durable physical counts are implemented below.
 import { z } from "zod";
+import type { QueryData } from "@supabase/supabase-js";
 import { isoDate, cents, completeRows, defineCommand, defineQuery, inChunks, PAGE_SIZE, unwrap, CommandError, type Ctx } from "./registry";
+import { historyInput, readHistory } from "./history";
 import { kegDepositRows, type DepositBalanceRow, type KegBalanceRow } from "@/lib/keg-deposits";
 import { KEG_SIZES, KEG_POOL_KINDS, KEG_EVENT_REASONS } from "@/lib/mgr/enums";
+import { trfNo } from "@/lib/mgr/doc-no";
 
 // The option arrays live in lib/mgr/enums.ts so a "use client" form can read
 // them without importing this module and registering every command in it.
@@ -117,17 +120,49 @@ defineQuery({
 });
 
 defineQuery({
-  name: "list_keg_events", description: "Keg event history, newest first, optionally for one pool or one customer",
-  input: z.object({ poolId: z.string().uuid().optional(), customerId: z.string().uuid().optional() }), roles: ROLES,
-  // Paged past PostgREST's 1000-row cap (#469); id breaks same-instant ties.
-  handler: (ctx, i) => completeRows("Keg history", start => {
+  name: "list_keg_events", description: "One page of keg event history, newest first by when each event happened, optionally for one pool or one customer; with the total, and the ID of every customer who has any keg event",
+  input: z.object({
+    poolId: z.string().uuid().optional(), customerId: z.string().uuid().optional(),
+    page: z.number().int().min(1).max(1_000_000).default(1).describe("The 1-based page to read"), limit: historyInput.limit,
+  }),
+  roles: ROLES,
+  handler: async (ctx, i) => {
     let q = ctx.db.from("keg_events")
-      .select("id, pool_id, keg_size, qty, reason, location_id, bin_id, customer_id, shipment_id, at, note", { count: "exact" })
-      .eq("brewery_id", ctx.breweryId).order("at", { ascending: false }).order("created_at", { ascending: false }).order("id", { ascending: false });
+      .select("id, pool_id, keg_size, qty, reason, location_id, bin_id, customer_id, shipment_id, at, note, created_at, locations(name), bins(name)", { count: "exact" })
+      .eq("brewery_id", ctx.breweryId).order("at", { ascending: false }).limit(i.limit);
     if (i.poolId) q = q.eq("pool_id", i.poolId);
     if (i.customerId) q = q.eq("customer_id", i.customerId);
-    return q.range(start, start + PAGE_SIZE - 1);
-  }),
+    const [page, balances] = await Promise.all([
+      readHistory<QueryData<typeof q>[number]>(q, { page: i.page, limit: i.limit }),
+      // One row for every customer, pool and size with an event, including a balance back at zero.
+      completeRows("Keg history customers", start => ctx.db.from("keg_customer_balances").select("customer_id", { count: "exact" })
+        .eq("brewery_id", ctx.breweryId).order("customer_id").order("pool_id").order("keg_size").range(start, start + PAGE_SIZE - 1)),
+    ]);
+    // UUID notes remain receipt lookup keys at rest, including for a rolled-back
+    // app. Resolve only this page's generated transfer notes through tenant RLS.
+    const receiptId = (row: typeof page.rows[number]) => {
+      if (row.reason !== "transferred_out" && row.reason !== "transferred_in") return null;
+      return /^transfer ([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$/.exec(row.note ?? "")?.[1] ?? null;
+    };
+    const ids = [...new Set(page.rows.map(receiptId).filter((id): id is string => id !== null))];
+    const transfers = await inChunks(ids, async chunk => (await unwrap(ctx.db.from("stock_transfers")
+      .select("id, transfer_no, received_at, stock_transfer_lines(keg_pool_id, keg_size, from_bin_id, to_bin_id)")
+      .eq("brewery_id", ctx.breweryId).in("id", chunk).limit(chunk.length))) ?? []);
+    const byId = new Map(transfers.map(transfer => [transfer.id, transfer]));
+    const rows = page.rows.map(row => {
+      const id = receiptId(row);
+      if (!id) return row;
+      const transfer = byId.get(id);
+      const receipt = transfer?.received_at === row.at && !row.customer_id && !row.shipment_id
+        && transfer.stock_transfer_lines.some(line => line.keg_pool_id === row.pool_id && line.keg_size === row.keg_size
+          && (row.reason === "transferred_out" ? line.from_bin_id : line.to_bin_id) === row.bin_id);
+      // An unavailable document must not turn a stored lookup key into a UUID
+      // on screen. Similar free-text notes do not match the reserved key form.
+      return { ...row, note: receipt ? `empty kegs ${trfNo(transfer.transfer_no)}` : "Stock transfer" };
+    });
+    // readHistory's cursor follows created_at, but this list is in order of `at`, so only pages are offered.
+    return { ...page, rows, nextCursor: null, customerIds: [...new Set(balances.map(row => row.customer_id))] };
+  },
 });
 
 // What one customer holds: net shipped − returned − lost per pool × size from
@@ -138,7 +173,8 @@ defineQuery({
 // customer are counted; a deposit held with no keg out is a row too.
 defineQuery({
   name: "get_customer_keg_balance", description: "Kegs a customer has out per pool and size, with the deposit held for them and whether the kegs on deposit disagree with the kegs out",
-  input: z.object({ customerId: z.string().uuid() }), roles: ROLES,
+  // Sales refunds deposits, so Return shows them these counts (#2750). The keg pages stay closed to Sales.
+  input: z.object({ customerId: z.string().uuid() }), roles: [...ROLES, "sales"],
   handler: async (ctx, i) => {
     const [kegs, deposits, pools, lost] = await Promise.all([
       completeRows("Customer keg balances", start => ctx.db.from("keg_customer_balances").select("customer_id, pool_id, keg_size, qty", { count: "exact" })
@@ -295,9 +331,16 @@ defineCommand({
     p_tap_number: i.tapNumber ?? null, p_opening_fill: i.incomingOpeningFill, p_request_id: e.requestId })),
 });
 defineQuery({
-  name: "list_open_taps", description: "All open intervals at one taproom, numbered first; frozen size, fill, safe SKU and brand labels, stock flag and opening actor ID/name/time. Missing actor names read staff. No POS yield or remaining-volume estimate",
+  name: "list_open_taps", description: "All open intervals at one taproom in tap number order, unnumbered last; frozen size, fill, safe SKU and brand labels, stock flag and opening actor ID/name/time. Missing actor names read staff. No POS yield or remaining-volume estimate",
   input: z.object({ locationId: z.string().uuid() }), roles: [...COUNT_ROLES],
-  handler: (ctx,i) => unwrap(ctx.db.rpc("list_open_taps", { p_brewery: ctx.breweryId, p_location: i.locationId })),
+  handler: async (ctx,i) => {
+    const taps = await unwrap(ctx.db.rpc("list_open_taps", { p_brewery: ctx.breweryId, p_location: i.locationId })) as unknown as { tap_number: string | null }[];
+    // The function sorts tap numbers as text: 1, 10, 2. Numbers go first, then old labels such as "abc", then kegs with neither.
+    const group = ({ tap_number }: { tap_number: string | null }) => tap_number === null ? 2 : /^\d/.test(tap_number) ? 0 : 1;
+    // Two kegs on one tap keep the function's order, oldest first.
+    return taps.toSorted((a, b) => group(a) - group(b)
+      || (a.tap_number ?? "").localeCompare(b.tap_number ?? "", undefined, { numeric: true }));
+  },
 });
 defineQuery({
   name: "list_tap_history", description: "The latest 50 closed intervals at one taproom with opening and closing actor IDs, names (staff when missing), times, frozen nominal size, fill and reason",

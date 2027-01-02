@@ -23,6 +23,7 @@
 // when no recipe starts from this one, Starts from is a pick (set_recipe_base)
 // over the recipes that start from no base (list_recipes with bases).
 import { redirect } from "next/navigation";
+import { KeptEntries } from "@/components/mgr/kept-entries";
 import { RecipeView } from "@/components/mgr/views/recipe";
 import { canRun } from "@/lib/commands/registry";
 import { RecipeEditor } from "./recipe-version-form";
@@ -91,7 +92,7 @@ export default async function RecipePage({ params, searchParams }: Props) {
   return (
     <>
     <RefreshOnReturn />
-    <RecipeEditor
+    <KeptEntries form="recipe" recordId={id}><RecipeEditor
       key={recipe.id}
       recipeId={recipe.id} title={model.title} backHref="/recipes"
       brandId={recipe.brand_id} brands={brands} canCreateBrand={canRun(ctx, "upsert_brand")} storedName={recipe.name} storedNote={recipe.note}
@@ -102,7 +103,7 @@ export default async function RecipePage({ params, searchParams }: Props) {
       initial={initial} baseVersionId={version?.id ?? null} baseVersion={version?.version ?? 0} loaded={loaded}
       materials={materials.map(toRecipeMaterial)} profiles={profiles.map(toWaterProfileOption)} unit={gravityUnit.effective}
       costs={toMaterialCosts(costs)} measurements={measurements}
-    />
-    </>
+     /></KeptEntries>
+     </>
   );
 }

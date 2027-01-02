@@ -9,9 +9,8 @@
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
-import { CommandForm, CommandFormFooter } from "@/components/mgr/command-form";
+import { DiscardChanges } from "@/components/mgr/discard-changes";
 import { RecordSheet } from "@/components/mgr/record-sheet";
-import { Button } from "@/components/ui/button";
 import { sheetHref } from "@/lib/mgr/order-sheet";
 import { rowLinkPrefetch } from "@/lib/mgr/row-link-prefetch";
 
@@ -82,11 +81,6 @@ export function AddressSheet({ param, title, children }: { param: string; title:
     <RecordSheet title={title} onClose={() => { if (unsaved()) askBefore(close, setDiscard); else close(); }}>
       <div className="contents" onClickCapture={onLink}>{children}</div>
     </RecordSheet>
-    <CommandForm open={discard !== null} onOpenChange={keepEditing} title="Discard changes?">
-      <CommandFormFooter>
-        <Button type="button" variant="ghost" onClick={keepEditing}>Keep editing</Button>
-        <Button type="button" variant="destructive" onClick={() => { keepEditing(); discard?.leave(); }}>Discard</Button>
-      </CommandFormFooter>
-    </CommandForm>
+    <DiscardChanges open={discard !== null} onKeep={keepEditing} onDiscard={() => { keepEditing(); discard?.leave(); }} />
   </>;
 }

@@ -1,4 +1,4 @@
-// lib/mgr/run-closed-view.ts — view-model for Run closed, and its small-heel Complete batch prompt.
+// Run closed: small-heel batch completion and separate empty-tank release prompts.
 import type { PackagingActualDraft, PackagingMaterialRecord } from "./packaging-actuals";
 import type { PackagingCloseFieldsModel } from "./close-packaging-run-view";
 import { batchLabel } from "./doc-no";
@@ -26,12 +26,22 @@ export function heelPrompt(occupancyId: string | null, occupancies: HeelOccupanc
   if (unfinishedRuns.some(run => tanks.some(o => o.occupancy_id === run.occupancy_id))) return null;
   const { batch_no, brand_name } = tanks[0];
   const label = batchLabel(batch_no, brand_name);
-  const names = tanks.map(o => o.vessel_name ?? "a tank").join(" and ");
-  const plural = tanks.length > 1;
+  const withBeer = tanks.filter(o => o.bbl > 0);
+  const holding = withBeer.length ? withBeer : tanks;
+  const names = holding.map(o => o.vessel_name ?? "a tank").join(" and ");
   return {
     batch: { id: batchId, label },
-    text: `${names} still ${plural ? "hold" : "holds"} ${bblExact(left, 3)} of ${label}. If that is only the heel, complete the batch to free the ${plural ? "tanks" : "tank"}. Completing writes what is left off as loss.`,
+    text: `${names} still ${holding.length > 1 ? "hold" : "holds"} ${bblExact(left, 3)} of ${label}. If that is only the heel, complete the batch to free the ${tanks.length > 1 ? "tanks" : "tank"}. Completing writes what is left off as loss.`,
   };
+}
+
+/** Free only this empty stay; completing its batch would also remove beer elsewhere. */
+export function emptyTankPrompt(occupancyId: string | null, occupancies: HeelOccupancy[], unfinishedRuns: { occupancy_id: string | null }[]) {
+  const source = occupancies.find(o => o.occupancy_id === occupancyId);
+  if (!source || source.bbl !== 0) return null;
+  if (!occupancies.some(o => o.batch_id === source.batch_id && o.bbl > 0)) return null;
+  if (unfinishedRuns.some(run => run.occupancy_id === occupancyId)) return null;
+  return source;
 }
 
 export type PackagingCountCorrectionRecord = {
@@ -54,7 +64,7 @@ export type RunClosedViewModel = {
   /** packaging_runs.closed_at, an instant printed as its day in timeZone. */
   closedAt: string;
   bblDrawn?: number | null;
-  /** heelPrompt's text: shown above the run's facts, beside the Complete batch slot. */
+  /** Tank-release or batch-completion guidance above the run's facts and actions. */
   heel?: string;
   lot?: { id: string; code: string; packaged_on: string; best_by: string | null } | null;
   outputs?: { sku_id: string; sku_name: string | null; qty_actual: number | null; bbl: number | null }[];

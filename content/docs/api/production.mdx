@@ -29,8 +29,15 @@ ranges:
 
 `process.batchBbl` is the optional batch size a version is written for. `get_recipe` returns it as
 `version.batch_bbl`, or `null`; it is never copied from the previous version. `list_recipes` returns the
-latest version's size as `batch_bbl`, or `null` when it has no size or saved version. Ingredient amounts stay
-per barrel in `perBblQty`. Send `water.mashGal`, `water.spargeGal`, `water.additions[].qty` and
+latest version's size as `batch_bbl`, or `null` when it has no size or saved version. For a batch total or pack
+count, send `ingredients[].basis` with `qty` in base units (up to four decimals) and the original `bbl`
+(up to three decimals). Set `perBblQty` to their quotient rounded to six places. Extra basis decimals
+or a mismatched rate return `400 invalid_input`. Keep that pair when resizing. `get_recipe` returns `basis` on
+each line, or `null` for a rate alone. Planning and brew day multiply the original amount by the target
+barrels, divide by the original barrels and round each line once to four places. Without a basis they
+multiply the rate by the target barrels instead.
+
+Send `water.mashGal`, `water.spargeGal`, `water.additions[].qty` and
 `process.preBoilBbl` as totals for that size. `create_recipe_version` stores the supplied totals.
 
 `get_brew_day_plan` returns the pinned recipe totals. For a planned batch, multiply them by
@@ -51,9 +58,10 @@ brewed, completed or cancelled batch. A planned batch cannot take a recipe that 
 gets the latest version of the recipe, even when `recipeVersionId` names an older one; the result's
 `recipe_version_id` is the version it got. When its recipe changes, its saved Prep pulls are deleted.
 
-`reschedule_batch` changes `planned_bbl` when you send `plannedBbl`. It refuses other barrels while the
-batch has a release that is not withdrawn, and it refuses to lower them below the barrels already
-confirmed on the batch, which stay after a release is withdrawn. New barrels clear the batch's
+`reschedule_batch` changes `planned_bbl` when you send `plannedBbl`; leave it out to keep the barrels. A
+changed `plannedBbl` is refused while the batch has a release that is not withdrawn, because that
+release's pool was set from the barrels. It is also refused below the barrels already confirmed on the
+batch, since their orders stay after a release is withdrawn. New barrels clear the batch's
 `wholesale_bbl`, so the next `release_sku` must send `wholesaleBbl` or a quantity for each line.
 
 ### Brew days
@@ -88,7 +96,8 @@ refused with `400 invalid_input`.
 - with `occupancyId`, it is before the day the tank took the beer.
 
 `record_batch_addition` takes the material from the fullest bin first, then from the next. It writes one
-addition for each bin and returns the first. It refuses a quantity above what all bins hold.
+addition for each bin it takes from, and returns the first, from the fullest bin. It refuses a quantity
+above what all bins hold.
 
 `record_batch_addition` refuses an `addedOn` day with `400 bad_request` when:
 
@@ -103,6 +112,13 @@ An earlier day times the addition at the end of that day.
 out and a positive balance can use `record_cellar_loss`. Send that tank's exact `bbl` as
 `confirmInTankBbl`. If it changed, read the tanks again and confirm the new amount. This records a
 transfer loss, not packaging or batch completion, and cannot be undone.
+
+`list_batch_transfers` lists the tank moves of one batch, newest first, for Admin and Brewer. Send the
+batch's `batchId`. A move between two of the batch's own tanks is listed once. Each row has `id`,
+`moved_on` (the brewery's day), `bbl` (the barrels that arrived), and `from` and `to`, each with
+`vessel_name`, `batch_id`, `batch_no` and `brand_name`. A batch that never moved has an empty list, and
+so does a batch outside the caller's brewery. Losses are not in the list; read them from `lossHistory`
+on `get_brew_day`. The call only reads, so a retry is safe.
 
 ### Complete a batch
 
@@ -471,7 +487,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `query` · admin, brewer
 
-Unfinished batches by planned date, soonest first for plans alone (open: false), newest first otherwise. Includes brand, recipe, current vessels and knockout_bbl (the sum of the latest revision of each brew turn, null without a brew record). For brewed, unclosed batches, readings adds each open occupancy's latest reading, its last two gravity readings (recent_gravity, newest first), the gravity its ABV so far is measured to (current_gravity: its own newest gravity reading, or, when it has none, the batch's newest from before beer last came into the occupancy, preferring one taken in the occupancy it came from; null otherwise), and the batch's first gravity reading (og_reading, null when it has none). Use list_batch_history for completed or cancelled batches.
+The production schedule: unfinished batches by planned date, soonest first for plans alone (open: false), newest first otherwise. Includes brand, recipe, current vessels and knockout_bbl (the sum of the latest revision of each brew turn, null without a brew record). For brewed, unclosed batches, readings adds each open occupancy's latest reading, its last two gravity readings (recent_gravity, newest first), the gravity its ABV so far is measured to (current_gravity: its own newest gravity reading, or, when it has none, the batch's newest from before beer last came into the occupancy, preferring one taken in the occupancy it came from; null otherwise), and the batch's first gravity reading (og_reading, null when it has none). Use list_batch_history for completed or cancelled batches.
 
 | Field | Type | Required |
 | --- | --- | --- |
@@ -652,7 +668,7 @@ Log one timestamped fermentation reading against an open occupancy, a brewed bat
 
 | Field | Type | Required |
 | --- | --- | --- |
-| `at` | string | yes |
+| `at` | timestamp (ISO 8601) | yes |
 | `occupancyId` | uuid | no |
 | `batchId` | uuid | no |
 | `tempF` | number | no |

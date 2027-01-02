@@ -5,7 +5,7 @@ import { membershipWorkflow } from "@/lib/mgr/administration-workflow";
 export type EntryViewModel = {
   title: string;
   inputs: string[];
-  field?: { label: string; value: string };
+  fields?: { label: string; value: string }[];
   primary: string;
   pendingLabel?: string;
   secondary?: string;
@@ -42,14 +42,20 @@ export const portalSignInModel: EntryViewModel = {
   switchLink: { label: "Brewery staff? Sign in to MGR", description: "Order beer and check invoices." },
 };
 
-export function toAcceptInviteViewProps(breweryName: string, roles: readonly string[]): EntryViewModel {
-  return { title: `Join ${breweryName}`, inputs: ["Your name", "Choose a password"], field: { label: "Role", value: roles.map(sentenceCase).join(", ") }, primary: `Join ${breweryName}` };
+/** The page an emailed invitation opens. It names no brewery or role: MGR knows them only once the code is used. */
+export const openInviteModel: EntryViewModel = {
+  title: "You're invited to MGR", inputs: [], primary: "Accept invitation", pendingLabel: "Accepting…",
+};
+
+/** `email` tells people who share a browser whose invitation this is. */
+export function toAcceptInviteViewProps(breweryName: string, roles: readonly string[], email: string | null): EntryViewModel {
+  return { title: `Join ${breweryName}`, inputs: ["Your name", "Choose a password"], fields: [{ label: "Joining as", value: email ?? "" }, { label: "Role", value: roles.map(sentenceCase).join(", ") }], primary: `Join ${breweryName}` };
 }
 
 export const expiredInviteModel: EntryViewModel = {
   title: "Invite expired", inputs: [], primary: "Reset password", secondary: "Back to sign in",
   note: "This invite is no longer valid.",
-  info: "Sign in or reset your password. Contact the brewery if access is still missing.",
+  info: "Try the link in your newest invitation email again. If it still fails, select Reset password to choose a password, or sign in if you have one. Contact the brewery if access is still missing.",
 };
 
 export const resetPasswordModel: EntryViewModel = {
@@ -106,7 +112,7 @@ export function toSetPasswordViewProps(account: string, error?: string, recovery
   return {
     title: "Change password",
     inputs: [...(recovery ? [] : ["Current password"]), "Choose a password", "Confirm new password"],
-    field: { label: "Account", value: account }, primary: "Save password", secondary: "Back to MGR",
+    fields: [{ label: "Account", value: account }], primary: "Save password", secondary: "Back to MGR",
     passwordRules: "Use at least 8 characters and choose a password different from your current one.",
     info: recovery ? "Your reset link verified this account. Choose and confirm your new password." : undefined,
     link: { label: "Need a reset link?" },

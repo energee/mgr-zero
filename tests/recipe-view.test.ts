@@ -5,7 +5,7 @@
 // (toRecipePageModel), the earlier copies batches brewed (recipeHistory) and
 // why a prediction is missing (gravityBlockerText, noMashText), a line's batch
 // amount in packs at the recipe's batch size with its whole-pack rounding
-// (ingredientPack, batchTotalText, packRounding), each mash line's share of the
+// (ingredientPack, batchTotal, packRounding), each mash line's share of the
 // grain bill (gristShares), the draft's IBU
 // preview (draftIbu), the headline figures (figureStrip), the offer to Refresh
 // from Materials (materialsNowGive), a line's cells (ingredientCells) and the
@@ -21,7 +21,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { RecipeView } from "@/components/mgr/views/recipe";
 import { RecipeNumbersView } from "@/components/mgr/views/recipe-numbers";
 import { describe, expect, it } from "vitest";
-import { basePickOptions, batchTotalText, draftBlocker, draftIbu, figureStrip, gravityBlockerText, gristKey, gristShares, ingredientCells, ingredientPack, loadedNotice, materialsNowGive, movedBatchesText, noMashText, packRounding, RECIPE_NUMBERS, recipeHistory, recipePageTitle, resizeRecipe, storedRecipeNote, toRecipePageModel, versionInput, versionNumbers, versionToDraft, waterFacts, type RecipeDraft, type RecipeFigures, type RecipeIngredientView, type RecipeOutcome, type RecipePack, type RecipeSnapshot } from "@/lib/mgr/recipe-view";
+import { basePickOptions, batchTotal, draftBlocker, draftIbu, figureStrip, gravityBlockerText, gristKey, gristShares, ingredientCells, ingredientPack, loadedNotice, materialsNowGive, movedBatchesText, noMashText, packRounding, RECIPE_NUMBERS, recipeHistory, recipePageTitle, resizeRecipe, storedRecipeNote, toRecipePageModel, versionInput, versionNumbers, versionToDraft, waterFacts, type RecipeDraft, type RecipeFigures, type RecipeIngredientView, type RecipeOutcome, type RecipePack, type RecipeSnapshot } from "@/lib/mgr/recipe-view";
 import { ibuText } from "@/lib/recipe-ibu";
 import type { IngredientLine, MashStep } from "@/lib/mgr/recipe-process-view";
 import { sgToPlato } from "@/lib/recipe-gravity";
@@ -700,30 +700,30 @@ describe("batch amounts in packs", () => {
   const malt: RecipePack = { perBbl: 10, factor: 50, unit: "lb", packName: null };
   const bagged: RecipePack = { perBbl: 57.5, factor: 55, unit: "lb", packName: "bag" };
   it("reads a line's amount at the batch size as a count of packs when it is whole packs", () => {
-    expect(batchTotalText(bagged, 22)).toBe("23 bags");
-    expect(batchTotalText({ ...bagged, perBbl: 2.5 }, 22)).toBe("1 bag");
+    expect(batchTotal(bagged, 22).amount).toBe("23 bags");
+    expect(batchTotal({ ...bagged, perBbl: 2.5 }, 22).amount).toBe("1 bag");
     // No pack word: the count of the pack size, as before.
-    expect(batchTotalText({ ...malt, perBbl: 2.5, factor: 55 }, 22)).toBe("1 × 55 lb");
+    expect(batchTotal({ ...malt, perBbl: 2.5, factor: 55 }, 22).amount).toBe("1 × 55 lb");
   });
   it("stays in base units when the amount is not whole packs, is under one pack, or the material has no pack", () => {
-    expect(batchTotalText(malt, 22)).toBe("220 lb");
-    expect(batchTotalText({ ...bagged, perBbl: 44 }, 22)).toBe("968 lb");
-    expect(batchTotalText({ ...malt, factor: 1 }, 22)).toBe("220 lb");
-    expect(batchTotalText({ perBbl: 0.4, factor: 44, unit: "lb", packName: null }, 22)).toBe("8.8 lb");
+    expect(batchTotal(malt, 22).amount).toBe("220 lb");
+    expect(batchTotal({ ...bagged, perBbl: 44 }, 22).amount).toBe("968 lb");
+    expect(batchTotal({ ...malt, factor: 1 }, 22).amount).toBe("220 lb");
+    expect(batchTotal({ perBbl: 0.4, factor: 44, unit: "lb", packName: null }, 22).amount).toBe("8.8 lb");
   });
   it("totals exactly to the stored 4 decimals, so 9.090909 lb/bbl at 22 bbl is 200 lb", () => {
-    expect(batchTotalText({ ...malt, perBbl: 9.090909 }, 22)).toBe("4 × 50 lb");
+    expect(batchTotal({ ...malt, perBbl: 9.090909 }, 22).amount).toBe("4 × 50 lb");
   });
   it("offers rounding down and up to whole packs, each as a per-bbl amount to 6 decimals", () => {
     expect(packRounding(malt, 22)).toEqual({ whole: false, choices: [
-      { label: "Round to 4 × 50 lb", perBbl: 9.090909 },
-      { label: "Round to 5 × 50 lb", perBbl: 11.363636 },
+      { label: "Round to 4 × 50 lb", perBbl: 9.090909, basis: { qty: 200, bbl: 22 } },
+      { label: "Round to 5 × 50 lb", perBbl: 11.363636, basis: { qty: 250, bbl: 22 } },
     ] });
   });
   it("names a Round choice as the line will read once chosen, with the pack word when the material has one", () => {
     expect(packRounding({ ...bagged, perBbl: 44 }, 22)).toEqual({ whole: false, choices: [
-      { label: "Round to 17 bags", perBbl: 42.5 },
-      { label: "Round to 18 bags", perBbl: 45 },
+      { label: "Round to 17 bags", perBbl: 42.5, basis: { qty: 935, bbl: 22 } },
+      { label: "Round to 18 bags", perBbl: 45, basis: { qty: 990, bbl: 22 } },
     ] });
   });
   it("offers no rounding under one whole pack: part of a 44 lb box stays what it is", () => {
@@ -731,15 +731,16 @@ describe("batch amounts in packs", () => {
     expect(packRounding({ perBbl: 0.4, factor: 44, unit: "lb", packName: "box" }, 22)).toEqual({ whole: false, choices: [] });
     // 0.253 lb of a 0.25 lb bottle is one bottle and a little loose: from one pack up, Round is offered down and up.
     expect(packRounding({ perBbl: 0.0115, factor: 0.25, unit: "lb", packName: "bottle" }, 22)).toEqual({ whole: false, choices: [
-      { label: "Round to 1 bottle", perBbl: 0.011364 },
-      { label: "Round to 2 bottles", perBbl: 0.022727 },
+      { label: "Round to 1 bottle", perBbl: 0.011364, basis: { qty: 0.25, bbl: 22 } },
+      { label: "Round to 2 bottles", perBbl: 0.022727, basis: { qty: 0.5, bbl: 22 } },
     ] });
   });
   it("says whole packs, with nothing to offer, when the total already is", () => {
     expect(packRounding({ ...malt, perBbl: 9.090909 }, 22)).toEqual({ whole: true, choices: [] });
     // A material counted in "each" rounds to whole pieces once it has a pack word; without one it has no pack.
     expect(packRounding({ perBbl: 0.0455, factor: 1, unit: "each", packName: "pitch" }, 22)).toEqual({ whole: false, choices: [
-      { label: "Round to 1 pitch", perBbl: 0.045455 }, { label: "Round to 2 pitches", perBbl: 0.090909 },
+      { label: "Round to 1 pitch", perBbl: 0.045455, basis: { qty: 1, bbl: 22 } },
+      { label: "Round to 2 pitches", perBbl: 0.090909, basis: { qty: 2, bbl: 22 } },
     ] });
     expect(packRounding({ perBbl: 0.0455, factor: 1, unit: "each", packName: null }, 22)).toBeNull();
     expect(packRounding(bagged, 22)).toEqual({ whole: true, choices: [] });
@@ -747,10 +748,11 @@ describe("batch amounts in packs", () => {
   it("offers nothing for a material with no pack", () => {
     expect(packRounding({ ...malt, factor: 1 }, 22)).toBeNull();
   });
-  it("shows the real total a rounded per-bbl amount gives, even a hair off whole packs", () => {
-    const [down] = packRounding({ perBbl: 0.02, factor: 50, unit: "lb", packName: null }, 3000)!.choices;
-    expect(down).toEqual({ label: "Round to 1 × 50 lb", perBbl: 0.016667 });
-    expect(batchTotalText({ perBbl: down.perBbl, factor: 50, unit: "lb", packName: null }, 3000)).toBe("50.001 lb");
+  it("keeps a Round choice whole even at 3000 bbl", () => {
+    const pack = { perBbl: 0.02, factor: 50, unit: "lb", packName: null };
+    const [down] = packRounding(pack, 3000)!.choices;
+    expect(batchTotal({ ...pack, ...down }, 3000)).toEqual({ qty: 50, amount: "1 × 50 lb" });
+    expect(packRounding({ ...pack, ...down }, 3000)?.whole).toBe(true);
   });
   it("draws each line's batch amount only once the recipe has a batch size, and Round only on the editor", () => {
     const row: RecipeIngredientView = { key: "i1", title: "2-row", ...ingredientCells("mash", null, 10, "lb"), pack: malt };

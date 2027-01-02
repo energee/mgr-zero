@@ -729,6 +729,42 @@ describe("QuickBooks current invoice state", () => {
     expect(await started("open")).toHaveLength(1);
   });
 
+  // #2718: credit memos and invoices closed by credit used to be read by every sync for good.
+  it("reads only what is still open or was closed in the last 90 days, however long the history", async () => {
+    const f = await stateFixture();
+    /** Pushes `count` more documents, leaves them as `state` says, and moves the day they closed back `daysAgo`. */
+    const pushed = (count: number, kind: "invoice" | "credit_memo", daysAgo: number, state: string) => sql(`
+      create temp table added as select gen_random_uuid() id from generate_series(1,${count});
+      insert into invoices(id,brewery_id,customer_id,kind) select id,'${f.brewery.id}','${f.customer.customerId}','${kind}' from added;
+      insert into qbo_pushes(brewery_id,invoice_id,connection_id,realm_id,entity_type,provider_request_id,request_body,local_snapshot,attempt_reason,status,qbo_entity_id,response,finished_at)
+        select '${f.brewery.id}',id,'${f.connection.id}','${f.connection.realm_id}','${kind === "invoice" ? "Invoice" : "CreditMemo"}',gen_random_uuid(),'{}','{}','initial','pushed',id::text,'{}',now() from added;
+      update invoices i set qbo_invoice_id=i.id::text,qbo_sync_status='pushed',qbo_remote_state='live',${state} from added where added.id=i.id;
+      update invoices i set qbo_settled_at=qbo_settled_at - interval '${daysAgo} days' from added where added.id=i.id;
+      select id from added`, true);
+    pushed(30, "credit_memo", 100, "qbo_balance_cents=null");
+    pushed(10, "invoice", 100, "qbo_balance_cents=0");
+    const reopened = pushed(1, "invoice", 100, "qbo_balance_cents=0");
+    sql(`update invoices set qbo_balance_cents=500 where id='${reopened[0]}'`, true);
+    const read = [
+      f.invoice.id, ...reopened,
+      ...pushed(2, "credit_memo", 10, "qbo_balance_cents=null"),
+      ...pushed(1, "invoice", 10, "qbo_balance_cents=0"),
+      ...pushed(2, "invoice", 400, "qbo_balance_cents=2500"),
+      // QuickBooks gave no balance, so MGR cannot say it is closed, whatever paid_at still holds.
+      ...pushed(1, "invoice", 400, "qbo_balance_cents=null"),
+      ...pushed(1, "invoice", 400, "qbo_balance_cents=null,paid_at=now()"),
+    ];
+    const requests: string[] = [];
+    const client = new QboOAuthClient(config, async input => {
+      const [entity, id] = new URL(String(input)).pathname.split("/").slice(-2);
+      requests.push(id === "remote-invoice" ? f.invoice.id : id);
+      const document = { Id: id, SyncToken: "1", TotalAmt: 100 };
+      return Response.json(entity === "invoice" ? { Invoice: { ...document, Balance: 100 } } : { CreditMemo: { ...document, RemainingCredit: 100 } });
+    });
+    expect(await syncQboInvoices(f.ctx, crypto.randomUUID(), client)).toMatchObject({ synced: read.length });
+    expect(requests.sort()).toEqual(read.sort());
+  });
+
   // The settled time follows what each sync observed: set when it becomes paid,
   // voided or deleted, kept while a later sync rewrites the same settled state,
   // cleared when it reopens.
@@ -913,11 +949,11 @@ describe("who owns an invoice balance", () => {
   });
 });
 
-it("shows the account email beside an editable QuickBooks sync operator name", async () => {
+it.each(["full_name", "name"])("shows the account email beside an editable QuickBooks sync operator %s", async (nameKey) => {
   const f = await stateFixture();
   const requestId = crypto.randomUUID();
   const account = await admin.auth.admin.getUserById(f.ctx.userId);
-  expect((await f.ctx.db.auth.updateUser({ data: { full_name: "Owner (Admin)" } })).error).toBeNull();
+  expect((await f.ctx.db.auth.updateUser({ data: { [nameKey]: "Owner (Admin)" } })).error).toBeNull();
   await beginQboInvoiceSync(f.ctx, requestId);
   const email = account.data.user!.email!;
   const latest = await runCommand("get_qbo_sync_status", {}, f.ctx) as { latest: { operator: string } };

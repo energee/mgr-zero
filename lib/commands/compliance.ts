@@ -179,6 +179,8 @@ export type FormFigure = "beerProduced" | "returnedToBrewery" | "countOverage" |
 export type Report = {
   figures: { stateTransactions?: StateTransaction[]; jurisdiction: string; periodStart: string; periodEnd: string; lines: ReportLine[]; removals: Record<string, number>; cellarRemovals: Record<string, number>; byState: Record<string, number>; packaged: number; inProcess: number; inProcessAsOf?: string; balances: boolean } & Partial<Record<FormFigure, number>>;
   warnings: string[];
+  /** Names these exact figures for file_compliance_report's expectedVersion; a filed snapshot shown again has none. */
+  version?: string;
 };
 
 /** One row the report counts. `line` is its key in the report's figures (packaged, a form figure, or a key of removals);
@@ -235,6 +237,8 @@ export type LossAllocation = {
  * Non-completion losses post while the batch is open (closed_at null). */
 export type LossReview = {
   adjustment_id: string; batch_id: string; batch_no: number; closed_at: string | null; kind: "completion" | "transfer";
+  /** The day the loss counts on, and the tank it left. */
+  lost_on: string; vessel: string;
   original_bbl: string; recovered_bbl?: string; remaining_bbl: string; allocations: LossAllocation[];
 };
 
@@ -274,7 +278,12 @@ defineCommand({
 
 export type ReportingBasisCorrection = { id: string; old_basis: string | null; new_basis: string | null; corrected_by: string; corrected_at: string; reason: string };
 export type BasisAmendment = { filing_id: string; correction_id: string; old_figures: Report["figures"]; new_figures: Report["figures"]; correction: ReportingBasisCorrection };
-export type Filing = { id: string; jurisdiction: string; period_start: string; period_end: string; figures: Report["figures"]; filed_at: string | null; filed_by: string | null; note: string | null; created_at: string; needs_amendment?: boolean; basis_amendments?: BasisAmendment[] };
+/** What every filing read returns about a filing, besides its figures. */
+export type FilingRecord = { id: string; jurisdiction: string; period_start: string; period_end: string; filed_at: string | null; filed_by: string | null; note: string | null; created_at: string; needs_amendment?: boolean; basis_amendments?: Pick<BasisAmendment, "filing_id" | "correction_id" | "correction">[] };
+/** One filing in a list: its taxpaid barrels in place of the snapshot; null when nothing was taxpaid. */
+export type FilingSummary = FilingRecord & { taxable_bbl: number | null };
+/** One filing with the figures as filed, and those of each basis correction since. */
+export type Filing = Omit<FilingRecord, "basis_amendments"> & { figures: Report["figures"]; basis_amendments?: BasisAmendment[] };
 
 defineCommand({
   name: "correct_reporting_basis",
@@ -301,14 +310,21 @@ defineCommand({
   compensation: "Cannot be undone; a filed report is corrected by amending it outside MGR.",
   roles: [...ROLES],
   // A partial TTB range would claim days of a real period and block its filing (#486).
-  input: period.extend({ note: z.string().optional() }).refine(
+  input: period.extend({
+    note: z.string().optional(),
+    expectedVersion: z.string().optional().describe("version from generate_compliance_report; refused when the period's figures have changed since"),
+  }).refine(
     (i) => i.jurisdiction !== "TTB" || periodKey(i.periodStart, i.periodEnd) !== null,
     { message: "a TTB filing covers one calendar month, quarter, or year", path: ["periodEnd"] },
   ),
   handler: (ctx, i, execution) => unwrap(ctx.db.rpc("file_compliance_report", {
     p_brewery: ctx.breweryId, p_jurisdiction: i.jurisdiction, p_start: i.periodStart, p_end: i.periodEnd, p_note: i.note ?? null, p_request_id: execution.requestId,
+    p_expected_version: i.expectedVersion,
   })),
 });
+
+const FULL_FILING: string = "*, basis_amendments:report_basis_amendments(*, correction:reporting_basis_corrections(*))";
+const FILING_SUMMARY: string = "id, jurisdiction, period_start, period_end, filed_at, filed_by, note, created_at, taxable_bbl:figures->removals->taxable, basis_amendments:report_basis_amendments(filing_id, correction_id, correction:reporting_basis_corrections(*))";
 
 const CADENCES: Cadence[] = ["month", "quarter", "year"];
 
@@ -320,14 +336,16 @@ async function todayAndBooksOpened(ctx: Ctx) {
 }
 
 defineQuery({
-  name: "list_compliance_reports", description: "Filed snapshots, newest period first, optionally one jurisdiction and exact period, or all snapshots overlapping a complete period when overlapping is true, plus the brewery's today and books-opened date; which recent periods hold activity is list_compliance_active_periods",
+  name: "list_compliance_reports", description: "Filed snapshots, newest period first, optionally one jurisdiction and exact period, or all snapshots overlapping a complete period when overlapping is true, plus the brewery's today and books-opened date; only one exact period (periodStart and periodEnd without overlapping) returns its figures, every other list returns taxable_bbl instead; activity for displayed periods is list_compliance_active_periods",
   roles: [...ROLES], input: period.partial().extend({
     overlapping: z.boolean().optional().describe("Return snapshots sharing any day with periodStart through periodEnd; requires both dates"),
   }).refine(i => !i.overlapping || Boolean(i.periodStart && i.periodEnd), {
     message: "overlapping snapshots require both period dates", path: ["overlapping"],
   }),
   handler: async (ctx, i) => {
-    let q = ctx.db.from("report_filings").select("*, basis_amendments:report_basis_amendments(*, correction:reporting_basis_corrections(*))")
+    // A snapshot holds every transaction of its period, so a list of filings leaves the snapshots in the database (#2711).
+    const onePeriod = i.periodStart && i.periodEnd && !i.overlapping;
+    let q = ctx.db.from("report_filings").select(onePeriod ? FULL_FILING : FILING_SUMMARY)
       .eq("brewery_id", ctx.breweryId).order("period_start", { ascending: false }).order("jurisdiction");
     if (i.jurisdiction) q = q.eq("jurisdiction", i.jurisdiction);
     if (i.overlapping) {
@@ -336,7 +354,7 @@ defineQuery({
       if (i.periodStart) q = q.eq("period_start", i.periodStart);
       if (i.periodEnd) q = q.eq("period_end", i.periodEnd);
     }
-    const [filings, dates] = await Promise.all([rows<Filing>(q), todayAndBooksOpened(ctx)]);
+    const [filings, dates] = await Promise.all([rows<FilingSummary | Filing>(q), todayAndBooksOpened(ctx)]);
     return {
       filings: filings.map(filing => {
         const affected = (filing.basis_amendments ?? []).sort((a, b) => b.correction.corrected_at.localeCompare(a.correction.corrected_at));
@@ -350,17 +368,23 @@ defineQuery({
 // Its own query because the activity scan is the slowest compliance read, and
 // only the Compliance list needs it; Settings and a period page do not (#1491).
 defineQuery({
-  name: "list_compliance_active_periods", description: "The keys of the recent month, quarter and year periods holding any row the period report reads (a finished-goods movement, cellar removal or invoice line); a recent period not listed has no activity",
-  roles: [...ROLES], input: z.object({}),
-  handler: async (ctx) => {
+  name: "list_compliance_active_periods", description: "The keys of the requested month, quarter and year periods holding any row the period report reads (a finished-goods movement, brew turn, cellar removal or invoice line); an inspected period not listed has no activity. Omit periods to inspect recent periods of every cadence",
+  roles: [...ROLES], input: z.object({
+    periods: z.array(z.string().refine(key => periodRange(key) !== null, "Use a calendar month, quarter or year key")).optional()
+      .describe("The displayed period keys to inspect, including older unfiled periods; an empty list scans nothing"),
+  }),
+  handler: async (ctx, i) => {
     const { today, booksOpenedOn } = await todayAndBooksOpened(ctx);
-    // The periods the Compliance list shows (#1209); a period is active when one of its months holds report activity.
-    const recent = CADENCES.flatMap((cadence) => recentPeriods(today, cadence, booksOpenedOn)).map((key) => ({ key, ...periodRange(key)! }));
+    const keys = i.periods ?? CADENCES.flatMap((cadence) => recentPeriods(today, cadence, booksOpenedOn));
+    const periods = [...new Set(keys)].map((key) => ({ key, ...periodRange(key)! })).filter(p => p.periodStart <= today);
+    if (periods.length === 0) return [];
+    const start = periods.reduce((day, p) => p.periodStart < day ? p.periodStart : day, today);
+    const end = periods.reduce((day, p) => p.periodEnd > day ? p.periodEnd : day, periods[0].periodEnd);
     // The function returns '{}', never null, for a range with no activity.
-    const months = recent.length === 0 ? [] : await unwrap(ctx.db.rpc("list_compliance_active_months", {
-      p_brewery: ctx.breweryId, p_start: recent.map((p) => p.periodStart).sort()[0], p_end: today,
+    const months = await unwrap(ctx.db.rpc("list_compliance_active_months", {
+      p_brewery: ctx.breweryId, p_start: start, p_end: end < today ? end : today,
     })) as string[];
-    return recent.filter((p) => months.some((m) => m >= p.periodStart && m <= p.periodEnd)).map((p) => p.key);
+    return periods.filter((p) => months.some((m) => m >= p.periodStart && m <= p.periodEnd)).map((p) => p.key);
   },
 });
 
@@ -448,7 +472,7 @@ defineQuery({
 
 defineQuery({
   name: "trace_material_lot",
-  description: "One ingredient or packaging-material lot: effective consumption in batches and runs, finished lots with beer names through recorded blend lineage, actual shipment recipients with dated SKU shipments and linked returns, and remaining recorded material; corrections reverse prior usage. Brewery-wide pending brew turns flag unknown use without assigning this material lot or inferring recipients",
+  description: "One ingredient or packaging-material lot: effective consumption in batches and runs, every affected tank through splits and time-specific transfers (including emptied tanks awaiting packaging counts), finished lots with beer names through recorded blend lineage, actual shipment recipients with dated SKU shipments and linked returns, and remaining recorded material; corrections reverse prior usage. Brewery-wide pending brew turns flag unknown use without assigning this material lot or inferring recipients",
   roles: [...ROLES],
   input: z.object({ materialLotId: z.string().uuid() }),
   handler: async (ctx, input) => {

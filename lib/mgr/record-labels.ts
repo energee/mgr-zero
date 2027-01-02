@@ -7,6 +7,7 @@
 import { formatDate, formatDateTime } from "@/lib/date-format";
 import { lineLabel, type BrandedSku } from "@/lib/mgr/brand-lines";
 import { batNo, docNo, poNo, runNo, trfNo } from "@/lib/mgr/doc-no";
+import { invoiceTitle } from "@/lib/mgr/invoice-view";
 import { recipeTitle, sentenceCase, type TitledRecipe } from "@/lib/mgr/labels";
 import { money } from "@/lib/mgr/money";
 import { formatVesselReading, type VesselReading } from "@/lib/mgr/vessel-detail-view";
@@ -27,8 +28,8 @@ const skuName = (row: Row) => row.skus ? lineLabel(row.skus as BrandedSku).name 
 // A parent document's columns and name, shared by its own kind and by the rows on it.
 const ORDER = "order_no, customers(name)";
 const orderName = (row: Row) => `${docNo("ORD", row.order_no as number, "Order")} · ${(row.customers as { name: string } | null)?.name ?? "transfer"}`;
-const INVOICE = "invoice_no, customers(name)";
-const invoiceName = (row: Row) => `${docNo("INV", row.invoice_no as number, "Invoice")} · ${name(row.customers)}`;
+const INVOICE = "kind, invoice_no, customers(name)";
+const invoiceName = (row: Row) => `${invoiceTitle(row as Parameters<typeof invoiceTitle>[0])} · ${name(row.customers)}`;
 const PO = "po_no, vendors(name)";
 const poName = (row: Row) => `${poNo(row.po_no as number)} · ${name(row.vendors)}`;
 const BATCH = "batch_no, brands!batches_intended_brand_id_brewery_id_fkey(name)";
@@ -41,9 +42,11 @@ const transferName = (row: Row) => `${trfNo(row.transfer_no as number)} · ${nam
 const RECIPE = "name, brand:brands(name, alias)";
 const recipeName = (row: Row) => recipeTitle(row as TitledRecipe);
 const recipeVersionName = (row: Row) => `${recipeName(row.recipes as Row)} v${row.version}`;
-// A label has no brewery to ask for its time zone or gravity unit, so a reading shows UTC and °P.
-const READING = `id, at, temp_f, gravity_plato, ph, note, batches(${BATCH})`;
-const readingName = (row: Row) => `${formatDateTime(row.at as string, "UTC")} UTC: ${formatVesselReading(row as VesselReading, "plato")} on ${batchName(row.batches as Row)}`;
+const READING = `id, at, temp_f, gravity_plato, ph, note, breweries(timezone), batches(${BATCH})`;
+const readingName = (row: Row) => {
+  const { timezone } = row.breweries as { timezone: string };
+  return `${formatDateTime(row.at as string, timezone)}: ${formatVesselReading(row as VesselReading, "plato")} on ${batchName(row.batches as Row)}`;
+};
 const countName = (row: Row) => `count at ${name(row.locations)} on ${date(row.counted_on)}`;
 
 export const RECORD_LABELS = {
@@ -53,7 +56,7 @@ export const RECORD_LABELS = {
   material_lot: { table: "material_lots", select: "id,lot_code,materials(name)", label: row => row.lot_code as string },
   lot: { table: "lots", select: "id, code, packaged_on, brands(name)", label: row => row.code as string },
   order: { table: "orders", select: `id, status, ${ORDER}`, label: orderName },
-  invoice: { table: "invoices", select: `id, kind, ${INVOICE}`, label: invoiceName },
+  invoice: { table: "invoices", select: `id, ${INVOICE}`, label: invoiceName },
   po: { table: "purchase_orders", select: `id, status, ${PO}`, label: poName },
   batch: { table: "batches", select: `id, planned_on, ${BATCH}`, label: batchName },
   packaging_run: { table: "packaging_runs", select: `id, planned_on, ${RUN}`, label: runName },
@@ -83,7 +86,7 @@ export const RECORD_LABELS = {
   // Lines and other rows that live on a document.
   order_line: { table: "order_lines", select: `id, skus(${SKU}), orders(${ORDER})`, label: row => `${skuName(row)} on ${orderName(row.orders as Row)}` },
   invoice_line: { table: "invoice_lines", select: `id, description, invoices(${INVOICE})`, label: row => `${row.description} on ${invoiceName(row.invoices as Row)}` },
-  po_line: { table: "purchase_order_lines", select: `id, materials(name), purchase_orders(${PO})`, label: row => `${name(row.materials)} on ${poName(row.purchase_orders as Row)}` },
+  po_line: { table: "purchase_order_lines", select: `id, materials(name, purchase_uom), purchase_orders(${PO})`, label: row => `${name(row.materials)} on ${poName(row.purchase_orders as Row)}` },
   stock_transfer_line: {
     table: "stock_transfer_lines", select: `id, skus(${SKU}), materials(name), keg_pools(name), stock_transfers(${TRANSFER})`,
     label: row => `${skuName(row) || name(row.materials) || name(row.keg_pools)} on ${transferName(row.stock_transfers as Row)}`,

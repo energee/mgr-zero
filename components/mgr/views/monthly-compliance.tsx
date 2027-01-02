@@ -46,8 +46,12 @@ export function MonthlyComplianceView({ model, lossAction, fileAction, transacti
   let figuresStatus = model.balances ? "Live figures" : "Blocking warnings";
   if (model.filing) {
     figuresStatus = model.filing.date ? `Filed ${model.filing.date}` : "Filed";
-    record = E.status(model.filing.date ? `Snapshot saved ${model.filing.date}` : "Snapshot saved", "ok");
-  } else if (model.periodStatus !== "Past") {
+    record = <>
+      {E.status(model.filing.date ? `Snapshot saved ${model.filing.date}` : "Snapshot saved", "ok")}
+      {model.filing.by ? E.fld("Recorded by", <span className="wrap-anywhere">{model.filing.by}</span>) : null}
+      {model.filing.note ? E.fld("Note", <span className="wrap-anywhere">{model.filing.note}</span>) : null}
+    </>;
+  } else if (model.periodStatus !== "Past" && !model.alreadyCovered) {
     record = E.status(`You can record the filing after ${model.title} ends`, "w");
   } else {
     record = fileAction !== undefined ? fileAction : <FileSnapshotForm reason={model.fileReason} />;
@@ -81,6 +85,7 @@ export function MonthlyComplianceView({ model, lossAction, fileAction, transacti
     {E.row("3 · Record the filing", "", model.filing && E.status(model.filing.state === "needs_amendment" ? "Needs amendment" : "Done", model.filing.state === "needs_amendment" ? "w" : "ok"))}
     {E.info(model.filing
       ? "MGR does not file with TTB or the state. This snapshot records the figures as filed."
+      : model.alreadyCovered ? "MGR does not file with TTB or the state."
       : "MGR does not file with TTB or the state. File your report there yourself, for example on Pay.gov, then record the filing here. The saved snapshot keeps these figures as filed.")}
     {record}
   </>;

@@ -12,6 +12,9 @@ import { DB, admin, allowFractionalOrders, channelId, ins, makeBrewery, makeStaf
 import { runCommand, type StaffRole } from "@/lib/commands/registry";
 import type { TodayItem } from "@/lib/commands/today";
 import type { WorkRow } from "@/lib/commands/landings";
+import { orderSummary, type OrderSnapshot } from "@/lib/mgr/order-view";
+import { toTodayViewProps } from "@/lib/mgr/today-view";
+import { workFromQuery } from "@/lib/mgr/work-view";
 import "@/lib/commands/all";
 
 let b: { id: string };
@@ -273,6 +276,31 @@ describe("save_route and list_routes", () => {
     expect(stop.lines.map((l) => l.qty)).toEqual([3]);
     expect(stop.invoice).toBeNull();
   });
+
+  it("lists the later pick on the stop when a picked transfer is picked again before its route", async () => {
+    const stockTransferId = await transfer(3);
+    const { data: line } = await admin.from("stock_transfer_lines").select("id").eq("transfer_id", stockTransferId).single();
+    await runCommand("record_stock_transfer_pick", { transferId: stockTransferId, picks: [{ lineId: line!.id, qty: 2 }] }, adminCtx);
+    const { routeId } = await runCommand("save_route", { deliveryDate: "2026-09-13", stops: [{ stockTransferId, stopNo: 1 }] }, adminCtx) as { routeId: string };
+    const { data: d } = await admin.from("deliveries").select("id").eq("route_id", routeId).single();
+    const stop = await runCommand("get_delivery_stop", { deliveryId: d!.id }, adminCtx) as { lines: { qty: number }[] };
+    expect(stop.lines.map(l => l.qty)).toEqual([2]);
+  });
+
+  it("tells a driver the size of empty kegs, since one pool holds several", async () => {
+    const pool = await ins("keg_pools", { brewery_id: b.id, name: "Float", kind: "owned" });
+    const sizes = ["half_bbl", "sixth_bbl"];
+    for (const kegSize of sizes) await runCommand("record_keg_event", { poolId: pool.id, kegSize, locationId: whId, binId: whBinId, qty: 5, reason: "acquired" }, adminCtx);
+    const { transferId } = await runCommand("create_stock_transfer", {
+      fromLocationId: whId, toLocationId: storageId, lines: sizes.map((kegSize, i) => ({ kegPoolId: pool.id, kegSize, qty: i + 1, fromBinId: whBinId, toBinId: storageBinId })),
+    }, adminCtx) as { transferId: string };
+    const { data: lines } = await admin.from("stock_transfer_lines").select("id, qty").eq("transfer_id", transferId);
+    await runCommand("record_stock_transfer_pick", { transferId, picks: lines!.map(line => ({ lineId: line.id, qty: line.qty })) }, adminCtx);
+    const { routeId } = await runCommand("save_route", { deliveryDate: "2026-09-13", stops: [{ stockTransferId: transferId, stopNo: 1 }] }, adminCtx) as { routeId: string };
+    const { data: d } = await admin.from("deliveries").select("id").eq("route_id", routeId).single();
+    const stop = await runCommand("get_delivery_stop", { deliveryId: d!.id }, adminCtx) as { lines: { name: string; qty: number }[] };
+    expect(stop.lines).toMatchObject([{ name: "Float · ½ bbl", qty: 1 }, { name: "Float · ⅙ bbl", qty: 2 }]);
+  });
 });
 
 describe("depart, confirm, and return a route", () => {
@@ -318,10 +346,11 @@ describe("depart, confirm, and return a route", () => {
     const shop = await seedCustomer(b.id, { name: "Hollow Oak" });
     type Balance = { rows: { pool_id: string }[]; kegs_out: number };
     const balance = (ctx: typeof driver) => runCommand("get_customer_keg_balance", { customerId: shop.customerId }, ctx) as Promise<Balance>;
-    // The page opens for the driver before this customer holds any keg, and never for Sales, who can read the route.
+    // The page opens for the driver before this customer holds any keg, and never for Sales, who can read the route
+    // and this balance (#2750) but not the fleet that the page needs.
     await runCommand("get_customer", { customerId: shop.customerId }, driver);
     expect(await balance(driver)).toEqual({ rows: [], kegs_out: 0, deposit_cents: 0 });
-    await expect(balance(sales)).rejects.toThrow(/permission/i);
+    await expect(runCommand("get_keg_fleet", {}, sales)).rejects.toThrow(/permission/i);
 
     const { routeId } = await runCommand("save_route", {
       deliveryDate: "2026-09-15", driverUserId: driver.userId, stops: [{ shipmentId: await shipment(2, "on_delivery", undefined, shop), stopNo: 1 }],
@@ -381,9 +410,10 @@ describe("depart, confirm, and return a route", () => {
 
     const { data: stops } = await admin.from("deliveries").select("id, stop_no").eq("route_id", routeId).order("stop_no");
     const ids = stops!.map((s) => s.id);
-    const today = async (ctx: typeof driver) => (await runCommand("get_today", { now: "2026-09-14T12:00:00Z" }, ctx) as { reason: string; subjectId: string; href: string }[])
+    const { routes: [{ stops: rows }] } = await runCommand("list_routes", { id: routeId }, driver) as { routes: { stops: { label: string }[] }[] };
+    const today = async (ctx: typeof driver) => (await runCommand("get_today", { now: "2026-09-14T12:00:00Z" }, ctx) as { reason: string; subjectId: string; href: string; detail: string }[])
       .filter((t) => t.reason === "delivery_next" && ids.includes(t.subjectId));
-    expect(await today(driver)).toMatchObject([{ subjectId: stops![0].id, href: `/work/deliveries/${stops![0].id}` }]);
+    expect(await today(driver)).toMatchObject([{ subjectId: stops![0].id, href: `/work/deliveries/${stops![0].id}`, detail: `next stop · ${rows[0].label}` }]);
     expect(await today(other)).toEqual([]);
 
     // the transfer stop is stamped, nothing is invoiced, and stock has not moved (receiving does that)
@@ -393,7 +423,8 @@ describe("depart, confirm, and return a route", () => {
     // the on_delivery shipment on stop 2 is still uninvoiced: stop 1 raised nothing
     expect((await admin.from("invoices").select("id").eq("shipment_id", sh)).data).toEqual([]);
     expect((await admin.from("deliveries").select("delivered_at, signed_by").eq("id", stops![0].id).single()).data).toMatchObject({ signed_by: "Sam" });
-    expect(await today(driver)).toMatchObject([{ subjectId: stops![1].id }]);
+    // Today names the stop as its route does, so a driver knows which order it is before opening it.
+    expect(await today(driver)).toMatchObject([{ subjectId: stops![1].id, detail: `next stop · ${rows[1].label}` }]);
 
     expect(await workVerb(driver)).toBe("Resume");
     expect(await workVerb(other)).toBe("View route");
@@ -1208,29 +1239,48 @@ describe("get_delivery_stop earlier signers", () => {
 
 it("lists beer shipped Invoice on delivery with no invoice and no stop, until it is routed", async () => {
   const [sales, warehouse, brewer] = await Promise.all([makeStaffCtx(b.id, "sales"), makeStaffCtx(b.id, "warehouse"), makeStaffCtx(b.id, "brewer")]);
+  const combined = await makeStaffCtx(b.id, ["warehouse", "sales"]);
   const [waiting, invoiced] = [await shipment(1, "on_delivery"), await shipment(1)];
   const { data: orders } = await admin.from("shipments").select("id, order_id").in("id", [waiting, invoiced]);
   const orderOf = (id: string) => orders!.find(row => row.id === id)!.order_id as string;
+  const orderId = orderOf(waiting);
+  const invoicedId = orderOf(invoiced);
   const rows = async (ctx: typeof adminCtx) => (await runCommand("get_today", {}, ctx) as TodayItem[])
-    .filter(item => item.reason === "shipped_not_invoiced" && [orderOf(waiting), orderOf(invoiced)].includes(item.subjectId));
+    .filter(item => item.reason === "shipped_not_invoiced" && (item.subjectId === orderId || item.subjectId === invoicedId));
+  const workOrders = async (ctx: typeof adminCtx) => {
+    const work = await runCommand("list_work", {}, ctx) as WorkRow[];
+    return workFromQuery(work, ["orders"], { timeZone: "UTC", now: new Date() }).rows
+      .filter(row => row.orderId === orderId || row.orderId === invoicedId);
+  };
 
-  for (const ctx of [adminCtx, warehouse]) {
-    expect(await rows(ctx)).toEqual([expect.objectContaining({
-      subjectType: "order", subjectId: orderOf(waiting), href: `/routes/new?add=${waiting}`, dueAt: null, customerName: "Bar",
+  for (const ctx of [adminCtx, warehouse, combined, sales]) {
+    const href = ctx === sales ? `/orders/${orderId}` : `/routes/new?add=${waiting}`;
+    const verb = ctx === sales ? "View order" : "Add to route";
+    const items = await rows(ctx);
+    expect(items).toEqual([expect.objectContaining({
+      subjectType: "order", subjectId: orderId, href, dueAt: null, customerName: "Bar",
       safeLabel: expect.stringMatching(/^ORD-\d{4}$/), detail: expect.stringMatching(/^shipped, not invoiced · shipped \w{3} \d+, \d{4} · no route yet$/),
       recipientRoles: ["admin", "sales", "warehouse"],
     })]);
+    // Work opens the order sheet from the order number, independently of the route action.
+    const work = await workOrders(ctx);
+    expect(work).toMatchObject([{ kind: "orders", orderId, href, verb }]);
+    const { order, lines, deposits, events } = await runCommand("get_order", { orderId: work[0].orderId }, ctx) as OrderSnapshot;
+    expect(lines).toMatchObject([{ unit_price_cents: 12000 }]);
+    const total = orderSummary(order, lines, deposits, events).total;
+    expect(total?.value).toBe("$145.00"); // $120 keg plus $25 deposit
+    expect(toTodayViewProps({ items }).rows).toMatchObject([{ amount: total?.value, verb }]);
   }
-  // Sales cannot plan a route, so their row opens the order.
-  expect((await rows(sales)).map(item => item.href)).toEqual([`/orders/${orderOf(waiting)}`]);
   expect(await rows(brewer)).toEqual([]);
-  expect(await runCommand("list_work", {}, sales)).toContainEqual(expect.objectContaining({ kind: "orders", orderId: orderOf(waiting), verb: "View order" }));
+  expect(await workOrders(brewer)).toEqual([]);
   expect(sql(`select count(*) from public.scan_chat_today_candidates('${b.id}', now()) where reason = 'shipped_not_invoiced'`)).toEqual(["0"]);
   // Deliveries marks the same order.
   const { unassigned } = await runCommand("list_routes", {}, warehouse) as { unassigned: { id: string; not_invoiced?: boolean }[] };
   expect(unassigned.find(document => document.id === waiting)).toMatchObject({ not_invoiced: true });
   expect(unassigned.find(document => document.id === invoiced)).toMatchObject({ not_invoiced: false });
 
-  await runCommand("save_route", { deliveryDate: "2026-09-20", stops: [{ shipmentId: waiting, stopNo: 1 }] }, adminCtx);
+  await runCommand("save_route", { deliveryDate: "2026-09-20", stops: [{ shipmentId: waiting, stopNo: 1 }] }, warehouse);
   expect(await rows(adminCtx)).toEqual([]);
+  expect(await rows(warehouse)).toEqual([]);
+  expect(await workOrders(warehouse)).toEqual([]);
 });

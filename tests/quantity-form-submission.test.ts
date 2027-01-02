@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { FormEvent } from "react";
 import type * as ReactModule from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 
 const harness = vi.hoisted(() => ({ values: [] as unknown[], sent: [] as unknown[], succeeded: null as string | null, submitting: false }));
 vi.mock("react", async importOriginal => ({
@@ -43,14 +44,28 @@ function submitReturn(shipped: Record<string, number>, typed: Record<string, str
   harness.values = [typed, "bin", { line: "3" }, "warehouse", "unsold", false];
   const surface = CreditMemoForm({
     invoiceId: "invoice", invoiceNo: 35, shipmentId: "shipment", refusedDeliveryId,
-    lines: [{ id: "line", kind: "sku", skuId: "stout", label: "Night Ferry Stout", qty: 5, qtyReturnable: 3, unitPriceCents: 9000 }],
+    lines: [{ id: "line", kind: "sku", skuId: "stout", isKeg: true, label: "Night Ferry Stout", qty: 5, qtyReturnable: 3, unitPriceCents: 9000 }],
     locations: [{ id: "warehouse", name: "Warehouse" }], bins: [{ id: "bin", name: "Cold", location_id: "warehouse" }],
-    sources: Object.entries(shipped).map(([id, qty]) => ({ id, sku_id: "stout", qty: -qty, package_type: "keg", lot_id: id, location_id: "warehouse", lots: { code: id }, bins: { name: "Cold" } })),
+    sources: Object.entries(shipped).map(([id, qty]) => ({ id, sku_id: "stout", qty: -qty, qty_returnable: qty, package_type: "keg", lot_id: id, location_id: "warehouse", lots: { code: id }, bins: { name: "Cold" } })),
   });
   harness.submitting = surface.props.children.props.submitting;
   surface.props.onSubmit({ preventDefault: vi.fn() } as unknown as FormEvent);
   return surface.props.children.props.blockedReason;
 }
+
+it("offers the remaining quantity rather than the original shipped amount for a split return (#2811)", () => {
+  harness.values = [{}, "bin", { line: "1" }, "warehouse", "unsold", false];
+  const surface = CreditMemoForm({
+    invoiceId: "invoice", invoiceNo: 35, shipmentId: "shipment",
+    lines: [{ id: "line", kind: "sku", skuId: "pils", label: "Pils", qty: 4, qtyReturnable: 2.7, unitPriceCents: 6000 }],
+    locations: [{ id: "warehouse", name: "Warehouse" }], bins: [{ id: "bin", name: "Cold", location_id: "warehouse" }],
+    sources: [0.7, 2].map((returnable, i) => ({ id: `source-${i}`, sku_id: "pils", qty: -2, qty_returnable: returnable, package_type: "can", lot_id: null, location_id: "warehouse", lots: null, bins: { name: "Cold" } })),
+  });
+  const sourceFields = renderToStaticMarkup(surface.props.children.props.sources);
+  expect(sourceFields).toContain("Cold (0.7 left to return)");
+  expect(sourceFields).toContain('max="0.7"');
+  expect(sourceFields).toContain("Cold (2 left to return)");
+});
 
 it("holds a successful credit memo while navigation is pending and permits a refused retry (#2673)", () => {
   harness.succeeded = "return_shipment";
@@ -71,13 +86,25 @@ it("previews and submits the same deposit with the full keg before any deposit e
       { id: "deposit", kind: "keg_deposit", skuId: null, label: "Deposit", qty: 1, qtyReturnable: 1, unitPriceCents: 3000 },
     ],
     locations: [{ id: "warehouse", name: "Warehouse" }], bins: [{ id: "bin", name: "Cold", location_id: "warehouse" }],
-    sources: [{ id: "source", sku_id: "stout", qty: -1, package_type: "keg", lot_id: null, location_id: "warehouse", lots: null, bins: null }],
+    sources: [{ id: "source", sku_id: "stout", qty: -1, qty_returnable: 1, package_type: "keg", lot_id: null, location_id: "warehouse", lots: null, bins: null }],
   });
   expect(form.props.children.props.model.tape.at(-1)[1]).toBe("−$120.00");
   form.props.onSubmit({ preventDefault: vi.fn() } as unknown as FormEvent);
   expect(harness.sent).toEqual([expect.objectContaining({ lines: [
     expect.objectContaining({ invoiceLineId: "beer", qty: 1 }), { invoiceLineId: "deposit", qty: 1 },
   ] })]);
+});
+
+it.each([[2, true], [1, false]])("with %s kegs out, a refund of 2 with the check-in switch on checks empties in: %s (#2750)", (out, checksIn) => {
+  harness.values = [{}, "bin", { deposit: "2" }, "warehouse", "", true];
+  const form = CreditMemoForm({
+    invoiceId: "invoice", invoiceNo: 35, shipmentId: "shipment", sources: [],
+    lines: [{ id: "deposit", kind: "keg_deposit", skuId: null, label: "Deposit", qty: 2, qtyReturnable: 2, unitPriceCents: 3000, kegs: { poolSize: "fleet half_bbl", out, onDeposit: 2 } }],
+    locations: [{ id: "warehouse", name: "Warehouse" }], bins: [{ id: "bin", name: "Cold", location_id: "warehouse" }],
+  });
+  expect(form.props.children.props.blockedReason).toBeNull();
+  form.props.onSubmit({ preventDefault: vi.fn() } as unknown as FormEvent);
+  expect(harness.sent).toEqual([expect.objectContaining({ returnEmptyKegs: checksIn, binId: checksIn ? "bin" : undefined, lines: [{ invoiceLineId: "deposit", qty: 2 }] })]);
 });
 
 // The invoice's own Return, and Return and credit from a refused stop, are the same form.
@@ -91,9 +118,22 @@ describe.each([["an ordinary return", undefined], ["a refused delivery", "stop"]
     expect(harness.sent).toEqual(sent([["a", 3]]));
   });
 
+  it("blocks a whole keg total split into fractions of whole sources", () => {
+    expect(submitReturn({ a: 3, b: 3 }, { a: "0.5", b: "2.5" }, refusedDeliveryId))
+      .toBe("Still needed: valid shipped source quantities for Night Ferry Stout.");
+    expect(harness.sent).toEqual([]);
+  });
+
+  it("submits fractional legacy keg sources when their total is whole", () => {
+    expect(submitReturn({ a: 1.5, b: 1.5 }, { a: "1.5", b: "1.5" }, refusedDeliveryId)).toBeNull();
+    expect(harness.sent).toEqual(sent([["a", 1.5], ["b", 1.5]]));
+  });
+
   it("sends nothing until several sources add up to the line", () => {
     for (const typed of [{}, { a: "3", b: "1" }, { a: "2" }, { a: "3", b: "-1" }] as Record<string, string>[])
-      expect(submitReturn({ a: 3, b: 2 }, typed, refusedDeliveryId)).toBe("Still needed: shipped source quantities that add up to 3 for Night Ferry Stout.");
+      expect(submitReturn({ a: 3, b: 2 }, typed, refusedDeliveryId)).toBe(typed.b === "-1"
+        ? "Still needed: valid shipped source quantities for Night Ferry Stout and shipped source quantities that add up to 3 for Night Ferry Stout."
+        : "Still needed: shipped source quantities that add up to 3 for Night Ferry Stout.");
     expect(harness.sent).toEqual([]);
     expect(submitReturn({ a: 3, b: 2 }, { a: "2", b: "1" }, refusedDeliveryId)).toBeNull();
     expect(harness.sent).toEqual(sent([["a", 2], ["b", 1]]));

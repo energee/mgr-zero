@@ -5,7 +5,7 @@ import type * as ReactModule from "react";
 import type { ComponentProps, ReactElement, ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
-const harness = vi.hoisted(() => ({ slots: [] as unknown[], next: 0, key: null as string | null, effects: [] as (() => void)[], run: vi.fn(), setError: vi.fn(), refresh: vi.fn() }));
+const harness = vi.hoisted(() => ({ checked: true, slots: [] as unknown[], next: 0, key: null as string | null, effects: [] as (() => void)[], run: vi.fn(), setError: vi.fn(), refresh: vi.fn() }));
 vi.mock("react", async importOriginal => ({
   ...await importOriginal<typeof ReactModule>(),
   // State kept between the renders of one form; effects run once, after its first render.
@@ -16,6 +16,7 @@ vi.mock("react", async importOriginal => ({
   },
   useEffect: (effect: () => void) => { harness.effects.push(effect); },
 }));
+vi.mock("@/components/mgr/kept-entries", () => ({ useKeptChecked: () => harness.checked }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn(), refresh: harness.refresh }) }));
 vi.mock("@/lib/brewery-provider", () => ({ useCommandContext: () => ({ actorId: "actor", breweryId: "brewery" }) }));
 vi.mock("@/lib/commands/use-command-form", () => ({ useCommandAction: () => ({ busy: false, error: null, run: harness.run, setError: harness.setError }) }));
@@ -72,6 +73,7 @@ function enter() {
 
 beforeEach(() => {
   tab = new Map();
+  harness.checked = true;
   harness.run.mockReset();
   harness.setError.mockReset();
   harness.refresh.mockReset();
@@ -242,6 +244,15 @@ it("does not bring back older entries after a later one could not be kept", () =
   expect(tab.has(key)).toBe(false);
 });
 
+it("restores nothing over a copy of the page that is not checked yet, and leaves the kept entries alone", () => {
+  enter();
+  harness.checked = false;
+  const view = load();
+  expect(view.quantities).toEqual({ a: "6" });
+  expect(notice(view)).toBe("");
+  expect([...tab.keys()]).toEqual([key]);
+});
+
 it.each(["wholesale", "taproom_transfer"])("reads a %s order again when its shipment is refused, not when the outcome is unknown (#2783)", kind => {
   const current = { ...snapshot, order: { ...order, kind } } as ShippingSnapshot;
   const stock = { ...available, stock: [lot("one", 9)], destinationBins: [{ id: "t", name: "t", location_id: "t" }] };
@@ -281,9 +292,13 @@ it.each(["wholesale", "taproom_transfer"].flatMap(kind => [
   expect(draw({ ...opened, lines: [...lines] } as ShippingSnapshot).quantities).toEqual(quantities);
 });
 
-it("sends the ordered quantity each shipped line was drawn with", () => {
-  load(snapshot, { ...available, stock: [lot("one", 9)] }).submit();
-  expect(harness.run.mock.calls[0][1].ship).toMatchObject([{ lineId: "a", qty: 6, ordered: 6 }]);
+it.each(["wholesale", "taproom_transfer"])("sends the reviewed %s pick and starts over after a recount", kind => {
+  const opened = { ...snapshot, order: { ...order, kind }, lines: [{ ...line, qty_ordered: 10, short_reason: "Four missing" }] } as ShippingSnapshot;
+  const stock = { ...available, stock: [lot("one", 10)], destinationBins: [{ id: "tap", name: "Tap", location_id: "t" }] };
+  load(opened, stock).submit();
+  expect(harness.run.mock.calls[0][1].ship).toMatchObject([{ lineId: "a", qty: 6, ordered: 10, picked: 6 }]);
+  const recounted = { ...opened, lines: [{ ...opened.lines[0], qty_picked: 10 }] };
+  expect(draw(recounted, stock).quantities).toEqual({ a: "10" });
 });
 
 it.each(["wholesale", "taproom_transfer"])("withholds a %s order with nothing on it and says who can cancel it (#2784)", kind => {

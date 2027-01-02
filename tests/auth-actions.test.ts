@@ -1,11 +1,14 @@
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { LoginForm } from "@/components/login-form";
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type * as Registry from "@/lib/commands/registry";
 
-const auth = vi.hoisted(() => ({ signInWithOtp: vi.fn(), signInWithPassword: vi.fn(), resetPasswordForEmail: vi.fn(), updateUser: vi.fn(), getUser: vi.fn(), getClaims: vi.fn(), signOut: vi.fn() }));
+const auth = vi.hoisted(() => ({ signInWithOtp: vi.fn(), signInWithPassword: vi.fn(), resetPasswordForEmail: vi.fn(), updateUser: vi.fn(), getUser: vi.fn(), getClaims: vi.fn(), signOut: vi.fn(), verifyOtp: vi.fn() }));
 const redirect = vi.hoisted(() => vi.fn((path: string): never => { throw new Error(`redirect:${path}`); }));
 const verifyCurrentPassword = vi.hoisted(() => vi.fn());
 const memberships = vi.hoisted(() => ({ staff: [{}] as unknown[], customer: [] as unknown[] }));
-const cookieStore = vi.hoisted(() => ({ set: vi.fn(), get: vi.fn(() => undefined) }));
+const cookieStore = vi.hoisted(() => ({ set: vi.fn(), get: vi.fn((): { value: string } | undefined => undefined), delete: vi.fn() }));
 const pendingInvitations = vi.hoisted(() => vi.fn(async () => [] as unknown[]));
 vi.mock("@/lib/commands/registry", async (original) => ({
   ...await original<typeof Registry>(),
@@ -33,7 +36,7 @@ vi.mock("next/navigation", () => ({
   unstable_rethrow: (error: unknown) => { if (error instanceof Error && error.message.startsWith("redirect:")) throw error; },
 }));
 
-import { acceptAccountInvitation, acceptInvite, emailLogin, login, savePassword, sendReset, switchBrewery, switchCustomer } from "@/app/(auth)/actions";
+import { acceptAccountInvitation, acceptInvite, login, openInvite, savePassword, sendReset, switchBrewery, switchCustomer } from "@/app/(auth)/actions";
 import CreateBreweryPage from "@/app/(auth)/create-brewery/page";
 import { PASSWORD_SAVED_COOKIE } from "@/lib/auth/password";
 
@@ -46,58 +49,79 @@ describe("passwordless sign-in", () => {
     auth.signInWithOtp.mockResolvedValue({ error: null });
   });
 
-  it.each([0, 500, 503])("reports a send outage without losing the destination (status %s)", async status => {
-    auth.signInWithOtp.mockResolvedValueOnce({ error: { status } });
+  const email = "maria@example.com";
+  function linkForm() {
     const form = new FormData();
-    form.set("email", "maria@example.com");
+    form.set("email", email);
+    form.set("signInMethod", "link");
+    return form;
+  }
+
+  it("replaces each result for link → wrong password → link at the same destination (#2916)", async () => {
+    const html = renderToStaticMarkup(createElement(LoginForm));
+    const button = html.match(/<button[^>]*>Email me a link<\/button>/)?.[0];
+    const name = button?.match(/\bname="([^"]+)"/)?.[1];
+    const value = button?.match(/\bvalue="([^"]+)"/)?.[1];
+    if (!name || !value) throw new Error("Email me a link has no submitter name or value");
+
+    const form = new FormData();
+    form.set("email", email);
     form.set("next", "/settings/team?tab=invites");
-    await expect(emailLogin(form)).rejects.toThrow(new Error("redirect:/login?error=send&next=%2Fsettings%2Fteam%3Ftab%3Dinvites"));
-  });
+    form.set(name, value);
+    const sent = await login({ error: "Expired link" }, form);
+    expect(sent).toEqual({ email, sent: true });
 
-  it.each([422, 429])("keeps account and rate-limit responses indistinguishable from success (status %s)", async status => {
-    auth.signInWithOtp.mockResolvedValueOnce({ error: { status } });
-    const form = new FormData();
-    form.set("email", "maria@example.com");
-    await expect(emailLogin(form)).rejects.toThrow(new Error("redirect:/login?sent=1"));
-  });
+    form.delete(name);
+    form.set("password", "wrong");
+    auth.signInWithPassword.mockResolvedValueOnce({ error: { status: 400 } });
+    const failed = await login(sent, form);
+    expect(failed).toEqual({ email, error: "Incorrect email or password." });
 
-  it.each([undefined, "", "not-an-email"])("rejects invalid email %s before Auth even without browser validation (#708)", async (email) => {
-    const form = new FormData();
-    if (email !== undefined) form.set("email", email);
-    await expect(emailLogin(form)).rejects.toThrow(new Error("redirect:/login?error=email"));
-    expect(auth.signInWithOtp).not.toHaveBeenCalled();
-  });
-
-  it("emails an existing account a configured-origin link regardless of request Origin", async () => {
-    const form = new FormData();
-    form.set("email", "maria@example.com");
-
-    await expect(emailLogin(form)).rejects.toThrow(new Error("redirect:/login?sent=1"));
-    expect(auth.signInWithOtp).toHaveBeenCalledWith({
-      email: "maria@example.com",
-      options: {
-        shouldCreateUser: false,
-        emailRedirectTo: "https://mgr.example/auth/confirm?next=%2F",
-      },
-    });
-  });
-
-  it("keeps the deep link in the email callback and sent page", async () => {
-    const form = new FormData();
-    form.set("email", "maria@example.com");
-    form.set("next", "/settings/team?tab=invites");
-    await expect(emailLogin(form)).rejects.toThrow("redirect:/login?sent=1&next=%2Fsettings%2Fteam%3Ftab%3Dinvites");
-    expect(auth.signInWithOtp).toHaveBeenCalledWith({
-      email: "maria@example.com",
+    form.set(name, value);
+    expect(await login(failed, form)).toEqual(sent);
+    expect(auth.signInWithOtp).toHaveBeenLastCalledWith({
+      email,
       options: { shouldCreateUser: false, emailRedirectTo: "https://mgr.example/auth/confirm?next=%2Fsettings%2Fteam%3Ftab%3Dinvites" },
     });
   });
 
-  it("keeps the deep link when an email address is invalid", async () => {
-    const form = new FormData();
-    form.set("email", "invalid");
-    form.set("next", "/settings/team");
-    await expect(emailLogin(form)).rejects.toThrow("redirect:/login?error=email&next=%2Fsettings%2Fteam");
+  it.each([0, 500, 503])("replaces success with a send outage (status %s)", async status => {
+    const form = linkForm();
+    const sent = await login({}, form);
+    auth.signInWithOtp.mockResolvedValueOnce({ error: { status } });
+    expect(await login(sent, form)).toEqual({ email, error: "The sign-in link could not be sent. Try again in a few minutes." });
+  });
+
+  it.each([422, 429])("keeps account and rate-limit responses indistinguishable from success (status %s)", async status => {
+    auth.signInWithOtp.mockResolvedValueOnce({ error: { status } });
+    expect(await login({}, linkForm())).toEqual({ email, sent: true });
+  });
+
+  it.each([undefined, "", "not-an-email"])("rejects invalid email %s before Auth even without browser validation (#708)", async value => {
+    const form = linkForm();
+    if (value === undefined) form.delete("email");
+    else form.set("email", value);
+    expect(await login({}, form)).toEqual({ error: "Enter a valid email address." });
+    expect(auth.signInWithOtp).not.toHaveBeenCalled();
+  });
+
+  it("keeps portal sign-in password-only even with a link submitter", async () => {
+    const form = linkForm();
+    form.set("portal", "1");
+    form.set("password", "wrong");
+    auth.signInWithPassword.mockResolvedValueOnce({ error: { status: 400 } });
+    expect(await login({}, form)).toEqual({ email, error: "Incorrect email or password." });
+    expect(auth.signInWithOtp).not.toHaveBeenCalled();
+  });
+
+  it("uses the configured origin and rejects an unsafe destination", async () => {
+    const form = linkForm();
+    form.set("next", "//evil.example");
+    await login({}, form);
+    expect(auth.signInWithOtp).toHaveBeenCalledWith({
+      email,
+      options: { shouldCreateUser: false, emailRedirectTo: "https://mgr.example/auth/confirm?next=%2F" },
+    });
   });
 });
 
@@ -323,6 +347,32 @@ describe("reset submission outcome (#1398)", () => {
   });
 });
 
+describe("accepting an emailed invitation (#2697)", () => {
+  beforeEach(() => vi.clearAllMocks());
+  const press = async (audience: string) => {
+    cookieStore.get.mockImplementation(((name: string) => name === "mgr-invite" ? { value: `${audience}:synthetic` } : undefined) as typeof cookieStore.get);
+    try { return await openInvite(new FormData()); } finally { cookieStore.get.mockImplementation(() => undefined); }
+  };
+
+  it("ends a wrong-audience session locally when Auth cannot revoke it", async () => {
+    auth.verifyOtp.mockResolvedValueOnce({ data: { user: { user_metadata: { mgr_invite_kind: "staff" } } }, error: null });
+    auth.signOut.mockResolvedValueOnce({ error: { code: "unexpected_failure" } }).mockResolvedValueOnce({ error: null });
+    await expect(press("customer")).rejects.toThrow(new Error("redirect:/invite-expired?audience=customer"));
+    expect(auth.signOut.mock.calls).toEqual([[], [{ scope: "local" }]]);
+    expect(cookieStore.delete).toHaveBeenCalledWith({ name: "mgr-invite", path: "/accept" });
+  });
+
+  it.each([0, 429, 500, 503])("keeps the invitation for another press when Auth cannot answer (status %s)", async status => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    auth.verifyOtp.mockResolvedValueOnce({ data: { user: null }, error: { status } });
+    await expect(press("staff")).rejects.toThrow(new Error("redirect:/accept?error=1"));
+    expect(cookieStore.delete).not.toHaveBeenCalled();
+    expect(log).toHaveBeenCalledTimes(1);
+    expect(JSON.stringify(log.mock.calls)).not.toContain("synthetic");
+    log.mockRestore();
+  });
+});
+
 describe("remembered brewery and customer choice (#2696)", () => {
   it.each([
     ["customer", switchCustomer, "customerId", "/portal"],
@@ -342,7 +392,8 @@ describe("a form that fails on the server (#2765)", () => {
     auth.signInWithOtp.mockRejectedValueOnce(cause);
     const form = new FormData();
     form.set("email", "maria@example.com");
-    await expect(emailLogin(form)).rejects.toMatchObject({ digest: expect.stringMatching(/^action-/), cause });
+    form.set("signInMethod", "link");
+    await expect(login({}, form)).rejects.toMatchObject({ digest: expect.stringMatching(/^action-/), cause });
   });
 
   it("marks a failed Accept invitation, by password or on Invitations", async () => {

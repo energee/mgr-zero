@@ -152,5 +152,5 @@ export type KegShortage = { pool: string; keg_size: string; location: string; sh
 
 /** Shipment done, Keg fleet and Keg report use the same shortage wording. */
 export function kegShortageText({ pool, keg_size, location, short }: KegShortage): string {
-  return `${pool} ${SIZE_LABEL[keg_size] ?? keg_size} · ${location}: ${short} kegs short · record Acquired kegs to reconcile`;
+  return `${pool} ${SIZE_LABEL[keg_size] ?? keg_size} · ${location}: ${short} kegs short · check your other locations, then record Acquired kegs`;
 }

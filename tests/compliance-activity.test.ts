@@ -1,5 +1,5 @@
 // tests/compliance-activity.test.ts — list_compliance_active_periods names the
-// recent periods (every cadence) holding anything the compliance report reads,
+// requested periods, or recent periods when omitted, holding anything the compliance report reads,
 // so the Compliance list can mark an ended, unfiled, empty period No activity
 // (#1209). list_compliance_reports leaves that scan out: Settings and a period
 // page read filings only (#1491).
@@ -42,6 +42,54 @@ describe("list_compliance_active_periods", () => {
     const activePeriods = await active();
     expect(activePeriods).toEqual(expect.arrayContaining([last, quarter, day.slice(0, 4)]));
     expect(activePeriods).not.toContain(before);
+  });
+
+  it("names a month in which beer was only brewed: Beer produced reads its Brewed on (#2723)", async () => {
+    const brewery = await makeBrewery();
+    const staff = await makeStaffCtx(brewery.id);
+    const { today } = await runCommand("list_compliance_reports", {}, staff) as { today: string };
+    const [, last, before] = recentPeriods(today, "month");
+    const day = periodRange(last)!.periodStart;
+    const vessel = await runCommand("upsert_vessel", { name: "FV", kind: "fermenter", capacityBbl: 20 }, staff) as { id: string };
+    const batch = await runCommand("schedule_batch", { plannedOn: day, plannedBbl: 10 }, staff) as { id: string };
+    await runCommand("record_brew_day", { batchId: batch.id, vesselId: vessel.id, initialBbl: 10, brewedOn: day, actuals: [], confirmEmpty: true }, staff);
+    const activePeriods = await runCommand("list_compliance_active_periods", {}, staff) as string[];
+    expect(activePeriods).toEqual(expect.arrayContaining([last, `${day.slice(0, 4)}-Q${Math.ceil(Number(day.slice(5, 7)) / 3)}`, day.slice(0, 4)]));
+    expect(activePeriods).not.toContain(before);
+  });
+
+  it("distinguishes an older displayed month's activity from a quiet month without including other periods or tenants", async () => {
+    const brewery = await makeBrewery();
+    const staff = await makeStaffCtx(brewery.id, "sales");
+    const { today } = await runCommand("list_compliance_reports", {}, staff) as { today: string };
+    const current = today.slice(0, 7);
+    const previousMonth = (back: number) => {
+      const day = new Date(`${current}-01T00:00:00Z`);
+      day.setUTCMonth(day.getUTCMonth() - back);
+      return day.toISOString().slice(0, 7);
+    };
+    const older = previousMonth(4);
+    const quiet = previousMonth(5);
+    const { skuId } = await seedCatalog(brewery.id, { bblPerUnit: 0.5 });
+    const loc = await seedLocation(brewery.id);
+    for (const month of [older, current]) {
+      insertFixture("inventory_movements", {
+        brewery_id: brewery.id, sku_id: skuId, location_id: loc.id, bin_id: loc.binId,
+        created_by: staff.userId, qty: 4, type: "production_in", occurred_on: `${month}-01`,
+      });
+    }
+    const other = await makeBrewery();
+    const otherStaff = await makeStaffCtx(other.id);
+    const otherCatalog = await seedCatalog(other.id, { bblPerUnit: 0.5 });
+    const otherLoc = await seedLocation(other.id);
+    insertFixture("inventory_movements", {
+      brewery_id: other.id, sku_id: otherCatalog.skuId, location_id: otherLoc.id, bin_id: otherLoc.binId,
+      created_by: otherStaff.userId, qty: 4, type: "production_in", occurred_on: `${quiet}-01`,
+    });
+    expect(await runCommand("list_compliance_active_periods", { periods: [older, quiet, older] }, staff)).toEqual([older]);
+    expect(await runCommand("list_compliance_active_periods", { periods: [current] }, staff)).toEqual([current]);
+    expect(await runCommand("list_compliance_active_periods", { periods: [] }, staff)).toEqual([]);
+    await expect(runCommand("list_compliance_active_periods", { periods: ["2026-13"] }, staff)).rejects.toMatchObject({ status: 400 });
   });
 
   // #1607: the scan reads invoice months itself, keeping the export exclusion.

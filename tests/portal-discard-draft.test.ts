@@ -1,7 +1,7 @@
 // tests/portal-discard-draft.test.ts — a buyer discards a saved draft of their own account (#2533).
 // Refusals go straight to portal_discard_draft as a signed-in buyer, so the database is what refuses.
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
-import { admin, asUser, closePgSessions, makeBrewery, makeCustomerUser, makeStaffCtx, pgSession, priceSku, seedCatalog, seedCustomer, seedLocation, sql, staffSession } from "./helpers";
+import { admin, asUser, closePgSessions, makeBrewery, makeCustomerUser, makeStaffCtx, orderLineBaseline, pgSession, priceSku, seedCatalog, seedCustomer, seedLocation, sql, staffSession } from "./helpers";
 import { runCommand } from "../lib/commands/registry";
 import { toPortalOrdersViewProps, type PortalOrdersSnapshot } from "../lib/mgr/portal-orders-view";
 import "../lib/commands/all";
@@ -134,12 +134,13 @@ describe("the database refuses", () => {
 describe("a tab that still has the discarded draft open", () => {
   it("cannot save, place or discard it, and says the order is cancelled", async () => {
     const orderId = await saveDraft(a);
+    const expectedLines = orderLineBaseline(orderId);
     const cart = { shipToId: a.shipToId, lines: [{ skuId: a.skuId, qty: 5 }] };
     const { quoteId } = await runCommand("portal_quote_order", cart, a.buyer) as { quoteId: string };
     await runCommand("portal_discard_draft", { orderId }, a.buyer);
 
-    await expect(runCommand("portal_update_draft_order", { orderId, ...cart }, a.buyer)).rejects.toThrow("order is cancelled");
-    await expect(runCommand("portal_submit_quote", { quoteId, orderId }, a.buyer)).rejects.toThrow("order is cancelled");
+    await expect(runCommand("portal_update_draft_order", { orderId, expectedLines, ...cart }, a.buyer)).rejects.toThrow("order is cancelled");
+    await expect(runCommand("portal_submit_quote", { quoteId, orderId, expectedLines }, a.buyer)).rejects.toThrow("order is cancelled");
     await expect(runCommand("portal_submit_order", { orderId }, a.buyer)).rejects.toThrow();
     await expect(runCommand("portal_discard_draft", { orderId }, a.buyer)).rejects.toThrow("order is cancelled");
     expect(await statusOf(orderId)).toBe("cancelled");
@@ -150,8 +151,8 @@ describe("a tab that still has the discarded draft open", () => {
 describe("discarding a draft while it is being placed", () => {
   afterEach(closePgSessions);
 
-  // Same race as portal-adjust-deadlock.test.ts: placing locks the brewery, then the
-  // source location, then the order. Holding the location pauses it with the brewery locked.
+  // Same race as portal-adjust-deadlock.test.ts: placing locks the draft, then the
+  // brewery, then the source location. Holding the location pauses it with the draft locked.
   it("waits for the order to be placed instead of deadlocking, and is then refused", async () => {
     const orderId = await saveDraft(a);
     const { quoteId } = await runCommand("portal_quote_order", { shipToId: a.shipToId, lines: [{ skuId: a.skuId, qty: 2 }] }, a.buyer) as { quoteId: string };
@@ -164,7 +165,7 @@ describe("discarding a draft while it is being placed", () => {
 
     await holder.query("begin");
     await holder.query("select 1 from public.locations where id=$1 for update", [a.warehouseId]);
-    const placed = placing.query("select public.portal_submit_quote($1,$2,$3,$4,$5)", [a.breweryId, a.customerId, quoteId, orderId, crypto.randomUUID()])
+    const placed = placing.query("select public.portal_submit_quote($1,$2,$3,$4,$5,$6)", [a.breweryId, a.customerId, quoteId, orderId, crypto.randomUUID(), JSON.stringify(orderLineBaseline(orderId))])
       .then(() => "placed", (e: Error) => e.message);
     await waits(placingPid);
     const discarded = discarding.query("select public.portal_discard_draft($1,$2,$3,$4)", [a.breweryId, a.customerId, orderId, crypto.randomUUID()])

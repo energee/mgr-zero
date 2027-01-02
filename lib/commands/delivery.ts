@@ -7,13 +7,14 @@
 import { lineLabel, type BrandedSku } from "@/lib/mgr/brand-lines";
 import { z } from "zod";
 import { docNo, trfNo } from "@/lib/mgr/doc-no";
+import { SIZE_LABEL } from "@/lib/mgr/keg-labels";
 import { fromTicks, toTicks } from "@/lib/mgr/quantity-input";
 import { outputWords, packageUnit, type PackagedOutput } from "@/lib/mgr/packaging-runs-view";
 import { shipToAddress, type ShipToAddressParts } from "@/lib/mgr/ship-to-view";
 import { hasAnyRole } from "@/lib/mgr/roles";
 import { ROUTE_STATUSES } from "@/lib/mgr/routes-view";
 import type { TeamMember } from "./invites";
-import { isoDate, breweryToday, completeRows, defineCommand, defineQuery, inChunks, PAGE_SIZE, rows, runCommand, unwrap } from "./registry";
+import { isoDate, breweryToday, completeRows, defineCommand, defineQuery, inChunks, PAGE_SIZE, rows, runCommand, unwrap, type Ctx } from "./registry";
 import type { DeliveryOutcome } from "@/lib/mgr/order-status";
 
 const ROLES = ["admin", "warehouse"] as const;
@@ -59,6 +60,16 @@ type StopRow = DeliveryRow & { shipments: ShipmentRow | null; stock_transfers: T
 // Inner-joined (every shipment has one order) so the unrouted read can filter on orders.pickup and orders.kind.
 const SHIPMENT_LABEL = "orders!inner(id, order_no, note, customers(id, name), ship_tos(label, address1, address2, city, country))";
 const TRANSFER_LABEL = "transfer_no, to_location:locations!stock_transfers_to_location_id_brewery_id_fkey(name)";
+
+const STOP_DOCS = `shipments(id, invoice_timing, ${SHIPMENT_LABEL}), stock_transfers(id, ${TRANSFER_LABEL})`;
+const stopLabel = ({ shipments, stock_transfers }: Pick<StopRow, "shipments" | "stock_transfers">) => shipments ? shipmentDoc(shipments).label : stock_transfers ? transferDoc(stock_transfers).label : "Stop";
+
+/** Each stop's document, named as its route names it. */
+export async function stopLabels(ctx: Ctx, deliveryIds: string[]): Promise<Map<string, string>> {
+  const stops = await inChunks(deliveryIds, async chunk => (await unwrap(ctx.db.from("deliveries").select(`id, ${STOP_DOCS}`)
+    .eq("brewery_id", ctx.breweryId).in("id", chunk).limit(chunk.length))) ?? []) as unknown as StopRow[];
+  return new Map(stops.map(stop => [stop.id, stopLabel(stop)]));
+}
 
 type LoadLine = {
   qty: number | null;
@@ -136,7 +147,7 @@ defineQuery({
     ]);
     const routeIds = routes.map((r) => r.id);
     const [deliveries, outstanding] = await Promise.all([inChunks(routeIds, (chunk) => completeRows("Route stops", (start) => ctx.db.from("deliveries")
-      .select(`*, shipments(id, invoice_timing, ${SHIPMENT_LABEL}), stock_transfers(id, ${TRANSFER_LABEL})`, { count: "exact" })
+      .select(`*, ${STOP_DOCS}`, { count: "exact" })
       .eq("brewery_id", ctx.breweryId).in("route_id", chunk).order("id").range(start, start + PAGE_SIZE - 1)) as unknown as Promise<StopRow[]>),
     inChunks(routeIds, (chunk) => completeRows("Route returns", (start) => ctx.db.from("refused_delivery_returns")
       .select("delivery_id, outstanding_qty, needs_credit", { count: "exact" }).eq("brewery_id", ctx.breweryId).in("route_id", chunk).gt("outstanding_qty", 0)
@@ -224,10 +235,10 @@ defineQuery({
       };
     }
     const picked = await completeRows("Transfer lines", start => ctx.db.from("stock_transfer_lines")
-      .select("id, qty_picked, skus(name), materials(name), keg_pools(name)", { count: "exact" })
+      .select("id, qty_picked, keg_size, skus(name), materials(name), keg_pools(name)", { count: "exact" })
       .eq("transfer_id", stock_transfers!.id).order("seq").range(start, start + PAGE_SIZE - 1)
-    ) as unknown as { id: string; qty_picked: number | null; skus: { name: string } | null; materials: { name: string } | null; keg_pools: { name: string } | null }[];
-    return { delivery, lines: picked.map((l) => ({ id: l.id, name: (l.skus ?? l.materials ?? l.keg_pools)?.name ?? "Line", qty: Number(l.qty_picked ?? 0) })), invoice: null, signers: [], corrections: [] };
+    ) as unknown as { id: string; qty_picked: number | null; keg_size: string | null; skus: { name: string } | null; materials: { name: string } | null; keg_pools: { name: string } | null }[];
+    return { delivery, lines: picked.map((l) => ({ id: l.id, name: l.keg_pools ? `${l.keg_pools.name} · ${SIZE_LABEL[l.keg_size!]}` : (l.skus ?? l.materials)?.name ?? "Line", qty: Number(l.qty_picked ?? 0) })), invoice: null, signers: [], corrections: [] };
   },
 });
 
@@ -260,7 +271,7 @@ defineCommand({
 });
 
 defineCommand({
-  name: "check_in_refused_return", description: "Physically check in refused beer that needs no credit: on-delivery shipments or voided, deleted or written-off invoices. Live invoices billed at ship require Return and credit. Full returnable kegs also post Returned shells; damaged quantities post loss",
+  name: "check_in_refused_return", description: "Physically check in refused beer that needs no credit: on-delivery shipments or voided, deleted or written-off invoices. Live invoices billed at ship require Return and credit. Full returnable kegs post Returned shells up to the customer's recorded holding for that pool and size, without blocking beer check-in; damaged quantities post loss",
   compensation: "Cannot be undone; no command reverses a refused-beer check-in.",
   roles: [...ROLES],
   input: z.object({ deliveryId: z.string().uuid().describe("The delivery stop the refused beer came back from"), locationId: z.string().uuid(), lines: z.array(z.object({

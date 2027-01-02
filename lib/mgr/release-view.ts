@@ -37,6 +37,38 @@ export const shiftDays = (iso: string, days: number) => new Date(Date.parse(`${i
 export const SHARE_FLOOR_PCT = 5;
 /** Barrels as text: at most two decimals, none when whole. */
 export const bbl = (value: number) => String(Math.round(value * 100) / 100);
+/** Barrels at three decimals, with PostgreSQL's half-away-from-zero ties.
+ *  Normalize subtraction noise below the ten decimal places of quantity × format volume first. */
+export const roundBbl = (value: number) => Math.sign(value) * Math.round(Number((Math.abs(value) * 1000).toFixed(7))) / 1000;
+/** Test only the next whole package against checkout's barrel difference.
+ *  Mirrors private.release_packages_in; no packages come from an empty pool. */
+const packagesIn = (barrels: number, bblPerUnit: number) => {
+  if (barrels <= 0) return 0;
+  const units = Math.ceil(barrels / bblPerUnit);
+  return roundBbl(units * bblPerUnit - barrels) <= 0 ? units : units - 1;
+};
+
+/** One release's usual quantity for a buyer; `limitLeftBbl` is what their limit still allows of the batch, null when no limit applies. */
+type UsualLine = { releaseId: string; batchId?: string | null; shipsFrom: string; qty: number; bblPerUnit?: number | null; limitLeftBbl?: number | null };
+
+/** The usual quantities by release, held to the buyer's limit: the one rule for Pre-order's suggestions and the weekly
+ *  email. The lines given share each batch's limit, by ship date and then release, so a later one gets what the earlier
+ *  ones leave. A line with no limit is not cut, but uses up the batch's barrels, as its order will when it is placed.
+ *  `inCart` is the barrels of a batch the buyer's cart already holds.
+ *
+ *  Pre-order offers one ship date at a time and counts accepted quantities in the cart. The weekly email has no cart.
+ *  Only the batch and ship date groups in “New this week” share each batch's limit. */
+export function heldToLimits(lines: UsualLine[], inCart: (batchId: UsualLine["batchId"]) => number = () => 0): Map<string, number> {
+  const used = new Map<UsualLine["batchId"], number>();
+  const turns = lines.toSorted((a, b) => a.shipsFrom.localeCompare(b.shipsFrom) || a.releaseId.localeCompare(b.releaseId));
+  return new Map(turns.map(({ releaseId, batchId, qty, bblPerUnit, limitLeftBbl }) => {
+    if (!bblPerUnit) return [releaseId, qty];
+    const before = used.get(batchId) ?? inCart(batchId);
+    const held = limitLeftBbl == null ? qty : Math.max(0, Math.min(qty, packagesIn(limitLeftBbl - before, bblPerUnit)));
+    used.set(batchId, before + held * bblPerUnit);
+    return [releaseId, held];
+  }));
+}
 
 /** The batch's pool and suggested cutoff; a suggested date already past stays blank (no cutoff). */
 const poolFields = (row: ReleaseBatchRow, defaults: ReleaseDefaults, today: string | undefined) => {

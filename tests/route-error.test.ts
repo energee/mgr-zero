@@ -36,13 +36,16 @@ describe("route error reference (#1299)", () => {
     const log = vi.spyOn(console, "error").mockImplementation(() => {});
     await onRequestError(
       Object.assign(new Error("secret"), { digest: "4012345678" }),
-      { path: "/", method: "GET", headers: {} },
+      { path: "/auth/confirm?token_hash=one-time-code&type=invite", method: "GET", headers: {} },
       { routerKind: "App Router", routePath: "/(app)/page", routeType: "render", renderSource: "server-rendering", revalidateReason: undefined },
     );
     expect(log).toHaveBeenCalledTimes(1);
     const line = String(log.mock.calls[0].join(" "));
     expect(line).toContain('"digest":"4012345678"');
     expect(line).toContain('"routePath":"/(app)/page"');
+    // An emailed link carries its one-time code in the query.
+    expect(line).toContain('"path":"/auth/confirm"');
+    expect(line).not.toContain("one-time-code");
     expect(line).not.toContain("secret");
     log.mockRestore();
   });

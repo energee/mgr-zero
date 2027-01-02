@@ -12,7 +12,7 @@ import { submitReason } from "@/lib/mgr/submit-reason";
 import { draftLineErrors, orderFormReadiness, orderLineError, orderLineErrors } from "@/lib/order-form-rules";
 import { scheduleBatchReason } from "@/lib/mgr/schedule-batch-view";
 import { newPoReason, poLineErrors } from "@/lib/mgr/new-po-view";
-import { newTransferReason, transferPayloadLines } from "@/lib/mgr/new-transfer-view";
+import { checkedTransferLines, emptyKegOptions, linesForLocation, newTransferReason, transferDraftLines, transferLineError, transferPayloadLines } from "@/lib/mgr/new-transfer-view";
 import { withoutLine } from "@/lib/mgr/touched-lines";
 import { PrintButton } from "@/app/(app)/pick/print-button";
 import { IrreversibleSubmit } from "@/components/mgr/irreversible-submit";
@@ -121,6 +121,39 @@ describe("per-form reasons", () => {
       { skuId: "s", qty: 2, fromBinId: "a1", toBinId: "b1" },
       { skuId: "t", qty: -2, fromBinId: "a1", toBinId: "b1" },
     ]);
+  });
+
+  it("a transfer line can be empty kegs the From location holds, up to what the From bin has (#2705)", () => {
+    const kegs = { pool_id: "p", pool_name: "Owned", keg_size: "half_bbl", location_id: "tap", bin_id: "cooler", bin_name: "Cooler", qty: 12 };
+    const stock = [kegs, { ...kegs, bin_id: "dry", bin_name: "Dry", qty: 3 }, { ...kegs, bin_id: "wh", location_id: "warehouse", qty: 20 }, { ...kegs, keg_size: "sixth_bbl", qty: 0 }];
+    const [option, ...others] = emptyKegOptions(stock, "tap");
+    expect(option.label).toBe("Empty kegs · Owned ½ bbl · 12 in Cooler, 3 in Dry");
+    expect(others).toEqual([]);
+    expect(transferPayloadLines([{ skuId: option.id, qty: "3" }], "dry", "b1")).toEqual([{ kegPoolId: "p", kegSize: "half_bbl", qty: 3, fromBinId: "dry", toBinId: "b1" }]);
+
+    const beer = { id: "sku-id", label: "Pils", whole: "kegs" as const };
+    const check = (bin: string, ...quantities: string[]) => checkedTransferLines(quantities.map(qty => ({ skuId: option.id, qty })), [beer], stock, bin);
+    const errors = (lines: ReturnType<typeof check>) => lines.map((line, index) => transferLineError(line, index, lines.length).qty);
+    expect(errors(check("dry", "3"))).toEqual([undefined]);
+    expect(errors(check("dry", "1.5"))).toEqual(["Line 1: Enter whole kegs."]);
+    expect(errors(check("dry", "4"))).toEqual(["Line 1: the From bin holds 3 of these kegs. Enter fewer, or choose another From bin."]);
+    expect(errors(check("walk-in", "1"))[0]).toContain("holds 0 of these kegs");
+    // Two lines of the same kegs draw on the same bin.
+    expect(errors(check("dry", "2", "1"))).toEqual([undefined, undefined]);
+    expect(errors(check("dry", "2", "2")).every(error => error?.includes("holds 3 of these kegs"))).toBe(true);
+
+    const lines = checkedTransferLines([{ skuId: "sku-id", qty: "2" }, { skuId: option.id, qty: "3" }], [beer], stock, "dry");
+    expect(transferDraftLines(lines, [beer, option], new Map([["sku-id", 5]]), "Dry")).toEqual([
+      { sku: "sku-id", title: "Pils", qty: "2", whole: "kegs", stockNote: "5 on hand in Dry" },
+      { sku: option.id, title: option.label, qty: "3", whole: "kegs", emptyKegs: { held: 3, asked: 3 } },
+    ]);
+    const entered = [{ skuId: "sku-id", qty: "2" }, { skuId: option.id, qty: "3" }];
+    expect(linesForLocation(entered, stock, "warehouse")).toEqual(entered);
+    expect(linesForLocation(entered, stock, "elsewhere")).toEqual([entered[0], { skuId: "", qty: "3" }]);
+    const ends = { fromId: "tap", toId: "warehouse", fromBinId: "dry", toBinId: "b1" };
+    expect(newTransferReason({ ...ends, lines })).toBeNull();
+    const refused = [check("dry", "4"), check("dry", "1.5"), check("dry", "2", "2"), checkedTransferLines([{ skuId: "sku-id", qty: "1.5" }], [beer], stock, "dry")];
+    for (const lines of refused) expect(newTransferReason({ ...ends, lines })).toBe("Still needed: whole kegs, and no more empty kegs than the From bin holds.");
   });
 
   it("each order or transfer line marks the field that is wrong: the SKU, the quantity, or both", () => {
@@ -590,8 +623,8 @@ describe("refused beer check-in defaults (#1504)", () => {
       locations: [{ value: "wh", label: "Warehouse" }, { value: "tap", label: "Taproom" }],
       bins: [{ value: "cold", label: "Cold", locationId: "wh" }, { value: "a", label: "A", locationId: "tap" }, { value: "b", label: "B", locationId: "tap" }],
       lines: [
-        { id: "one", name: "Pils", outstanding: 2, sources: [{ id: "s1", label: "L1 · Cold", shipped: 4 }] },
-        { id: "two", name: "IPA", outstanding: 1, sources: [{ id: "s2", label: "L2 · Cold", shipped: 1 }, { id: "s3", label: "L3 · Cold", shipped: 1 }] },
+        { id: "one", name: "Pils", outstanding: 2, sources: [{ id: "s1", label: "L1 · Cold", returnable: 4 }] },
+        { id: "two", name: "IPA", outstanding: 1, sources: [{ id: "s2", label: "L2 · Cold", returnable: 1 }, { id: "s3", label: "L3 · Cold", returnable: 1 }] },
       ],
     };
     expect(defaultRefusedEntries(model, "wh")).toEqual({ s1: { qty: 2, binId: "cold", damaged: false } });
@@ -601,10 +634,12 @@ describe("refused beer check-in defaults (#1504)", () => {
 
   it("names what Check in refused beer still needs", () => {
     const entry = { qty: 2, binId: "a", damaged: false };
-    expect(refusedReturnReason("tap", { s1: entry })).toBeNull();
+    const model = { title: "Check in", locationId: "tap", locations: [], bins: [],
+      lines: [{ id: "line", name: "Pils", outstanding: 2, sources: [{ id: "s1", label: "Lot", returnable: 2 }] }] };
+    expect(refusedReturnReason(model, "tap", { s1: entry })).toBeNull();
     // A location with several bins opens with the quantity filled and no bin.
-    expect(refusedReturnReason("tap", { s1: { ...entry, binId: "" } })).toBe("Still needed: a destination bin for each received quantity.");
-    expect(refusedReturnReason("tap", { s1: { ...entry, qty: 0, binId: "" } })).toBe("Still needed: a received quantity above zero.");
-    expect(refusedReturnReason("", {})).toBe("Still needed: a return location and a received quantity above zero.");
+    expect(refusedReturnReason(model, "tap", { s1: { ...entry, binId: "" } })).toBe("Still needed: a destination bin for each received quantity.");
+    expect(refusedReturnReason(model, "tap", { s1: { ...entry, qty: 0, binId: "" } })).toBe("Still needed: a received quantity above zero.");
+    expect(refusedReturnReason(model, "", {})).toBe("Still needed: a return location and a received quantity above zero.");
   });
 });

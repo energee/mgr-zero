@@ -59,6 +59,26 @@ describe("POST /api/command bearer auth", () => {
     });
   });
 
+  it("exposes a retryable CSV update message when the database returns the older manifest response", async () => {
+    const requestId = randomUUID();
+    const input = { kind: "ship_tos", rows: [{ customerId: randomUUID(), label: "Saved", state: "PA", zip: "1910" }] };
+    const originalFetch = globalThis.fetch;
+    const intercept = vi.spyOn(globalThis, "fetch").mockImplementation(async (url, init) => {
+      if (String(url).endsWith("/rest/v1/rpc/begin_csv_import")) return Response.json({ rows: 1 });
+      return originalFetch(url, init);
+    });
+    try {
+      const response = await POST(commandReq({ breweryId, name: "import_csv", input, requestId }, adminToken));
+      expect(response.status).toBe(503);
+      expect(await response.clone().json()).toMatchObject({ ok: false, requestId, error: { code: "import_updating" } });
+      intercept.mockResolvedValueOnce(response);
+      const failure = await command(breweryId, "import_csv", input, requestId).catch(classifyCommandFailure);
+      expect(failure).toMatchObject({ kind: "unknown", message: expect.stringContaining("CSV import is being updated. Retry the same batch shortly.") });
+    } finally {
+      intercept.mockRestore();
+    }
+  });
+
   it("keeps an uncertain provider conflict distinct from a definitive refusal through HTTP", async () => {
     executionHandler.mockRejectedValueOnce(new UncertainCommandError("Check the original request.", 409, "conflict"));
     const response = await POST(commandReq({ breweryId, name: "execution_metadata_probe", input: {}, requestId: randomUUID() }, adminToken));
@@ -188,6 +208,14 @@ describe("POST /api/command bearer auth", () => {
     expect(json.error.code).toBe("invalid_request");
   });
 
+  it("refuses a misspelled field from an integration, before the command runs", async () => {
+    executionHandler.mockClear();
+    const res = await POST(commandReq({ breweryId, name: "execution_metadata_probe", input: { nmae: "x" }, requestId: randomUUID() }, adminToken));
+    expect(res.status).toBe(400);
+    expect(await res.json()).toMatchObject({ error: { code: "invalid_input", issues: [{ path: ["nmae"], code: "unrecognized_keys" }] } });
+    expect(executionHandler).not.toHaveBeenCalled();
+  });
+
   it("rejects an oversized command before authentication or dispatch", async () => {
     executionHandler.mockClear();
     const prefix = JSON.stringify({ breweryId, name: "execution_metadata_probe", input: {}, requestId: randomUUID() });
@@ -205,7 +233,7 @@ describe("POST /api/command bearer auth", () => {
   ])("browser client rejects a non-envelope response (%i) instead of crashing on its shape", async (status, json) => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ status, json }));
     try {
-      await expect(command("brewery-id", "upsert_brand", { name: "Pils" })).rejects.toThrow(`malformed response (${status})`);
+      await expect(command("brewery-id", "upsert_brand", { name: "Pils" })).rejects.toThrow(`MGR did not answer. Check your connection, then try again. (${status})`);
     } finally {
       vi.unstubAllGlobals();
     }
@@ -377,7 +405,7 @@ describe("POST /api/command bearer auth", () => {
     const res = await POST(commandReq({
       breweryId,
       name: "upsert_brand",
-      input: { name: "Nope" },
+      input: { name: "Nope", misspelled: true },
       requestId: randomUUID(),
     }, warehouseToken));
     const json = await res.json();
