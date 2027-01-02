@@ -106,6 +106,22 @@ describe("invitation email", () => {
     return { email, userId, waiting, link: await inviteLink(email) };
   }
 
+  it("keeps a late legacy Join name and never replaces an existing full_name on rollback", async () => {
+    const { email, userId, link } = await invite("staff");
+    expect(await press(link)).toBe("/accept?audience=staff");
+    const db = await createServerClient();
+    // The old app's Join payload, arriving after the one-time backfill.
+    expect((await db.auth.updateUser({ password: "test-password-1", data: { name: " Casey Miller ", mgr_invite_accepted: true } })).error).toBeNull();
+    const member = async () => (await runCommand("list_team_members", {}, ctx) as TeamMember[]).find(row => row.userId === userId);
+    expect(await member()).toMatchObject({ name: `Casey Miller <${email}>`, invited: false });
+    expect((await db.auth.getUser()).data.user?.user_metadata).not.toHaveProperty("full_name");
+
+    expect((await db.auth.updateUser({ data: { full_name: "Casey Current" } })).error).toBeNull();
+    expect((await db.auth.updateUser({ data: { name: "Old app rollback" } })).error).toBeNull();
+    expect(await member()).toMatchObject({ name: `Casey Current <${email}>` });
+    expect((await db.auth.getUser()).data.user?.user_metadata).toMatchObject({ full_name: "Casey Current", name: "Old app rollback" });
+  });
+
   describe.each(["staff", "customer"] as const)("for a new %s", audience => {
     const home = audience === "staff" ? "/" : "/portal";
 

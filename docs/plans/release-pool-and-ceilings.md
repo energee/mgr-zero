@@ -58,12 +58,19 @@ history window calculates nothing.
 | The pool cannot go below confirmed barrels or above the planned batch. Lowered under what is ordered, Confirm order flags **Over pool** | `private.set_batch_pool`, `lib/mgr/confirm-order-view.ts` |
 | One order per ship date, unless the buyer joins them | `shipGroups` in `lib/mgr/shop-view.ts`, applied by the portal cart |
 | Pre-order dates are alternatives. Each date's suggested packages jointly fit the shared batch after cart selections. Cart edits refresh suggestions; stale results cannot restore a button. No exact pool barrels are disclosed | `private.suggested_order` through cart-aware `portal_suggested_order`; portal cart refresh |
-| Weekly email suggestions fit together across all dates because email has no cart | The two-argument `private.suggested_order`, using the same owner with jointly fitted dates |
+| Weekly email suggestions fit together across New this week batch/date groups only. An older package in a fresh group participates; older groups in other sections spend neither the suggestion pool nor its ceiling | `release_digest_rows` scopes `private.suggested_order` candidates to visible fresh groups; `buildReleaseDigests` holds those groups to the ceiling |
 | Suggestions and layer rounding stay within availability and the buyer's ceiling. Combined carts and submissions still check the shared batch | `private.suggested_order` (availability), `heldToLimits` in `lib/mgr/release-view.ts` (ceiling), `private.assert_portal_offers` (submission) |
 | What a batch can be released as: every active packaged SKU of its brand, with no batch package share needed | view `release_batch_skus` |
 
-Barrels are compared at three decimals, in the database and on screen, because a
-sixtel is stored as 0.16666667 bbl. Ten barrels sell 60 sixtels, not 59.
+Barrel differences are compared at three decimals, in the database and on screen,
+because a sixtel is stored as 0.16666667 bbl. Ten barrels sell 60 sixtels, not 59.
+Package fitting floors the unrounded ratio, then tests only the next whole
+package against the same barrel-difference rule as checkout. An excess of exactly
+0.0005 bbl does not fit. Zero or negative remaining barrels yield no packages.
+Testing one candidate avoids turning the barrel tolerance into many tiny packages.
+Planning's material-demand projection remains a separate estimate with its
+documented package-ratio rounding (`projected-packaging-demand.md`); it reserves
+no beer and does not decide what buyers can order.
 
 Every path that draws on a pool locks the batch before its releases, so concurrent
 orders cannot oversell it. A path that also locks the SKU locks it first.

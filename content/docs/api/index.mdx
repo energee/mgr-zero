@@ -55,7 +55,7 @@ the lawful correction. The commit rechecks those facts and returns
 command with the same `requestId` returns its original result, even after the
 preview expires or stock changes.
 
-A request body may be at most **8 MiB**. Each authenticated account may make
+A request body may be at most **4 MiB**. Each authenticated account may make
 **120 requests per 60 seconds**; past that, `429 rate_limited` carries
 `Retry-After` in seconds. Cookie and bearer calls, every brewery, the pre-tenant
 operations, MCP, Ask MGR chat turns (`/api/chat`) and the portal payment handoff
@@ -667,7 +667,7 @@ server log line with the operation name, `code`, `requestId` and `correlationId`
 | 409 | `invite_email_confirmed` | An invitation cannot be emailed again because the person confirmed the address without signing in. | Do not retry. Ask the person to reset their password from the sign-in page and sign in. |
 | 409 | `no_pending_invite` | An invitation cannot be emailed again because the person has no open invitation. They may have signed in already. | Do not retry. Read the team or customer invitations again to see the person's current state. |
 | 409 | `stale_plan` | A reviewed packaging plan changed; the close or late packaging record wrote nothing. | Read the plan again with `get_packaging_close_plan` or `get_late_packaging_plan`, review the quantities and actuals, and save with the new `planRevision` or `reviewKey` and a new requestId. |
-| 413 | `request_too_large` | The JSON request body exceeded the 8 MiB transport limit. | Send a smaller batch. CSV imports still allow up to 5,000 rows, but unusually large string cells may require splitting the file. |
+| 413 | `request_too_large` | The JSON request body exceeded the 4 MiB limit. | Send a smaller batch. CSV imports still allow up to 5,000 rows, but unusually large string cells may require splitting the file. |
 | 415 | `unsupported_media_type` | The request did not declare application/json as its Content-Type. | Send Content-Type: application/json. A charset parameter is allowed; form and text bodies are refused. |
 | 422 | `invite_email_disabled` | Auth has email invitations disabled. | Ask the deployment owner to enable email invitations in Auth settings. |
 | 422 | `invite_email_invalid` | Auth refused the invitation address, including unsupported example or test domains. | Use a real, deliverable address. An earlier uncertain attempt must still be recovered before changing its saved input. |
@@ -682,6 +682,7 @@ server log line with the operation name, `code`, `requestId` and `correlationId`
 | 502 | `square_order_invalid` | Square returned malformed order data during sales sync. The failed page was not imported or recorded as covered; earlier completed pages remain saved. | Contact support to identify and correct the order using server diagnostics, then retry with the same `requestId`. Repeating an unchanged malformed page will not repair it. |
 | 502 | `upstream_unavailable` | An outside service the operation reads did not answer: it timed out, errored, or changed its page. The message names the service (TTB's public COLA registry for `search_colas`, or QuickBooks refusing to return one document for `sync_qbo_payments`). | Follow the message; when it names a QuickBooks document to check, fix that first. Otherwise retry later. A failed read is never reported as an empty result, so an empty list is a real no-match. |
 | 503 | `admission_unavailable` | The authenticated admission check was unavailable, so the operation did not run. | Retry later with the same `requestId` for an unchanged write. Report persistent failures with the `correlationId`. |
+| 503 | `auth_unavailable` | The bearer token could not be checked because the sign-in service did not answer, so the operation did not run. | Retry shortly with the same token, and the same `requestId` for an unchanged write. Do not sign in again. |
 | 503 | `import_updating` | A CSV import update is in progress. Some rows may already have been saved. | Wait briefly, then retry the identical batch with the same `requestId`. |
 {/* end ops:errors */}
 
@@ -689,6 +690,13 @@ server log line with the operation name, `code`, `requestId` and `correlationId`
 `409 conflict`. Retry the original input and `requestId` to reconcile it.
 
 ### Validation failures name their fields [#validation]
+
+A bearer request whose `input` holds a field the operation does not take is
+refused with `invalid_input`, at any depth, and the message lists the fields that
+belong there. A misspelled optional field would otherwise save without its value.
+Cookie requests, which come from MGR's own pages, ignore an extra field, except that
+`create_composed_format`, `publish_pos_item`, `publish_pos_menu` and
+`record_fermentation_reading` refuse it for every caller.
 
 `invalid_input` joins the schema's reasons in `error.message` with semicolons and
 lists them in `error.issues`. Use each issue's `path` (field names and array
@@ -791,12 +799,10 @@ the same batch.
 
 ### Fields the server computes [#computed]
 
-`/api/command` normally drops fields an operation does not declare. MCP refuses
-unknown top-level fields instead. In `/api/command`, sending your own `bbl` on an inventory movement has no
-effect: the server computes it from the SKU and quantity. Read the computed value
-back. `create_composed_format`, `publish_pos_item`, `publish_pos_menu` and
-`record_fermentation_reading` are the exception. They refuse an undeclared field
-with `400 invalid_input`.
+Do not send a value the server computes, such as `bbl` on an inventory movement,
+which comes from the SKU and quantity. A bearer request or an MCP call that sends
+one is refused with `400 invalid_input`, like any other field the operation does
+not declare. Read the computed value back instead.
 
 You do not send order-line prices. They are captured when the draft is saved, and
 a later price change does not rewrite an existing order. See
@@ -830,8 +836,8 @@ consent. A person's own session token is refused.
 | Tool | What it does |
 | --- | --- |
 | `get_started` | Call it first. Names the breweries the agent can reach and its roles there. When there is exactly one brewery, it also returns today's work. |
-| `find_operations` | Lists what the agent can read or propose, optionally matching words. |
-| `describe_operation` | Explains one operation: its fields, what they mean, an example input and, for a write, approval, compensation and offline replay. |
+| `find_operations` | With words, returns the 20 closest operations, best match first. Without, lists the name of every operation the agent can read or propose. |
+| `describe_operation` | Explains one operation: its input as JSON Schema, what each field means, an example input and, for a write, approval, compensation and offline replay. |
 | `run_query` | Runs one read by name. |
 | `propose_command` | Stores a change for the assigned reviewer. For a Slack request, pass `slackMessageId` to link the thread. |
 | `read_guide` | Reads how to do something in MGR. Without `section`, lists the headings of the staff guide and **How MGR works**. With one, such as `staff-guide#taproom-counts`, returns that whole section. |
@@ -851,17 +857,25 @@ or integrations are hidden, and so are reads that reach a provider or chat
 history. Calling one returns `agent_not_allowed`. Agents share the person's
 [request budget](#endpoint).
 
-`run_query` and `propose_command` refuse unknown top-level input fields with
-`invalid_input`. Use `describe_operation` to check the names before retrying.
+`run_query` and `propose_command` refuse an input field the operation does not
+take, at any depth, with `invalid_input`. Use `describe_operation` to check the
+names before retrying.
+
+Every tool says whether it only reads (`readOnlyHint`). None is marked
+destructive, because a change waits for a person.
 
 `run_query` returns the first complete rows that fit within 50 rows and 20,000
-characters. A shortened result sets `truncated` and omits `workflow`. For a
-plain list, `total` counts the rows this request returned before shortening.
-That may be just one page. Filter the request or, if the query accepts `limit`
-and `page`, start again at page 1 with a smaller limit so no rows are skipped.
+characters. A shortened result sets `truncated` and omits `workflow`. A plain
+list also gives `total` and `nextOffset`: repeat the call with `offset` set to
+`nextOffset`, beside `name` and not inside `input`, until `truncated` is false.
+The list is read again each time, so a change between calls can shift a row.
+`total` counts the rows this request returned. If the query takes `page` and
+`limit`, that is one page: keep the same `page` while you use `offset`, then ask
+for the next page.
 For a history page, pass `data.nextCursor` as `cursor` without `page` to read
 on from the last row shown. A numbered page keeps its own `data.total`.
-If a single record cannot fit, `data` is null. Narrow the request and retry.
+If a single record cannot fit, `data` is null. Narrow the request and retry. In a
+plain list, `nextOffset` steps past that record.
 
 `get_started` gives the same warning as `todayTruncated` and `todayMessage`
 beside `today`. When shortened, the list is only the start of the day's work.
@@ -875,7 +889,10 @@ hints, not authorization or a promise of success. MGR checks the current facts
 again when you act.
 
 A refusal is a tool result with `isError` set, holding `code`, `message` and
-`issues`. The [validation rules](#validation) apply.
+`issues`. The [validation rules](#validation) apply. `rate_limited` adds
+`retryAfterSeconds`. A fault on MGR's side adds a `correlationId` to quote when
+reporting it. A `503` from the endpoint means MGR could not check the sign-in:
+try again shortly, without signing in again.
 
 The 90-day Agent activity log records tool names, outcomes and failing input
 paths, not input or output values. The separate Slack audit records messages,
@@ -988,6 +1005,13 @@ authorizing Admin then cannot approve it, when all of these hold at creation:
 
 Later changes do not move an existing proposal.
 
+Proposing the same change again while it waits returns the waiting proposal, with
+its original `expiresAt` and `alreadyWaiting: true`. "The same" means the same
+agent, brewery, command, input, Slack thread and reviewer. To ask for a second
+identical change, wait until the first is decided. Once a proposal is decided or
+about to expire, the same call makes a new one. So after a lost answer, read the
+record first: the change may already have been approved and run.
+
 One agent can have 50 proposals waiting at a brewery, including those assigned to
 other reviewers. Further proposals return `bad_request` until one is decided or
 expires. An input over 64 kB is refused the same way; propose it in smaller parts.
@@ -997,6 +1021,12 @@ only the proposals it made itself, including those routed to a Slack requester;
 any other answers `not_found`. `status` is `pending`, `approved`, `declined`,
 `committed`, `failed` or `expired`. `failure` gives a `failed` proposal's reason.
 `edits` holds the values the person changed before approving, or `null`.
+`recordIds` holds the ids in a `committed` command's result, under the names and
+nesting the command uses, such as `{ "id": "<uuid>" }` or
+`{ "batch": { "id": "<uuid>" } }`. A name such as `location_id` can point to a
+record the change belongs to, not one it made. No other part of the result is
+given. It is `null` when the result held no ids, and for proposals committed before
+this was recorded.
 `approved` that stays `approved` means the result is unknown, so check the record
 before proposing it again. A rejected or superseded Square publication, or a
 superseded sync, is not a commit: review the provider's current state before
