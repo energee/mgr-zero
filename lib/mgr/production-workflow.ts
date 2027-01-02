@@ -25,6 +25,9 @@ export const PACKAGING_STATE: Record<ReturnType<typeof packagingPhase>, string> 
   needs_source: "Scheduled", planned: "Scheduled", started: "Started", closed: "Closed", cancelled: "Cancelled",
 };
 
+/** A run whose tank was emptied before its packages were counted; it is reconciled, not started or closed. */
+export const PENDING_RECONCILIATION = "Pending reconciliation";
+
 /** An active vessel is not known to be empty until its occupancy was reviewed. */
 export function vesselPhase(active: boolean, occupied?: boolean) {
   if (!active) return "retired";

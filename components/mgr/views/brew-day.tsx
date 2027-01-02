@@ -6,7 +6,7 @@ import { sentenceCase } from "@/lib/mgr/labels";
 import { bblExact, formatVolume } from "@/lib/volume";
 import { runNo } from "@/lib/mgr/doc-no";
 import { packagedBbl } from "@/lib/mgr/packaging-runs-view";
-import { PACKAGING_STATE, packagingPhase } from "@/lib/mgr/production-workflow";
+import { PACKAGING_STATE, packagingPhase, PENDING_RECONCILIATION } from "@/lib/mgr/production-workflow";
 import { RecordTable } from "./record-table";
 import { IrreversibleSubmit } from "@/components/mgr/irreversible-submit";
 import { CommandFormMessage } from "@/components/mgr/command-form";
@@ -53,7 +53,7 @@ function PackagingHistory({ runs }: { runs: NonNullable<BrewDayViewModel["packag
       rows={runs.toSorted((a, b) => (b.packaged_on ?? b.planned_on).localeCompare(a.packaged_on ?? a.planned_on)).map(run => {
         const closed = Boolean(run.closed_at);
         // The query leaves cancelled runs out. An unstarted run reads the same word with or without a tank, so the source does not matter here.
-        const status = PACKAGING_STATE[packagingPhase({ ...run, cancelled_at: null }, true)];
+        const status = run.packaging_pending ? PENDING_RECONCILIATION : PACKAGING_STATE[packagingPhase({ ...run, cancelled_at: null }, true)];
         const date = closed ? run.packaged_on : run.planned_on;
         const quantities = run.formats.map(output => {
           const qty = closed ? output.qty_actual : output.qty_planned;

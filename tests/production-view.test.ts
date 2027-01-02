@@ -374,6 +374,13 @@ describe("Brew day view", () => {
     expect(text.indexOf("RUN-1035")).toBeLessThan(text.indexOf("RUN-1032"));
     expect(text).not.toMatch(/90 × Case|12 × Half|Dec 8, 2026|0\.00 bbl/);
   });
+  it("says a batch's run is waiting for counts in the words the packaging list uses", () => {
+    const waiting = { id: "one", run_no: 1032, planned_on: "2026-12-08", started_at: null, closed_at: null, packaging_pending: true,
+      lot_code: null, packaged_on: null, href: "/packaging/one", formats: [] };
+    const text = textOf(htmlOf(createElement(BrewDayView, { model: { ...brewDayTurnsHazy, packagingRuns: [waiting] } })));
+    expect(text).toContain("Pending reconciliation");
+    expect(text).not.toContain("Scheduled");
+  });
   it("makes multiple recorded turns reachable", () => {
     const html = htmlOf(createElement(BrewDayView, { model: brewDayTurnsHazy }));
     for (const label of ["Add brew turn", "Correct turn 1", "Correct turn 2", "Turn 1", "Turn 2"]) expect(html).toContain(label);

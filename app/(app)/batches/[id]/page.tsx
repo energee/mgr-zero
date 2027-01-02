@@ -170,8 +170,8 @@ export default async function BatchPage({ params, searchParams }: { params: Prom
     vesselHref: split ? "/cellar" : tankHref, vesselBbl: tanks.length === 1 ? tanks[0].bbl : undefined, vessels,
     initialBbl, brewedOn,
     lossHistory: lossHistory ?? undefined,
-    packagingRuns: packagingRuns.map(({ id, run_no, planned_on, started_at, closed_at, packaged_on, lot_code, formats }) => ({
-      id, run_no, planned_on, started_at, closed_at, packaged_on, lot_code, formats, href: `/packaging/${id}`,
+    packagingRuns: packagingRuns.map(({ id, run_no, planned_on, started_at, closed_at, packaging_pending, packaged_on, lot_code, formats }) => ({
+      id, run_no, planned_on, started_at, closed_at, packaging_pending, packaged_on, lot_code, formats, href: `/packaging/${id}`,
     })),
     startedFrom: startedFrom ? { label: batchLabel(startedFrom.batch_no, startedFrom.brand_name), href: `/batches/${startedFrom.batch_id}`, bbl: startedFrom.bbl } : undefined,
     baseRecipe: recipes?.find(recipe => recipe.id === batchRecipe?.base_recipe_id)?.title,

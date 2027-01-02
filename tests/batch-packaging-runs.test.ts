@@ -7,7 +7,7 @@ import { runCommand } from "@/lib/commands/registry";
 import "@/lib/commands/all";
 
 type Ctx = Awaited<ReturnType<typeof makeStaffCtx>>;
-type Listed = { id: string; packaged_on: string | null; brand_name: string; vessel_name: string | null; cancelled_at: string | null; closed_at: string | null; planned: { unit: string; qty: number }[] };
+type Listed = { id: string; packaged_on: string | null; brand_name: string; vessel_name: string | null; cancelled_at: string | null; closed_at: string | null; packaging_pending?: boolean; planned: { unit: string; qty: number }[] };
 let owner: Ctx, brewer: Ctx, sales: Ctx;
 let catalog: Awaited<ReturnType<typeof seedCatalog>>;
 const day = "2026-10-01";
@@ -44,6 +44,16 @@ it("lists a batch's planned and cancelled runs, oldest planned first, and no oth
   expect(runs.map(run => run.id)).toEqual([cancelled.id, later.id]);
   expect(runs[0].cancelled_at).not.toBeNull();
   expect(runs[1]).toMatchObject({ brand_name: "Run list IPA", vessel_name: "Run list tank", cancelled_at: null, closed_at: null, packaged_on: null, planned: [{ unit: "each", qty: 10 }] });
+});
+
+it("says a run is waiting for packaging counts, as the packaging list does, unless it was cancelled", async () => {
+  const batch = await brewed("Pending run tank");
+  const cancelled = await plan(batch.occupancyId, "2026-10-05");
+  await runCommand("cancel_packaging_run", { runId: cancelled.id }, brewer);
+  const waiting = await plan(batch.occupancyId, "2026-10-09");
+  await admin.from("vessel_occupancies").update({ ended_at: `${day}T20:00:00Z`, packaging_pending_on: day }).eq("id", batch.occupancyId).throwOnError();
+  const pending = Object.fromEntries((await listed(batch.batchId)).map(run => [run.id, run.packaging_pending]));
+  expect(pending).toEqual({ [cancelled.id]: undefined, [waiting.id]: true });
 });
 
 it("keeps the brew day readable and lets an agent page through an oversized history", async () => {
