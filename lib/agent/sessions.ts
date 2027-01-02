@@ -1,5 +1,6 @@
 // lib/agent/sessions.ts — logs what a model did: names, codes and timings, never input
-// or output values, because those are tenant data. docs/plans/agent-access.md, Phase 4.
+// or output values, because those are tenant data. Also words a failure for the model. docs/plans/agent-access.md, Phase 4.
+import { AdmissionError } from "@/lib/commands/admission";
 import { CommandError, type Ctx, getCommandDefinition } from "@/lib/commands/registry";
 
 export type AgentStep = {
@@ -22,12 +23,26 @@ function safePath(path: (string | number)[] = []) {
 
 /** What a failed tool call says about itself. A 4xx is MGR refusing; anything else is a fault. */
 export function failureOf(error: unknown): Pick<AgentStep, "outcome" | "errorCode" | "inputPath"> {
-  if (!(error instanceof CommandError)) return { outcome: "failed" };
+  if (!(error instanceof CommandError)) return { outcome: "failed", errorCode: "internal_error" };
   return {
     outcome: error.status < 500 ? "refused" : "failed",
     errorCode: error.code,
     inputPath: safePath(error.issues?.[0]?.path),
   };
+}
+
+/** What the model is told about a failure. MGR's own faults carry a reference that finds their log line,
+ * and never the text of an unexpected error, which can quote a record. */
+export function failureFor(tool: string, error: unknown) {
+  const { code, message, issues, status } = error instanceof CommandError ? error : new CommandError("internal error", 500, "internal_error");
+  if (error instanceof AdmissionError) return { code, message, retryAfterSeconds: error.retryAfter };
+  if (status < 500) return { code, message, issues };
+  const correlationId = crypto.randomUUID();
+  // As in /api/command, only fixed names and codes are logged. `cause` is a Postgres or Node error code.
+  console.error(JSON.stringify({ event: "agent_tool_failed", tool, correlationId, code,
+    error: error instanceof Error ? error.name : typeof error,
+    cause: error instanceof CommandError ? undefined : (error as { code?: string } | null)?.code }));
+  return { code, message, correlationId };
 }
 
 type ToolEnd = { toolName: string; input: unknown; durationMs: number; output: { type: "tool-result"; output: unknown } | { type: "tool-error"; error: unknown } };

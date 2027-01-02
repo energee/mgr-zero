@@ -193,6 +193,9 @@ to Supabase. `.agents/ARCHITECTURE.md` (iron rule 3) lists them.
   the rule (Negative 1).
 - Ask MGR uses the same read tools. It keeps its in-chat preview for writes, because
   a proposal needs an OAuth client.
+- When a running tool fails, its model gets the same JSON as an MCP agent. The AI SDK
+  passes on only an error's text, so `createComposerTools` puts the JSON there. Input the
+  SDK refuses against a tool's schema never runs, so the model gets the SDK's own text.
 
 ### Phase 4 — Session log and notes
 

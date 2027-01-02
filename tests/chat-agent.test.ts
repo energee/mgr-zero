@@ -68,6 +68,27 @@ describe("composer agent tools", () => {
     expect(handler).toHaveBeenCalledTimes(1);
   });
 
+  // The AI SDK gives the model only a thrown error's text, so that text has to carry the whole failure.
+  it("tells the model what to correct, how long to wait, or which reference to quote", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const handler = vi.fn().mockRejectedValue(new Error("duplicate key: Jane Buyer"));
+    defineQuery({ name: "available", input: z.object({ skuId: z.string().optional() }), roles: ["admin"], handler });
+    const { run_query } = createComposerTools(ctx, "conversation");
+    const failure = async (input?: Record<string, unknown>) => {
+      const error = await Promise.resolve(run_query.execute!({ name: "available", input }, options)).catch((thrown: CommandError) => thrown) as CommandError;
+      return JSON.parse(error.message);
+    };
+    expect(await failure({ sku_id: "x" })).toMatchObject({ code: "invalid_input", issues: [{ path: ["sku_id"] }] });
+    vi.mocked(requireAdmission).mockRejectedValueOnce(new AdmissionError(5));
+    expect(await failure()).toEqual({ code: "rate_limited", message: "too many requests", retryAfterSeconds: 5 });
+    const fault = await failure();
+    expect(fault).toEqual({ code: "internal_error", message: "internal error", correlationId: expect.any(String) });
+    // runCommand logs the raw error itself, so this checks only the line the reference finds.
+    const logged = log.mock.calls.find(([line]) => String(line).includes(fault.correlationId));
+    expect(logged).toEqual([expect.not.stringContaining("Jane Buyer")]);
+    log.mockRestore();
+  });
+
   it("offers an in-app handoff, not a chat write, for a missing location", async () => {
     const handler = vi.fn(async () => ({ hasLocation: false, hasBrand: true }));
     defineQuery({ name: "get_first_run_state", input: z.object({}), roles: ["admin"], handler });
@@ -105,7 +126,7 @@ describe("composer agent tools", () => {
     defineCommand({ name: "record_movement", input: z.object({ qty: z.number() }), roles: ["admin"], requiresConfirmation: true, preview, handler: vi.fn() });
     const proposal = vi.fn();
     const tools = createComposerTools(ctx, "conversation", proposal);
-    await expect(tools.record_movement.execute!({ qty: 9 }, options)).rejects.toMatchObject({ message: "Choose an active SKU." });
+    await expect(tools.record_movement.execute!({ qty: 9 }, options)).rejects.toMatchObject({ message: expect.stringContaining("Choose an active SKU.") });
     expect(proposal).not.toHaveBeenCalled();
     await expect(tools.record_movement.execute!({ qty: -1 }, options)).resolves.toMatchObject({ status: "awaiting_confirmation" });
   });

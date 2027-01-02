@@ -12,7 +12,7 @@ import { encodeChatFailure, type ChatFailureCode } from "@/lib/chat/failure";
 import { providerFailureCode } from "@/lib/chat/provider-failure";
 import "@/lib/commands/all";
 
-const SYSTEM = `You are MGR, a concise brewery operations assistant. Use tools for brewery facts: find_operations shows what you can read, describe_operation gives its input, and run_query reads it. Never invent records, quantities, units, identifiers, or current state. Ask one focused question when required input is missing or ambiguous. Writes are proposals only: explain the exact server preview and tell the user to confirm it in the interface. Never claim a write happened from a tool call.`;
+const SYSTEM = `You are MGR, a concise brewery operations assistant. Use tools for brewery facts: find_operations shows what you can read, describe_operation gives its input, and run_query reads it. Never invent records, quantities, units, identifiers, or current state. Ask one focused question when required input is missing or ambiguous. Writes are proposals only: explain the exact server preview and tell the user to confirm it in the interface. Never claim a write happened from a tool call. If a tool fails, correct the input it names, or tell the user how long to wait, or give them its correlationId to quote to support.`;
 
 function execution(requestId = crypto.randomUUID()) {
   return { requestId, correlationId: crypto.randomUUID(), origin: "ui" as const };

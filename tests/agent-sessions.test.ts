@@ -149,7 +149,7 @@ describe("agent session log", () => {
     expect(end("record_movement", { qty: 1 }, { type: "tool-result", output: { error: "This action is not allowed." } })).toMatchObject({ outcome: "refused" });
     const refused = new CommandError("no", 403, "agent_not_allowed");
     expect(end("run_query", { name: "secret" }, { type: "tool-error", error: refused })).toMatchObject({ outcome: "refused", errorCode: "agent_not_allowed" });
-    expect(end("run_query", { name: "get_today" }, { type: "tool-error", error: new Error("boom") })).toMatchObject({ outcome: "failed" });
+    expect(end("run_query", { name: "get_today" }, { type: "tool-error", error: new Error("boom") })).toMatchObject({ outcome: "failed", errorCode: "internal_error" });
   });
 
   it("logs a recorder failure and does not throw it", async () => {

@@ -41,7 +41,7 @@ beforeAll(async () => {
     return (answers[path] ?? (() => list([])))();
   });
   ({ POST } = await import("@/app/api/mcp/route"));
-});
+}, 60_000); // Importing the routes can pass the 10-second default on a busy machine.
 
 beforeEach(() => {
   calls = [];
