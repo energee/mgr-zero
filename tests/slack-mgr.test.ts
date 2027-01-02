@@ -109,8 +109,9 @@ describe("Slack proposal ownership", () => {
     return { ...bot, requester, team, bin, linkId: proof.linkId };
   }
 
-  it("routes a routine to the verified sender, preserves the agent's receipt and commits only as the reviewer", async () => {
+  it.each([null, "full_name", "name"])("routes a routine to the verified sender with %s and commits only as the reviewer", async (nameKey) => {
     const { ctx, owner, requester, breweryId, team, bin, age } = await linkedThread();
+    if (nameKey) expect((await requester.db.auth.updateUser({ data: { [nameKey]: " Casey Miller " } })).error).toBeNull();
     await deliver({ text: "Add a bin" }, team);
     await deliver({ ts: reply, thread_ts: root, text: "Call it Pantry" }, team);
     age();
@@ -119,7 +120,9 @@ describe("Slack proposal ownership", () => {
     const { proposalId } = await proposeCommand(ctx, bin, run.id);
     const account = await requester.db.auth.getUser();
     expect(await runCommand("list_agent_proposals", {}, requester)).toMatchObject([{
-      id: proposalId, slack_thread_ts: root, slack_requester_name: account.data.user!.email, slack_agent_name: "Test agent",
+      id: proposalId, slack_thread_ts: root,
+      slack_requester_name: nameKey ? `Casey Miller <${account.data.user!.email}>` : account.data.user!.email,
+      slack_agent_name: "Test agent",
     }]);
     expect(await runCommand("list_agent_proposals", {}, owner)).toEqual([]);
     await expect(runCommand("get_proposal_status", { proposalId }, owner)).rejects.toMatchObject({ code: "not_found" });

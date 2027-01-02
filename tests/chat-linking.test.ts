@@ -43,12 +43,12 @@ describe("staff linking", () => {
     expect(ttl).toBeLessThanOrEqual(11 * 60_000);
   });
 
-  it("previews the provider display name, both stable Slack ids, and MGR account email", async () => {
+  it.each(["full_name", "name"])("previews Slack identity and MGR account %s with email", async (nameKey) => {
     const b = await makeBrewery();
     const ctx = await makeStaffCtx(b.id);
     const inst = await activeInstallation(b.id, ctx.userId);
     const account = await admin.auth.admin.getUserById(ctx.userId);
-    expect((await admin.auth.admin.updateUserById(ctx.userId, { user_metadata: { full_name: "Owner (Admin)" } })).error).toBeNull();
+    expect((await ctx.db.auth.updateUser({ data: { [nameKey]: "Owner (Admin)" } })).error).toBeNull();
     const issued = await issueChatLinkProof(admin, inst.id, "U-DISPLAY", "Morgan Slack");
     const preview = await runCommand("get_chat_link_intent", { proof: issued.proof }, ctx) as ChatLinkIntent;
     expect(preview.slackIdentity).toContain("Morgan Slack");
@@ -58,10 +58,25 @@ describe("staff linking", () => {
     expect(preview.mgrIdentity).toContain("Owner (Admin)");
     expect(preview.mgrIdentity).toContain(account.data.user!.email!);
     expect((await linkRow(issued.linkId)).state).toBe("pending");
+    await runCommand("consume_chat_link_proof", { proof: issued.proof }, ctx);
+    expect(await runCommand("list_chat_user_links", {}, ctx)).toEqual([
+      expect.objectContaining({ name: `Owner (Admin) <${account.data.user!.email}>` }),
+    ]);
     const blank = await admin.rpc("issue_chat_link_proof", {
       p_installation: inst.id, p_external_user_id: "U-BLANK", p_proof_hash: "a".repeat(64), p_external_display_name: " ",
     });
     expect(blank.error?.message).toContain("display name required");
+  });
+
+  it("keeps a pricing-only member's legacy identity available in the link preview", async () => {
+    const b = await makeBrewery();
+    const owner = await makeStaffCtx(b.id);
+    const member = await makeStaffCtx(b.id, "pricing_manager");
+    const inst = await activeInstallation(b.id, owner.userId);
+    expect((await member.db.auth.updateUser({ data: { name: "Casey Pricing" } })).error).toBeNull();
+    const issued = await issueChatLinkProof(admin, inst.id, "U-PRICING", "Casey Slack");
+    const preview = await runCommand("get_chat_link_intent", { proof: issued.proof }, member) as ChatLinkIntent;
+    expect(preview.mgrIdentity).toBe(`Casey Pricing <${(await member.db.auth.getUser()).data.user!.email}>`);
   });
 
   it("refuses to issue for an installation that is not active", async () => {
@@ -112,7 +127,9 @@ describe("staff linking", () => {
     expect((await linkRow(forCustomer.linkId)).state).toBe("pending");
 
     const outsider = await makeStaffCtx((await makeBrewery()).id);
+    expect((await outsider.db.auth.updateUser({ data: { name: "Owner (Admin)", role: "admin", brewery_id: b.id } })).error).toBeNull();
     const forOutsider = await issueChatLinkProof(admin, inst.id, "U302", "Morgan Slack");
+    expect((await outsider.db.rpc("get_chat_link_intent", { p_brewery: b.id, p_proof_hash: createHash("sha256").update(forOutsider.proof).digest("hex") })).error?.code).toBe("42501");
     await expect(runCommand("consume_chat_link_proof", { proof: forOutsider.proof }, outsider)).rejects.toThrow(/member|permission/i);
     expect((await linkRow(forOutsider.linkId)).state).toBe("pending");
   });

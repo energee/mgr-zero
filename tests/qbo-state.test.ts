@@ -949,11 +949,11 @@ describe("who owns an invoice balance", () => {
   });
 });
 
-it("shows the account email beside an editable QuickBooks sync operator name", async () => {
+it.each(["full_name", "name"])("shows the account email beside an editable QuickBooks sync operator %s", async (nameKey) => {
   const f = await stateFixture();
   const requestId = crypto.randomUUID();
   const account = await admin.auth.admin.getUserById(f.ctx.userId);
-  expect((await f.ctx.db.auth.updateUser({ data: { full_name: "Owner (Admin)" } })).error).toBeNull();
+  expect((await f.ctx.db.auth.updateUser({ data: { [nameKey]: "Owner (Admin)" } })).error).toBeNull();
   await beginQboInvoiceSync(f.ctx, requestId);
   const email = account.data.user!.email!;
   const latest = await runCommand("get_qbo_sync_status", {}, f.ctx) as { latest: { operator: string } };
