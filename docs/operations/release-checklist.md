@@ -116,6 +116,87 @@ Owner dispositions (#1667):
    results. Local `db lint` is not hosted-advisor evidence. Compare them with the
    [accepted findings](#accepted-advisor-findings).
 
+### Required maintenance cutover for the December 31 upgrade
+
+Owner: Ted. This is an incompatible upgrade from `3b272d22` to `e8de5a78`,
+not a rolling deployment. No agent may execute these hosted steps.
+
+Before merging the release, block Vercel traffic at the edge, including every
+old deployment URL and alias, API requests, server actions, invite acceptance,
+keg operations, webhooks and automation bypasses. Disable hosted job schedules,
+cancel pending runs, pause Square sync/retries, and stop direct PostgREST callers.
+Wait for already-started functions, deferred work and database transactions to
+finish. Confirm the drain in Vercel runtime logs and `pg_stat_activity`; an idle
+HTTP connection is not proof that a job has finished.
+
+In Supabase's Data API integration overview, turn **Enable Data API** off.
+Do not pause the database: the migration connection must remain available.
+Do not change managed role logins, kill sessions, alter grants or skip migrations.
+Keep this external fence in place until the recovery procedure below permits
+reopening. Deployment success or failure must not change it.
+
+Production runs `scripts/release-cutover.ts` before `supabase db push`. It reads
+the actual target's migration history. While any of `20261231185110`,
+`20261231185120`, `20261231185121`, `20261231185210` remain pending, it requires
+`MGR_RELEASE_CUTOVER`, a JSON record with these fields:
+
+- `tree`: `git rev-parse HEAD^{tree}` for the final reviewed release tree.
+  A merge with the identical tree uses the same value; a changed tree needs
+  fresh confirmation. This does not require predicting a merge commit SHA.
+- `databaseHost`: hostname from the production migration URL.
+- `supabaseUrl`: exact production `NEXT_PUBLIC_SUPABASE_URL`.
+- `pending`: sorted array of **all** unapplied migration versions, not just
+  the four incompatible versions.
+- `expiresAt`: ISO timestamp no more than one hour ahead.
+- `owner`: the operator recording the evidence in the release PR.
+- `oldDeploymentsBlocked`, `jobsDrained`, `squarePaused`,
+  `directCallersStopped`, `activeTransactionsDrained`: literal `true`,
+  only after the operator has established each fact.
+
+Set the record on the production build only. If automatic Git deployment starts
+before the record is ready, the build must fail; redeploy the same reviewed tree
+after completing the gate. Never invent a record to get a build through.
+
+The executable also requires a positive HTTP 406 `PGRST106` response naming only
+`pg_pgrst_no_exposed_schemas`, using the existing public key and public profile.
+Other responses, outages, redirects and timeouts fail before push. If the hosted
+switch returns a different response, stop and review the verifier against the
+supported platform behavior; do not broaden it to accept a generic failure.
+This platform response has not been verified on Production by this change.
+
+The HTTP check establishes schema non-exposure, not job drain or edge protection.
+Those remain explicit owner confirmations, not automated assurances. Verify that
+the migration URL and public project URL identify the same production project.
+The script does not provision maintenance or restore traffic.
+
+While fenced, apply every migration and build the compatible application.
+The fence covers buyer question-date reads, stale portal draft saves/checkouts,
+the Square multi-location retry between the two resume migrations, and old keg
+and accept-invite domain calls. Never infer a stale cart baseline or restore
+buyer access to private invoice columns to avoid maintenance.
+
+On migration failure, build failure, canceled deployment or failed smoke, leave
+Data API disabled, edge traffic blocked and jobs stopped. Inspect which immutable
+migrations committed; retry only a reviewed compatible build or forward fix.
+Never promote the old `3b272d22` app against the changed database. A rollback
+candidate must include the new portal baseline and invoice readers, Square resume
+contract, and current keg/invite callers. Backup restoration is a separate,
+owner-approved recovery with an accepted data-loss window.
+
+Before reopening, verify every migration applied, the deployed SHA/tree and all
+required checks. Permanently retire incompatible deployment URLs and disable
+their jobs so they cannot return when the project block is removed. Restore Data
+API only with edge access still restricted to the compatible candidate. Run the
+hosted smoke, including draft reload/save/place, question dates, a partial Square
+retry over more than ten locations, and keg/invite flows. If smoke fails, disable
+Data API again and keep public traffic blocked. Only after a pass may Ted reopen
+public traffic and resume jobs on that compatible deployment. Record each step,
+evidence, rollback candidate and operator in the release PR.
+
+Normal development and preview builds do not run this production gate. Later
+production builds with these incompatible versions already applied need no
+cutover record; the external fence still must not be removed on a failed upgrade.
+
 ### Accepted advisor findings
 
 Production counts are from 2026-09-18.

@@ -78,6 +78,7 @@ const pureTests = [
   "tests/retention-prune-route.test.ts",
   "tests/job-scheduler-workflow.test.ts",
   "tests/vercel-deploy.test.ts",
+  "tests/release-cutover.test.ts",
   "tests/doc-agent-watch.test.ts",
   "tests/documentation-health.test.ts",
   "tests/guide-audit.test.ts",
