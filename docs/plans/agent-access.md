@@ -165,6 +165,13 @@ to Supabase. `.agents/ARCHITECTURE.md` (iron rule 3) lists them.
   `agent_proposals.edits` sits beside the agent's `input`, the command runs with
   `input || edits`, and `get_proposal_status` returns the edits so the agent can see
   what ran.
+- Proposing the same change again while it waits returns the waiting proposal
+  (2027-01-01), so a retry does not add a card. Another Slack thread or reviewer, or a card
+  with under five minutes left, still gets a new one. Once decided,
+  the same input is a new proposal, because a person may want the change twice.
+- `agent_proposals.record_ids` holds only the ids in a committed command's result. The
+  reviewer of a Slack proposal may see more than the agent's own person, so the rest
+  of the result is never stored.
 - Hardening after the 2026-12-11 security review
   (`20261211210000_proposal_audit_hardening.sql`): `decided_at` records the decision;
   begin, decline and finish require current staff membership; an agent token reads
