@@ -9,6 +9,7 @@ import { isUuid } from "@/lib/uuid";
 // while auth reads the membership, so those two overlap.
 import { NextResponse } from "next/server";
 import { AdmissionError, requireAdmission } from "@/lib/commands/admission";
+import { refuseUnknownFields } from "@/lib/agent/operations";
 import { bearerCaller, routeCaller } from "@/lib/commands/context";
 import {
   type CommandContextExpectation,
@@ -18,6 +19,7 @@ import {
   type CommandSuccess,
   CommandError,
   UncertainCommandError,
+  canRun,
   getCommandDefinition,
   runCommand,
 } from "@/lib/commands/registry";
@@ -128,6 +130,11 @@ export async function POST(req: Request) {
     if (context.status === "rejected") throw context.reason;
     if (admitted.status === "rejected") throw admitted.reason;
     const ctx = context.value;
+    // An integration learns of a misspelled field here, before a write saves without it. MGR's own
+    // pages use the cookie session: their forms may send more than a command reads.
+    // A caller who may not run this is left to runCommand, whose refusal says so.
+    const mayRun = canRun(ctx, definition.name) && !(ctx.agent && definition.kind === "command");
+    if (token !== null && mayRun) refuseUnknownFields(definition.name, definition.input, body.input);
     const response: CommandSuccess<unknown> = {
       ok: true,
       data: await timeStage(stages, "command", () => runCommand(body.name, body.input, ctx, execution)),

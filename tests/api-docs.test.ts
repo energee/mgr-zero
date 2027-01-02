@@ -30,6 +30,11 @@ const AREA_PAGES = () => API_AREAS.map((a) => AREA(a.slug));
 const ALL = () => [INDEX(), ...AREA_PAGES()].join("\n");
 
 describe("HTTP API reference", () => {
+  it("names a field's format, whether the type or a check carries it", () => {
+    const types = fieldsOf(z.object({ a: z.uuid(), b: z.string().uuid(), c: z.email(), d: z.iso.datetime({ offset: true }), e: z.string() })).map(field => field.type);
+    expect(types).toEqual(["uuid", "uuid", "email", "timestamp (ISO 8601)", "string"]);
+  });
+
   it("asks Zod whether nested wrappers accept omission and null", () => {
     expect(isOptional(z.string().nullable().optional().readonly())).toBe(true);
     expect(isOptional(z.string().nullable())).toBe(false);
