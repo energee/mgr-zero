@@ -127,7 +127,7 @@ defineQuery({
   handler: async (ctx, i) => {
     let q = ctx.db.from("keg_events")
       .select("id, pool_id, keg_size, qty, reason, location_id, bin_id, customer_id, shipment_id, at, note, created_at, locations(name), bins(name)", { count: "exact" })
-      .eq("brewery_id", ctx.breweryId).order("at", { ascending: false }).limit(i.limit);
+      .eq("brewery_id", ctx.breweryId).order("at", { ascending: false }).order("id").limit(i.limit);
     if (i.poolId) q = q.eq("pool_id", i.poolId);
     if (i.customerId) q = q.eq("customer_id", i.customerId);
     const [page, balances] = await Promise.all([

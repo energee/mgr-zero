@@ -127,6 +127,12 @@ to Supabase. `.agents/ARCHITECTURE.md` (iron rule 3) lists them.
   a new query that does this, so that class is closed by default. Plain database
   reads stay open by default, because roles already limit them (Q4).
 
+- The token is checked once per request and the identity travels in
+  `AuthInfo.extra`. `requireAgent` answers 503 when that check could not run,
+  because a 401 makes the client ask its person to sign in again (2027-01-01).
+- A plain list a tool shortens is read on with `offset`. This re-reads the whole
+  list each time, so a list query needs an order with no ties.
+
 ### Phase 3 — Every write, as a proposal a person approves
 
 - A token can call `create_agent_proposal` directly with any command name, so the

@@ -329,7 +329,7 @@ defineQuery({
   name: "list_price_groups", description: "Rows of the price grid in position order",
   roles: ["admin", "sales", "warehouse", "pricing_manager"],
   input: z.object({}),
-  handler: (ctx) => unwrap(ctx.db.from("price_groups").select("*").eq("brewery_id", ctx.breweryId).order("position")),
+  handler: (ctx) => unwrap(ctx.db.from("price_groups").select("*").eq("brewery_id", ctx.breweryId).order("position").order("id")),
 });
 
 // The cost a brand's recipe implies, for the price-group suggestion on Brand.
