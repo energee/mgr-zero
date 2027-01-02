@@ -55,7 +55,12 @@ describe("entry and tenant boundaries", () => {
 
   it("keeps consent invitations distinct from invited staff who have not signed in", () => {
     expect(workflow("list_my_invitations", [{ id: "invite" }])?.attention).toContain("invitation_acceptance_required");
-    expect(workflow("list_pending_invitations", [{ id: "invite" }])?.state).toBe("staff_invitations_pending");
+    expect(workflow("list_pending_invitations", [{ id: "invite", expired: false }])).toMatchObject({ state: "staff_invitations_pending", attention: ["invitation_acceptance_required"] });
+    // An expired invitation cannot be accepted, so the next step is the inviter's (#2782).
+    const expired = workflow("list_pending_invitations", [{ id: "invite", expired: true }]);
+    expect(expired).toMatchObject({ state: "staff_invitations_pending", attention: ["invitation_expired"] });
+    expect(expired?.recovery).toContain("cannot be accepted");
+    expect(workflow("list_pending_invitations", [{ expired: true }, { expired: false }])?.attention).toEqual(["invitation_acceptance_required", "invitation_expired"]);
     expect(workflow("list_team_members", [{ invited: true }])?.attention).toContain("staff_first_sign_in_pending");
     expect(workflow("list_team_members", [{ invited: false }])?.attention).toBeUndefined();
     const html = renderToStaticMarkup(createElement(AccountInvitationsView, { invitations: [] }));

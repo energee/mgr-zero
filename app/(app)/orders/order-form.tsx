@@ -210,7 +210,7 @@ export function OrderForm({
     }} className="contents" aria-describedby={readiness.hint ? "order-form-hint" : undefined}>
       <NewOrderView feedback={<>
         {feedback}
-        {notice && <DraftNotice onStartOver={restored ? startOver : undefined}>{notice}</DraftNotice>}
+        {notice && <DraftNotice onStartOver={restored ? startOver : undefined} whileTyping={notice === NOT_KEPT}>{notice}</DraftNotice>}
       </>} skuFeedback={skuFeedback} skuOptionsReady={skuOptionsReady}
         skuEmptyMessage={channel && skus.length && priced.data?.length === 0 ? <>
           No SKUs have a {customer!.sale_channels.name} price yet. <Link className="underline" href={`/pricing?channel=${channel}`}>Price groups</Link>

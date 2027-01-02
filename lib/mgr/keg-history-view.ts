@@ -45,6 +45,15 @@ export function toKegHistoryViewProps(s: KegHistorySnapshot): KegHistoryViewMode
   };
 }
 
+export type KegPlace = { reason: string; customer_id: string | null; locations: { name: string }; bins: { name: string } };
+
+/** Where a keg event happened. A keg lost at a customer comes off that customer's
+ *  balance and never touches the bin recorded with it, so that event has no place. */
+export function kegEventPlace(event: KegPlace): string | undefined {
+  if (event.reason === "lost" && event.customer_id) return undefined;
+  return `${event.locations.name} / ${event.bins.name}`;
+}
+
 type Named = { id: string; name: string };
 
 /** A param that is not one uuid scopes nothing: every pool, every customer. */

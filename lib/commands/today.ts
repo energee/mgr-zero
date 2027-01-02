@@ -4,10 +4,11 @@
 // This layer maps columns and rechecks role visibility. No provider code enters it. Also
 // get_first_run_state, the four facts the First-run checklist reads.
 import { z } from "zod";
-import { canRun, completeRows, defineQuery, PAGE_SIZE, runCommand, unwrap, type StaffRole, STAFF_ROLES } from "./registry";
+import { ORDER_PARTY } from "./orders";
+import { canRun, completeRows, defineQuery, inChunks, PAGE_SIZE, runCommand, unwrap, type StaffRole, STAFF_ROLES } from "./registry";
 import { hasAnyRole } from "@/lib/mgr/roles";
 import type { LatePackagingSource } from "@/lib/mgr/late-packaging";
-import { batNo } from "@/lib/mgr/doc-no";
+import { batNo, orderParty } from "@/lib/mgr/doc-no";
 import { packageName } from "@/lib/mgr/brand-lines";
 import { formatDate } from "@/lib/date-format";
 import { bblExact } from "@/lib/volume";
@@ -20,8 +21,9 @@ export type TodayItem = {
   countId?: string;
   sourceVersion: string;
   safeLabel: string;
-  /** The order's customer, for the Today page only (#1512). safeLabel stays
-   *  free of names because chat payloads reuse it; the chat scan nulls this. */
+  /** Who the row is for: the customer, or "Taproom transfer to" and the taproom (orderParty).
+   *  Staff pages show it (#1512). safeLabel stays free of names because chat payloads
+   *  reuse it; the chat scan nulls this. */
   customerName: string | null;
   detail: string;
   /** An order's amount before tax, as its order page totals it (private.order_amount_cents);
@@ -72,11 +74,16 @@ defineQuery({
     ]);
     // Each read is already earliest due first with undated rows last; keep that order across both.
     const rows = [...shared, ...work].sort((a, b) => (a.due_at ?? "9999").localeCompare(b.due_at ?? "9999"));
+    // A taproom order has no customer, so it goes by the taproom it is for, in the words the Orders list uses.
+    const unnamedOrders = rows.filter((r) => r.subject_type === "order" && !r.customer_name).map((r) => r.subject_id);
+    const parties = new Map((await inChunks(unnamedOrders, async (chunk) =>
+      (await unwrap(ctx.db.from("orders").select(`id, ${ORDER_PARTY}`).eq("brewery_id", ctx.breweryId).in("id", chunk).limit(chunk.length)))!))
+      .map((order) => [order.id, orderParty(order)]));
     // Uninvoiced beer links to Add to route; someone who cannot plan routes gets the order instead.
     const hrefFor = (r: Row) => r.reason === "shipped_not_invoiced" && !canRun(ctx, "save_route") ? `/orders/${r.subject_id}` : r.href;
     const items: TodayItem[] = rows.map((r) => ({
       reason: r.reason, subjectType: r.subject_type, subjectId: r.subject_id, sourceVersion: r.source_version,
-      safeLabel: r.safe_label, customerName: r.customer_name, detail: r.detail, amountCents: r.amount_cents, dueAt: r.due_at, href: hrefFor(r), recipientRoles: r.recipient_roles,
+      safeLabel: r.safe_label, customerName: r.customer_name ?? parties.get(r.subject_id) ?? null, detail: r.detail, amountCents: r.amount_cents, dueAt: r.due_at, href: hrefFor(r), recipientRoles: r.recipient_roles,
       assignedUserId: r.assigned_user_id,
     }));
     for (const row of excesses!) {

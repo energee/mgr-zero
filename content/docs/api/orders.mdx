@@ -941,7 +941,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `command` · admin, warehouse
 
-Ship a picked order (refused while any line has no picked count): movements + allocation fulfillment + invoice (now, or deferred to confirm_delivery), one transaction; anything held back below picked flags a restock, and a wholesale line shipped below ordered needs a shortReason (saved as the line's short reason); returnable keg lines post Shipped shells and warn, never refuse, when shells are short. With shippedOn the removal, the invoice made at shipping and the shells are dated that earlier day
+Ship a picked order (refused while any line has no picked count): movements + allocation fulfillment + invoice (now, or deferred to confirm_delivery), one transaction; anything held back below picked flags a restock, and a wholesale line shipped below ordered needs a shortReason (saved as the line's short reason); returnable keg lines on a wholesale order post Shipped shells and warn, never refuse, when shells are short; on a taproom transfer they post Transferred out and Transferred in, with no warning. With shippedOn the removal, the invoice made at shipping and the shells are dated that earlier day
 
 | Field | Type | Required |
 | --- | --- | --- |

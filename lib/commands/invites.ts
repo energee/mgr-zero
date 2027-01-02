@@ -22,16 +22,17 @@ defineCommand({
   handler: async (ctx, input, execution) => (await import("@/lib/supabase/invites")).inviteCustomerUser(ctx, input, execution),
 });
 
-/** `invited`: sent a new-account invitation and never signed in; Team lists them as pending. */
-export type TeamMember = { userId: string; email: string; name: string; roles: StaffRole[]; createdAt: string; invited: boolean };
+/** `invited`: sent a new-account invitation and never signed in; Team lists them as pending. `invitedAt` is when
+ *  its last email went out (null when not `invited`), and `inviteExpired` that its link no longer works. */
+export type TeamMember = { userId: string; email: string; name: string; roles: StaffRole[]; createdAt: string; invited: boolean; invitedAt: string | null; inviteExpired: boolean };
 
 defineQuery({
-  name: "list_team_members", description: "Staff roster for the brewery: user id, name as `Profile name <email>` (the email alone when no profile name is saved), email, roles, and whether they were invited and have not signed in yet",
+  name: "list_team_members", description: "Staff roster for the brewery: user id, name as `Profile name <email>` (the email alone when no profile name is saved), email, roles, whether they were invited and have not signed in yet, when the invitation was last emailed, and whether its link has expired",
   input: z.object({}), roles: ["admin", "sales", "warehouse"],
   handler: async (ctx): Promise<TeamMember[]> => {
     // A table-returning RPC returns an array, including [] for an empty roster.
     const rows = (await unwrap(ctx.db.rpc("list_team_members", { p_brewery: ctx.breweryId })))!;
-    return rows.map((r) => ({ userId: r.user_id, email: r.email, name: r.name, roles: r.roles, createdAt: r.created_at, invited: r.invited }));
+    return rows.map((r) => ({ userId: r.user_id, email: r.email, name: r.name, roles: r.roles, createdAt: r.created_at, invited: r.invited, invitedAt: r.invited_at, inviteExpired: r.invite_expired }));
   },
 });
 
@@ -109,14 +110,14 @@ definePreTenantCommand({
   })),
 });
 
-export type PendingInvitation = { id: string; email: string; role: StaffRole; createdAt: string };
+export type PendingInvitation = { id: string; email: string; role: StaffRole; createdAt: string; expired: boolean };
 
 defineQuery({
-  name: "list_pending_invitations", description: "Staff invitations an existing account has not yet accepted (admin): invite id, email, role and when it was sent",
+  name: "list_pending_invitations", description: "Staff invitations an existing account has not yet accepted (admin): invite id, email, role, when it was sent and whether it expired",
   input: z.object({}), roles: ["admin"],
   handler: async (ctx): Promise<PendingInvitation[]> => {
-    const rows = await unwrap(ctx.db.rpc("list_pending_invitations", { p_brewery: ctx.breweryId })) as { id: string; email: string; role: StaffRole; created_at: string }[];
-    return rows.map((r) => ({ id: r.id, email: r.email, role: r.role, createdAt: r.created_at }));
+    const rows = (await unwrap(ctx.db.rpc("list_pending_invitations", { p_brewery: ctx.breweryId })))!;
+    return rows.map((r) => ({ id: r.id, email: r.email, role: r.role, createdAt: r.created_at, expired: r.expired }));
   },
 });
 

@@ -1,6 +1,7 @@
-// lib/agent/guide.ts — lets the Slack bot answer "how do I…" from the public staff guides.
-// It picks a heading and reads that section. Keyword search ranked the right section too
-// low for staff wording, such as "weekly taproom count".
+// lib/agent/guide.ts — lets an agent answer "how do I…" from the public staff guides: the
+// Slack bot, and any agent a person connects over MCP. It picks a heading and reads that
+// section. Keyword search ranked the right section too low for staff wording, such as
+// "weekly taproom count".
 import { z } from "zod";
 import { CommandError } from "@/lib/commands/registry";
 

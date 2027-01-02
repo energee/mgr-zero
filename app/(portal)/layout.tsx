@@ -1,4 +1,5 @@
 import { CommandRecovery } from "@/components/mgr/command-recovery";
+import { PendingInvitations } from "@/components/mgr/pending-invitations";
 // app/(portal)/layout.tsx — chrome for the customer portal: the same
 // AppShell as staff, fed the buyer-facing portal manifest (Order · Orders ·
 // Invoices · Account) and the customer's account name. Resolves the caller's customer
@@ -6,10 +7,12 @@ import { CommandRecovery } from "@/components/mgr/command-recovery";
 // BreweryProvider so lib/commands/client.ts's command() works unmodified. The
 // rail's collapsed state round-trips through the sidebar_state cookie exactly
 // as in the staff layout. Toaster shows the cart's "Order placed" and "Draft
-// saved" messages, which outlive the move to the order's page.
+// saved" messages, which outlive the move to the order's page. A line above the
+// page links to Invitations while one waits.
 import { getActiveCustomer } from "@/lib/portal";
 import { switchCustomer } from "@/app/(auth)/actions";
 import { getCustomerMemberships, getRequestIdentity } from "@/lib/auth/request-context";
+import { shellInvitationCount } from "@/lib/auth/invite";
 import { sidebarOpenFromCookie } from "@/lib/mgr/sidebar-state";
 import { BreweryProvider } from "@/lib/brewery-provider";
 import { PortalShell } from "@/components/mgr/app-shell";
@@ -20,7 +23,7 @@ import { PortalMeView } from "@/components/mgr/views/portal-me";
 import { toPortalMeViewProps } from "@/lib/mgr/portal-me-view";
 
 export default async function PortalLayout({ children }: { children: React.ReactNode }) {
-  const [customer, sidebarOpen, identity, memberships] = await Promise.all([getActiveCustomer(), sidebarOpenFromCookie(), getRequestIdentity(), getCustomerMemberships()]);
+  const [customer, sidebarOpen, identity, memberships, invitations] = await Promise.all([getActiveCustomer(), sidebarOpenFromCookie(), getRequestIdentity(), getCustomerMemberships(), shellInvitationCount()]);
   return (
     <BreweryProvider id={customer.breweryId} actorId={identity!.userId} customerId={customer.customerId}>
       <PortalShell
@@ -39,6 +42,7 @@ export default async function PortalLayout({ children }: { children: React.React
         }
       >
         <CommandRecovery />
+        <PendingInvitations count={invitations} />
         {children}
       </PortalShell>
       <Toaster />

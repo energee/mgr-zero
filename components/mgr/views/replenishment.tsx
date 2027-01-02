@@ -24,6 +24,8 @@ export type ReplenishmentViewProps = {
   quantityActions?: ReactNode;
   releaseAction?: (allocation: ReplenishmentAllocation) => ReactNode;
   feedback?: ReactNode;
+  /** What the order would leave short, drawn above the button. The button stays available. */
+  shortage?: string;
   submitAction?: ReactNode;
   workHrefs?: Record<string, string>;
 };
@@ -55,6 +57,7 @@ export function ReplenishmentView({
   quantityActions,
   releaseAction,
   feedback,
+  shortage,
   submitAction,
   workHrefs,
 }: ReplenishmentViewProps) {
@@ -108,6 +111,8 @@ export function ReplenishmentView({
         /> : <p className="text-sm text-muted-foreground">No active SKU has a par at this taproom.{model.canEdit && " Set a taproom par to get suggestions."}</p>}
         {workflow.state === "no_replenishment_needed" && E.note("Stock on hand and on order meets the current pars. You can still enter transfer quantities.")}
         {feedback}
+        {/* Always drawn, so a screen reader hears the warning change; empty, it takes no gap of its own. */}
+        <div role="status" className="empty:-mt-4">{shortage && E.note(shortage)}</div>
         {/* With no suggestions there is nothing to order, so no withheld button or reason either. */}
         {suggestions.length > 0 && (submitAction !== undefined ? submitAction : E.pin(E.submit("Create replenishment order", {
           reason: replenishReason(fromLocationId, replenishmentLines(model.suggestions, qtys)),

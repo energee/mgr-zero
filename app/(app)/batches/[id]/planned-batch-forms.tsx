@@ -6,18 +6,18 @@
 // the brew is recorded, so they outlive a reload or a look at another page.
 "use client";
 import { useEffect, useState, type ReactNode } from "react";
+import { useKeptChecked } from "@/components/mgr/kept-entries";
 import { useCommandContext } from "@/lib/brewery-provider";
 import { brewDayDraftKey, changesPage, ingredientBasis, readBrewDayDraft, type BrewDayDraft } from "@/lib/mgr/brew-day-draft";
 import type { BrewPrepViewModel, BrewTimelineViewModel } from "@/lib/mgr/brew-prep-view";
 import { PrepForm } from "./prep-form";
-import { RecordBrewTimelineForm } from "./record-brew-day-form";
+import { NOT_KEPT, RecordBrewTimelineForm } from "./record-brew-day-form";
 
 const RESTORED = "Restored what you had entered. Check it before you record.";
 const NEW_LINES = "The plan, recipe or Prep changed since you entered this, so the ingredient lines come from the new plan. Everything else you entered is kept.";
 const CHANGED = `${NEW_LINES} Check it before you record.`;
 const PREP_CHANGED = `${NEW_LINES} Check the lines before you pull.`;
 const NOT_RESTORED = "What you had entered could not be restored. Enter it again.";
-const NOT_KEPT = "What you enter could not be kept in this tab. It is lost if you leave the page before recording.";
 
 export function PlannedBatchForms({ tab, prep, brewDay, ...shared }: {
   tab: "prep" | "brew-day"; prep: BrewPrepViewModel; brewDay: BrewTimelineViewModel;
@@ -28,6 +28,7 @@ export function PlannedBatchForms({ tab, prep, brewDay, ...shared }: {
   const prepBasis = ingredientBasis(prep.ingredients);
   /** `basis` is the ingredientBasis the entries were typed against; `replaced` says a new plan took the place of typed lines. */
   const [typedPrep, setTypedPrep] = useState<{ entries: Partial<BrewPrepViewModel>; basis?: string; replaced?: boolean }>({ entries: {} });
+  const checked = useKeptChecked();
   /** Null until something is entered on Brew day or restored to it. */
   const [draft, setDraft] = useState<BrewDayDraft | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -51,8 +52,8 @@ export function PlannedBatchForms({ tab, prep, brewDay, ...shared }: {
         if (kept) { setDraft(kept); setNotice(RESTORED); }
       } catch { setNotice(NOT_RESTORED); }
     }
-    restore();
-  }, [key]);
+    if (checked) restore();
+  }, [key, checked]);
   // Written from the state, not from the change that made it, so an edit made while a Prep save is out is never overwritten.
   useEffect(() => {
     function keep(current: BrewDayDraft) {

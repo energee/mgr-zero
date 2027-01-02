@@ -11,7 +11,7 @@
 // (getCustomerPageData), like its own page.
 import { E } from "@/components/mgr/e";
 import { KegBalanceView } from "@/components/mgr/views/keg-balance";
-import { runPageQuery as runCommand } from "@/lib/mgr/page-query";
+import { requirePagePermission, runPageQuery as runCommand } from "@/lib/mgr/page-query";
 import { kegCounts, toKegBalanceViewProps } from "@/lib/mgr/keg-balance-view";
 import "@/lib/commands/all";
 import { money } from "@/lib/mgr/money";
@@ -44,6 +44,8 @@ type Balance = {
 export default async function CustomerKegBalancePage({ params, searchParams }: { params: Promise<{ customerId: string }>; searchParams: Promise<{ from?: string | string[] }> }) {
   const [{ customerId }, { from }] = await Promise.all([params, searchParams]);
   const { ctx, customer } = await getCustomerData(customerId);
+  // Sales may read the balance on Return, but this page also needs the fleet (#2750).
+  requirePagePermission(ctx, "get_keg_fleet", "Customer keg balance");
   const [balance, locations, bins, fleet] = (await Promise.all([
     runCommand("get_customer_keg_balance", { customerId }, ctx),
     runCommand("list_locations", {}, ctx),
