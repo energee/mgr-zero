@@ -17,6 +17,8 @@ export const lotOptionLabel = (lot: Pick<AdditionLot, "lot_code" | "crop_year" |
 /** Post-knockout stages only: mash, boil and whirlpool happen on brew day. Values are the visible Stage toggle labels, so they are sentence case. */
 export const ADDITION_STAGES = { dry_hop: "Dry hop", fermentation: "Fermentation", other: "Other" } as const;
 export type AdditionStage = keyof typeof ADDITION_STAGES;
+/** The stages record_batch_addition accepts: the ones the sheet offers. */
+export const ADDITION_STAGE_IDS = Object.keys(ADDITION_STAGES) as AdditionStage[];
 
 export type CellarAdditionViewModel = {
   occupancies: TransferOccupancy[]; materials: AdditionMaterial[]; lotsByMaterial: Record<string, AdditionLot[]>;

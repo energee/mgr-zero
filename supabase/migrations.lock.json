@@ -526,5 +526,6 @@
   "20270102040200_legacy_invite_display_names.sql": "c7033c1464c80edacee67493c0b716aa74772a5a531be117c8ae9a625e80777d",
   "20270102040300_digest_fresh_suggestion_scope.sql": "c0c04069f51669d6c9bd4cd227f1ad918ba2d795e2fa7247363157435aae9c0d",
   "20270102040301_digest_scope_arrays_once.sql": "a293b3c2a7baa575a8ced545106aff9ba24a3de0a43197c78decc0f612c20d18",
-  "20270102040400_release_package_barrel_fit.sql": "3668583c684072b8c57de6b20c06d8d400a71be65cc16a81279c2b66b49e4a5b"
+  "20270102040400_release_package_barrel_fit.sql": "3668583c684072b8c57de6b20c06d8d400a71be65cc16a81279c2b66b49e4a5b",
+  "20270102044500_taproom_transfer_not_routed.sql": "4962d4c9fae618ee0e308a3abc57a315ea855f2802c0a09e11ef1a5c41cf6e2e"
 }

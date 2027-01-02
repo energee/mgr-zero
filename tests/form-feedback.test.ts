@@ -209,7 +209,7 @@ describe("per-form reasons", () => {
   it("par and standing allocation need a SKU and a quantity of zero or more", () => {
     expect(replenishmentQuantityReason("sku", "0")).toBeNull();
     expect(replenishmentQuantityReason("sku", "2.5")).toBeNull();
-    for (const qty of ["", " ", "-1", "NaN", "Infinity"]) expect(replenishmentQuantityReason("sku", qty)).toBe("Still needed: a quantity of zero or more.");
+    for (const qty of ["", " ", "-1", "NaN", "Infinity"]) expect(replenishmentQuantityReason("sku", qty)).toBe("Still needed: a quantity of zero or more, with at most two decimal places.");
     expect(replenishmentQuantityReason("", "1")).toBe("Still needed: a SKU.");
   });
 

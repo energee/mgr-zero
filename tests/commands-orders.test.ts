@@ -688,6 +688,14 @@ describe("standing taproom allocations", () => {
     expect(open!.length).toBe(1);
   });
 
+  it("refuses a par or allocation finer than two decimals instead of rounding it, so 0.004 never releases one", async () => {
+    const tap = await seedLocation(b.id, { name: "Fine tap", uses: ["taproom"] });
+    for (const qty of [0.004, 1.234]) {
+      await expect(runCommand("set_taproom_par", { locationId: tap.id, skuId, parQty: qty }, adminCtx)).rejects.toMatchObject({ status: 400, code: "invalid_input" });
+      await expect(runCommand("set_standing_allocation", { locationId: tap.id, skuId, qty }, adminCtx)).rejects.toMatchObject({ status: 400, code: "invalid_input" });
+    }
+  });
+
   it("set creates an open allocation, shows in list, and reduces ATP; qty 0 releases it", async () => {
     const tap = await seedLocation(b.id, { name: "Tap", uses: ["taproom"] });
     const tapId = tap.id;

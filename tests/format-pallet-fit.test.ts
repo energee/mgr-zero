@@ -104,5 +104,6 @@ describe("pallet weight and rules", () => {
     await runCommand("set_pallet_rules", rules, adminCtx);
     expect((await runCommand("get_brewery", {}, adminCtx) as { pallet_rules: unknown }).pallet_rules).toEqual(rules);
     await expect(runCommand("set_pallet_rules", rules, salesCtx)).rejects.toThrow();
+    await expect(runCommand("set_pallet_rules", { ...rules, kegLayers: [...rules.kegLayers, {}] }, adminCtx)).rejects.toThrow(/at least one keg/);
   });
 });

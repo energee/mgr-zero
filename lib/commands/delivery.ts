@@ -23,7 +23,7 @@ const READ = ["admin", "warehouse", "sales"] as const;
 const stop = z.object({ shipmentId: z.string().uuid().optional(), stockTransferId: z.string().uuid().optional(), stopNo: z.number().int().positive() });
 
 defineCommand({
-  name: "save_route", description: "Create or edit a delivery route and replace its stops (shipments or stock transfers) in one step; delivered stops must be kept and a departed route cannot change; an edit must send expected, the plan it changes",
+  name: "save_route", description: "Create or edit a delivery route and replace its stops (shipments or stock transfers) in one step; a pickup or taproom transfer order is refused as a stop; delivered stops must be kept and a departed route cannot change; an edit must send expected, the plan it changes",
   compensation: "Reverse an edit with save_route and the previous values before departure; a route cannot be deleted.",
   roles: [...ROLES],
   input: z.object({

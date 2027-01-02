@@ -4,7 +4,7 @@ import { expect, it } from "vitest";
 import { ReplenishmentView, type ReplenishmentViewProps } from "@/components/mgr/views/replenishment";
 import "@/lib/commands/orders";
 import { runCommand, type Ctx } from "@/lib/commands/registry";
-import { replenishmentLines, replenishmentShortage } from "@/lib/replenishment-form";
+import { replenishmentLines, replenishmentQuantityError, replenishmentQuantityReason, replenishmentShortage } from "@/lib/replenishment-form";
 import { cappedDb, type Row } from "./capped-db";
 
 const props: ReplenishmentViewProps = {
@@ -128,6 +128,12 @@ it("get_shortfalls says how many of a short beer's kegs are on tap", async () =>
     skus: [{ id: sku, brewery_id: brewery, name: "Porter keg" }],
   })) as { atp: number; onTap: number }[];
   expect(shortfall).toMatchObject({ atp: -1, onTap: 1 });
+});
+
+it("asks for at most two decimals on a par or standing allocation, as the commands do", () => {
+  expect(replenishmentQuantityError("1.23")).toBeUndefined();
+  expect(replenishmentQuantityError("0.004")).toBe("Enter at most two decimal places.");
+  expect(replenishmentQuantityReason("sku", "0.004")).toBe("Still needed: a quantity of zero or more, with at most two decimal places.");
 });
 
 it("marks the row whose transfer quantity has a third decimal", () => {

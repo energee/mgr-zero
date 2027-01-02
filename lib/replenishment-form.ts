@@ -7,14 +7,14 @@ import { hasAtMostTwoDecimals, numberNotationError } from "@/lib/mgr/quantity-in
 import type { ReplenishmentStock } from "@/lib/mgr/replenishment-view";
 import { submitReason } from "@/lib/mgr/submit-reason";
 
-/** Matches the quantity columns' numeric(12,2) range, without banning the
- * command's fractional inputs: storage rounds them to two decimal places. */
+/** What set_taproom_par, set_standing_allocation and their numeric(12,2) columns accept. */
 export function replenishmentQuantityError(qty: string): string | undefined {
   const notation = numberNotationError(qty);
   if (notation) return notation;
   const value = Number(qty);
   if (!qty.trim() || !Number.isFinite(value) || value < 0) return "Enter a quantity of zero or more.";
   if (value > 9999999999.99) return "Enter a quantity no greater than 9,999,999,999.99.";
+  if (!hasAtMostTwoDecimals(value)) return "Enter at most two decimal places.";
 }
 
 /** Par and standing allocation need a SKU and a finite quantity of zero or
@@ -22,7 +22,7 @@ export function replenishmentQuantityError(qty: string): string | undefined {
 export function replenishmentQuantityReason(skuId: string, qty: string): string | null {
   const missing: string[] = [];
   if (!skuId) missing.push("a SKU");
-  if (replenishmentQuantityError(qty)) missing.push("a quantity of zero or more");
+  if (replenishmentQuantityError(qty)) missing.push("a quantity of zero or more, with at most two decimal places");
   return submitReason(missing);
 }
 
