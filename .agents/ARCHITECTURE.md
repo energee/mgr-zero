@@ -9,7 +9,7 @@ never copy it into a second place.
 | Path | Owns |
 | --- | --- |
 | `supabase/migrations/*.sql` | Schema, RLS policies, triggers, grants and the command-request ledger. The only source of truth for data rules. A committed file is immutable (`AGENTS.md` Authority). Application roles have read-only table access; private helpers are not executable by them. |
-| `lib/commands/registry.ts` | `defineCommand` / `defineQuery`, `Ctx`, role checks, the limit on `ctx.agent`, `CommandError`. Every domain operation the app performs is registered here. |
+| `lib/commands/registry.ts` | `defineCommand` / `defineQuery`, `Ctx`, role checks, the limit on `ctx.agent`, `CommandError`. Every domain operation the app performs is registered here. `rpcError` maps each database error code once, to fixed words; the database's text is never shown. A command that saved something before a deadlock reports an uncertain outcome (`DeadlockError`). |
 | `lib/commands/<area>.ts` | Business logic per area. Handlers read through the RLS-bound `ctx.db`; writes call one RPC and forward `CommandExecution.requestId`. `catalog.ts` also owns sale channels, price groups, locations and bins; `inventory.ts` owns the movement ledger at bin grain, including the warehouse bin count (`record_bin_count`; `private.beer_count_block` says why unfinished paperwork keeps a beer from being counted, for the save and for the Count sheet); `customers.ts` owns channel prices and the portal fulfillment source; `orders.ts` owns allocations, shipping, invoices, credit memos and replenishment. `portal.ts` holds every brewery-scoped command a `customer` may call. |
 | `lib/agent/mcp-tools.ts`, `app/api/mcp/route.ts` | The MCP tools outside agents get. They hold no business logic: reads go through `runCommand`, and writes become proposals. |
 | `lib/agent/operations.ts` | What a model can find and describe. MCP and Ask MGR (`lib/chat/agent.ts`) share it, and `agentHidden` keeps an operation from both. |
@@ -32,11 +32,12 @@ never copy it into a second place.
 | `lib/commands/admission.ts` | The per-user request budget shared by `/api/command`, `/api/chat`, the MCP routes and the portal payment broker. It fails closed with 503. `get_cola_image` spends budget only on a cache miss. |
 | `app/(portal)/portal/invoices/[id]/pay/route.ts` | Customer payment broker. It authorizes the customer's invoice before admission, reads the payment link from QuickBooks at click time, and redirects to the allowlisted URL. The link is a bearer link: never store it or show it in the portal. The form uses `rel="noopener"`, not `noreferrer`, to keep a verifiable Origin; the Next header rule keeps `Referrer-Policy: no-referrer` before the external redirect. An unavailable link returns `payment=unavailable`. Redirects use `APP_URL`, never request Host. |
 | `lib/commands/client.ts`, `use-command-form.ts` | How the UI calls commands. |
+| `lib/commands/recovery.ts` | Saved requests that got no answer. `RECORD_FIELD` names the input field that identifies the one record a command acts on, so a lost answer holds up only that record. Add such a command there, never with an id the person picks in the form. A caller's `target` (a price cell, a menu item) overrides it. |
 | `lib/supabase/server.ts` | RLS-bound client for request paths. |
 | `lib/supabase/admin.ts` | Service-role client. Import restricted by eslint; rule 4 lists every caller and what it may do. |
 | `lib/commands/context.ts`, `lib/auth/request-context.ts` | `buildContext`: verified identity, brewery membership, and `ctx.agent` with its live-session check. The membership lookups are request-scoped and shared by layouts and commands. |
 | `lib/brewery.ts`, `lib/brewery-provider.tsx`, `lib/portal.ts` | Which brewery or customer account the session acts as. The provider lives in `lib` because `lib` never imports from `app/` (`tests/boundary.test.ts`). |
-| `proxy.ts`, `app/(auth)/` | Session refresh and login. Customer-only accounts land on `/portal`. An account with neither membership, or a staff account that opens the portal, goes to `/no-membership`. |
+| `proxy.ts`, `app/(auth)/` | Session refresh and login. Customer-only accounts land on `/portal`. An account with neither membership, or a staff account that opens the portal, goes to `/no-membership`. A form's server action in `app/(auth)/` is wrapped in `formAction` (`lib/auth/action-failure.ts`), so its failure stays on screen. |
 | `app/(app)/<area>/`, `app/(portal)/` | Staff and customer pages and forms. Thin: read via queries, mutate via commands. |
 | `lib/env/{public,server,server-parser}.ts` | Runtime configuration. `public` holds the only Supabase values allowed in browser bundles. `readAppUrl` is the public origin for links and OAuth redirects, never taken from a request Host. |
 | `lib/order-form-rules.ts` | Whether the New Order form can be submitted, mirroring `create_order`'s input schema. Only wholly blank spare rows are omitted. |
@@ -69,7 +70,7 @@ never copy it into a second place.
 | `lib/mgr/field-vocabulary.ts` | What each operation input field means to an outside agent, keyed by field name. A name with more than one meaning stays out and uses `.describe()` on its schema. |
 | `lib/mgr/record-labels.ts`, `lib/mgr/proposal-labels.ts` | How to read a record's name, and an approval card built from it. A card names a SKU by its brand's current name; search uses its saved name. An id with no name shows as an unrecognised record with a warning. A command that replaces a whole list is declared in `LINES_REPLACED`, so the card lists what approving drops; add a new one there. |
 | `.agents/agents/`, `.github/workflows/{dreaming,documentation-agent,http-api-agent,documentation-health}.yml` | The agents that maintain these docs, the guides and the API reference. `docs/operations/documentation-agent.md` is the runbook. |
-| `.github/workflows/doc-agent-watch.yml` | Opens one issue per problem when Dreaming, the documentation agent, the HTTP API agent or `hosted jobs` fails, when no `dream:` commit lands on dev for 3 days, or when a Production deploy fails or `$MGR_URL/login` does not serve. |
+| `.github/workflows/doc-agent-watch.yml`, `scripts/doc-agent-watch.ts` | Opens one issue per problem when Dreaming, the documentation agent, the HTTP API agent or `hosted jobs` fails, when no `dream:` commit lands on dev for 3 days, or when a Production deploy fails or `$MGR_URL/login` does not serve. The script keeps one issue per documentation workflow and failed stage, and closes it only when a later run checked that stage. |
 | `app/icon.svg`, `lib/mgr-icon.ts`, `components/mgr-icon.tsx` | The MGR mark: favicon, path and in-app component. `docs/brand/mgr-github-app-icon.png` is a raster of the same path for the GitHub App. |
 
 ### Square publication
@@ -171,7 +172,9 @@ If nothing fits, say what you checked before adding a control.
 | Lines on a create form | Flat fields in a `section` named by `aria-label` (`new-po.tsx`) | Cards, separators, visible line numbers or a Draft badge, which review removed from New PO (#1267) |
 | Several inputs for each record in a list | One `E.row` per record with the inputs in its `foot` (`packaging-materials.tsx`) | A bordered card per record. The owner picked rows for Close packaging run on 2026-12-16 (#2110) |
 | Form's save button | `E.submit(label, { submitting, reason })`, with `submitReason` (`lib/mgr/submit-reason.ts`) for the "Still needed" text | A disabled button with no reason |
-| Verb that cannot be undone | `IrreversibleSubmit` | A primary button |
+| Verb that cannot be undone | `IrreversibleSubmit`; its form takes `onKeyDown={stopEnterSubmit}`, so Enter in a box never posts it | A primary button |
+| Button repeated on list rows | `E.verb(verb, name)`: the visible verb, then the row's name as hidden text | A bare verb that a screen reader cannot tell apart |
+| Bar pinned to the bottom of a page or record sheet | `sticky` with `bottom-0` or `-bottom-4`, which `app/globals.css` matches to keep the focused control clear | Another pinning style |
 | Delete, remove, disconnect | `ConfirmDeleteControl` | A destructive button that runs on one tap |
 | Pick one from a list | `E.pick`; `E.searchPick` when the list is long | A native select |
 | Search results grouped by kind | `Palette` | A second command list |
