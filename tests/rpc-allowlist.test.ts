@@ -209,6 +209,7 @@ const AUTHENTICATED_RPCS = [
   "correct_purchase_receipt(uuid,uuid,text,jsonb,uuid,uuid,uuid)",
   "receive_stock_transfer(uuid,jsonb,uuid)",
   "record_batch_addition(uuid,uuid,uuid,ingredient_stage,uuid,numeric,text,uuid,date)",
+  "bin_count_blocks(uuid,uuid)",
   "record_bin_count(uuid,uuid,date,jsonb,uuid)",
   "record_brew_day(uuid,uuid,uuid,numeric,date,uuid,jsonb,jsonb,boolean,boolean,numeric)",
   "correct_brew_record(uuid,uuid,text,numeric,jsonb,jsonb,boolean,uuid)",

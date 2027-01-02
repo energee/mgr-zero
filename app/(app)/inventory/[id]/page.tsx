@@ -44,8 +44,9 @@ export default async function InventoryDetailPage({ params, searchParams }: Prop
   const href = `/inventory/${id}`;
   const page = numberedHistoryPage(movements, href, currentPage, limit, { movement });
   const canOpenCounts = canRun(ctx, "get_taproom_count_snapshot");
+  const canOpenRuns = canRun(ctx, "get_packaging_run");
   const canMove = brewery.roles.includes("admin") || brewery.roles.includes("warehouse");
-  return <InventoryDetailView roles={brewery.roles} model={toInventoryDetailViewProps({ sku, onHand, atp, binOnHand, bins, movements: page.rows, backHref: "/inventory", timeZone: brewery.timeZone })}
+  return <InventoryDetailView roles={brewery.roles} model={toInventoryDetailViewProps({ sku, onHand, atp, binOnHand, bins, movements: page.rows, backHref: "/inventory", timeZone: brewery.timeZone, canOpenRuns })}
     // Finished goods' Record movement, opened on this SKU (#1507).
     headerAction={canMove && sku.active ? E.btn("Record movement", "p", `/inventory?recordMovement=1&skuId=${id}`) : null}
     // A correction pair links each entry to the pair (?movement= selects both).
@@ -55,7 +56,7 @@ export default async function InventoryDetailPage({ params, searchParams }: Prop
       if (canReverseMovement(m)) return canMove ? <ReversalForm movement={m} name={name} /> : "Read only";
       if (m.type === "sale_removal" && m.ref) return E.act(E.verb("Return shipment", name), "primary", `/orders/${m.ref}`);
       // Corrected where it was made: open the document it came from.
-      if (opensSource(m)) return E.act(E.verb(m.ref_label, name), "primary", movementSourceHref(m));
+      if (opensSource(m, canOpenRuns)) return E.act(E.verb(m.ref_label, name), "primary", movementSourceHref(m, canOpenRuns));
       const count = canOpenCounts && movementCountHref(m);
       if (count) return E.act(E.verb("Open count", name), "primary", count);
       return <span className="max-w-40 text-xs text-muted-foreground">Not reversible here</span>;

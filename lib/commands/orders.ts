@@ -647,11 +647,11 @@ defineQuery({
 });
 
 defineQuery({
-  name: "replenishment_suggestions", description: "Per-taproom par gap for each active SKU with a par: par − on-hand − on order (submitted, confirmed and picked taproom orders plus submitted, picked and in-transit stock transfers to that taproom). Suggested quantities round up to whole units for kegs and where the brewery does not allow fractions",
+  name: "replenishment_suggestions", description: "Per-taproom par gap for each active SKU with a par: par − on-hand − on order (submitted, confirmed and picked taproom orders plus submitted, picked and in-transit stock transfers to that taproom). Suggested quantities round up to whole units for kegs and where the brewery does not allow fractions. elsewhere is what each other location holds less what its open stock transfers will take, and available is what is still unpromised across the brewery, below zero when short",
   roles: [...readRoles],
   input: z.object({ locationId: z.string().uuid() }),
   handler: async (ctx, i) => {
-    const [brewery, pars, openLines, incoming] = await Promise.all([
+    const [brewery, pars, openLines] = await Promise.all([
       unwrap(ctx.db.from("breweries").select("fractional_order_quantities").eq("id", ctx.breweryId).single()),
       // A SKU switched off in Catalog keeps its par row but is not restocked (#2878).
       completeRows("Taproom pars", start => ctx.db.from("taproom_pars")
@@ -662,25 +662,43 @@ defineQuery({
         .select("id, sku_id, qty_ordered, qty_picked, orders!inner()", { count: "exact" }).eq("brewery_id", ctx.breweryId)
         .eq("orders.kind", "taproom_transfer").eq("orders.to_location_id", i.locationId).in("orders.status", ["submitted", "confirmed", "picked"])
         .order("id").range(start, start + PAGE_SIZE - 1)),
-      completeRows("Incoming beer transfers", start => ctx.db.from("stock_transfer_lines")
-        .select("sku_id, qty, qty_picked, stock_transfers!inner(status)", { count: "exact" })
-        .eq("brewery_id", ctx.breweryId).not("sku_id", "is", null).eq("stock_transfers.to_location_id", i.locationId)
-        .in("stock_transfers.status", OPEN_STOCK_TRANSFER_STATUSES).order("id").range(start, start + PAGE_SIZE - 1)),
     ]);
     const onOrderTicks = new Map<string, number>();
     const addIncoming = (skuId: string, qty: number) => onOrderTicks.set(skuId, (onOrderTicks.get(skuId) ?? 0) + toTicks(qty));
     // An order lowered after picking leaves the excess at the source.
     for (const line of openLines) addIncoming(line.sku_id, Math.min(line.qty_picked ?? line.qty_ordered, line.qty_ordered));
-    for (const line of incoming) addIncoming(line.sku_id!, stockTransferOpenQty(line));
-    const stock = await inChunks(pars.map(p => p.sku_id), async batch => (await unwrap(ctx.db.from("on_hand")
-      .select("sku_id, qty").eq("brewery_id", ctx.breweryId).eq("location_id", i.locationId).in("sku_id", batch))) ?? []);
-    const bySku = new Map(stock.map(row => [row.sku_id, row.qty]));
+    const skuIds = pars.map(p => p.sku_id);
+    const [transferLines, stock, unpromised] = await Promise.all([
+      inChunks(skuIds, batch => completeRows("Open beer transfers", start => ctx.db.from("stock_transfer_lines")
+        .select("sku_id, qty, qty_picked, stock_transfers!inner(status, from_location_id, to_location_id)", { count: "exact" })
+        .eq("brewery_id", ctx.breweryId).in("sku_id", batch)
+        .in("stock_transfers.status", OPEN_STOCK_TRANSFER_STATUSES).order("id").range(start, start + PAGE_SIZE - 1))),
+      inChunks(skuIds, batch => completeRows("Stock by location", start => ctx.db.from("on_hand")
+        .select("sku_id, location_id, qty", { count: "exact" }).eq("brewery_id", ctx.breweryId).in("sku_id", batch)
+        .order("sku_id").order("location_id").range(start, start + PAGE_SIZE - 1))),
+      inChunks(skuIds, async batch => (await unwrap(ctx.db.from("atp").select("sku_id, qty").eq("brewery_id", ctx.breweryId).in("sku_id", batch))) ?? []),
+    ]);
+    const stockOf = Map.groupBy(stock, row => row.sku_id), availableOf = new Map(unpromised.map(row => [row.sku_id, row.qty]));
+    // Open transfers stay on hand until receipt, but their source cannot send that beer twice.
+    const leavingTicks = new Map<string, number>();
+    const leavingKey = (locationId: string, skuId: string) => `${locationId}|${skuId}`;
+    for (const line of transferLines) {
+      const moving = stockTransferOpenQty(line);
+      if (line.stock_transfers.to_location_id === i.locationId) addIncoming(line.sku_id!, moving);
+      const key = leavingKey(line.stock_transfers.from_location_id, line.sku_id!);
+      leavingTicks.set(key, (leavingTicks.get(key) ?? 0) + toTicks(moving));
+    }
     return pars.map(p => {
-      const onHand = bySku.get(p.sku_id) ?? 0;
+      const held = stockOf.get(p.sku_id) ?? [];
+      const onHand = held.find(row => row.location_id === i.locationId)?.qty ?? 0;
+      const elsewhere = held.filter(row => row.location_id !== i.locationId).map(row => ({
+        locationId: row.location_id, qty: Math.max(0, fromTicks(toTicks(row.qty) - (leavingTicks.get(leavingKey(row.location_id, p.sku_id)) ?? 0))),
+      }));
       const onOrder = onOrderTicks.get(p.sku_id) ?? 0;
       const gap = Math.max(0, fromTicks(toTicks(p.par_qty) - toTicks(onHand) - onOrder));
       const fractional = brewery!.fractional_order_quantities && p.skus.formats.package_type !== "keg";
-      return { skuId: p.sku_id, sku: p.skus.name, par: p.par_qty, onHand, onOrder: fromTicks(onOrder), suggested: fractional ? gap : Math.ceil(gap) };
+      return { skuId: p.sku_id, sku: p.skus.name, par: p.par_qty, onHand, onOrder: fromTicks(onOrder), suggested: fractional ? gap : Math.ceil(gap),
+        available: availableOf.get(p.sku_id) ?? 0, elsewhere };
     });
   },
 });

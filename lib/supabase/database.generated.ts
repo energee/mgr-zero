@@ -5410,6 +5410,11 @@ isOneToOne: false
 "begin_square_sales_sync":
 { Args: { "p_brewery": string,"p_request_id": string }; Returns: Json
                            },
+"bin_count_blocks":
+{ Args: { "p_bin": string,"p_brewery": string }; Returns: {
+              "reason": string,"sku_id": string
+            }[]
+                           },
 "block_notification_destination":
 { Args: { "p_destination": string,"p_reason": string }; Returns: undefined
                            },

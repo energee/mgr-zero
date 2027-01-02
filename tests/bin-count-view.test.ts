@@ -44,6 +44,15 @@ it("blanks only the row whose stock moved while the sheet was open", () => {
   expect(toBinCount(moved, "cold", counts, today).lines.map(line => line.typed)).toEqual(["", "8", ""]);
 });
 
+it("marks a beer that cannot be counted now, in every lot, and sends nothing for it", () => {
+  const reason = "Pils case is on a transfer that is not finished.";
+  const sheet = toBinCount(stock, "cold", { "pils:l1:10": "8", "stout::6": "5" }, today, [{ sku_id: "pils", reason }]);
+  expect(sheet.lines.map(line => [line.name, line.detail, line.blocked])).toEqual([
+    ["Pils case", "Untracked stock · MGR has 4", reason], ["Pils case", "Lot L-1 · MGR has 10", reason], ["Stout case", "Untracked stock · MGR has 6 · 1 fewer", undefined]]);
+  expect(sheet.input.lines).toEqual([{ skuId: "stout", lotId: null, qtyBefore: 6, qty: 5 }]);
+  expect(toBinCount(stock, "cold", { "pils:l1:10": "8.5" }, today, [{ sku_id: "pils", reason }]).reason).toBe("Still needed: a count for at least one beer.");
+});
+
 it("says how many lines changed stock", () => {
   expect(binCountSaved({ counted: 3, adjusted: 2 })).toBe("Count recorded: 3 lines, 2 changed stock");
   expect(binCountSaved({ counted: 1, adjusted: 0 })).toBe("Count recorded: 1 line, all matched");
