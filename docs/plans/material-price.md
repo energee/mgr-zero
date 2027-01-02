@@ -23,10 +23,11 @@ imported without purchase orders, so none of its recipes had a cost.
 
 ## Two sums, one price rule
 
-The sum (amount per barrel times cost) exists twice. `recipe_version_costs` sums a saved
-copy for the Brand page, through `get_brand_recipe_cost`. `recipeCostTable`
-(`lib/mgr/recipe-cost-view.ts`) sums the sheet being edited. It rounds the barrel and the
-batch once each from one unrounded sum, so the summary line and the table total agree.
+`recipe_version_costs` sums saved per-barrel amounts times unit costs for the Brand
+page through `get_brand_recipe_cost`. `recipeCostTable` (`lib/mgr/recipe-cost-view.ts`)
+uses rates on an unsized sheet. With a batch size it scales each line from its original
+total and volume or its rate, then rounds the amount to four decimals before costing.
+It divides the batch cost by the batch size for the per-barrel cost before rounding money.
 `get_recipe` returns no cost.
 
 ## Known limits

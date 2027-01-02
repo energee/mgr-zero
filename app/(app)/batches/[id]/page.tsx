@@ -51,6 +51,7 @@ import "@/lib/commands/all";
 import { orNotFound } from "@/lib/mgr/not-found";
 import { batchLabel } from "@/lib/mgr/doc-no";
 import { ChangePlan } from "../../plan-actions";
+import { KeptEntries } from "@/components/mgr/kept-entries";
 import { PlannedBatchForms } from "./planned-batch-forms";
 import { BatchBrand } from "./batch-brand";
 import { BatchRecipe } from "./batch-recipe";
@@ -147,10 +148,10 @@ export default async function BatchPage({ params, searchParams }: { params: Prom
     const unscaledWater = !version?.batch_bbl && Boolean(plan.plan.waterAdditions?.length || version?.mash_water_gal || version?.sparge_water_gal || version?.pre_boil_bbl);
     const identity = <>{brand}{recipePick}</>;
     // One component for both tabs: a tab switch then keeps what was typed on each.
-    return <PlannedBatchForms tab={openBrewTab(tab, plan.pulls.length > 0)} batchId={batch.id} tabHrefs={tabHrefs} planActions={planActions} brand={identity} prep={{ ...shared, waterAdditions: water.planned, unscaledWater }} brewDay={{
+    return <KeptEntries form="brew-day" recordId={batch.id}><PlannedBatchForms tab={openBrewTab(tab, plan.pulls.length > 0)} batchId={batch.id} tabHrefs={tabHrefs} planActions={planActions} brand={identity} prep={{ ...shared, waterAdditions: water.planned, unscaledWater }} brewDay={{
       ...shared, ingredients: [...shared.ingredients, ...water.rows], targets: brewTargets(plan.plan, plannedBbl), waterAdditions: water.reminders, unscaledWater, process: {}, initialBbl: String(plannedBbl), brewedOn: today, today,
       startingGravity: { text: "", unit: gravityUnit.effective },
-    }} />;
+    }} /></KeptEntries>;
   }
   // A batch split over several tanks: name them all and let the brewer open one, never default to the oldest.
   const tanks = occupancies.filter(tank => tank.batch_id === batch.id);
@@ -182,5 +183,5 @@ export default async function BatchPage({ params, searchParams }: { params: Prom
   // The brand pick comes first: it is the batch's identity, then the recipe pick, then the tank's cellar verbs.
   const actions = <>{brand}{recipePick}{split && <div className="flex flex-wrap gap-2">{tanks.map(tank => <Fragment key={tank.vessel_id}>{E.btn(`${tank.vessel_name ?? "Tank"} · ${bblExact(tank.bbl, 3)}`, "g", `/cellar/vessels/${tank.vessel_id}`)}</Fragment>)}</div>}{occupancy && !split && <OccupancyActions ctx={ctx} occupancyId={occupancy.id} batch={{ id: batch.id, label: title }} readingHref={`/cellar/${occupancy.id}/reading?from=/batches/${batch.id}`} />}{completable && <BatchCompletionForm batches={[{ id: batch.id, label: title }]} />}</>;
   // The recipe in the key: a picked recipe brings a new plan, which the form's state would otherwise keep.
-  return <><RecordBrewDayForm key={`${batch.id}:${history.records.length}:${batch.recipe_version_id}`} batchId={batch.id} model={model} actions={actions} /><BatchTransfers batchId={batch.id} transfers={transfers} /><BatchAdditions additions={additions} />{readings.length > 0 && <ReadingHistory rows={readingRows(readings, { unit: gravityUnit.effective, timeZone: brewery.timeZone, openTanks: occupancies.map(tank => tank.occupancy_id), nameTank: true })} />}{recorded ? <LatePackaging ctx={ctx} batchId={batch.id} brands={brands} /> : null}</>;
+  return <><KeptEntries form="brew-turn" recordId={batch.id}><RecordBrewDayForm key={`${batch.id}:${history.records.length}:${batch.recipe_version_id}`} batchId={batch.id} model={model} actions={actions} /></KeptEntries><BatchTransfers batchId={batch.id} transfers={transfers} /><BatchAdditions additions={additions} />{readings.length > 0 && <ReadingHistory rows={readingRows(readings, { unit: gravityUnit.effective, timeZone: brewery.timeZone, openTanks: occupancies.map(tank => tank.occupancy_id), nameTank: true })} />}{recorded ? <LatePackaging ctx={ctx} batchId={batch.id} brands={brands} /> : null}</>;
 }

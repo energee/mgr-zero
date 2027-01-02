@@ -37,7 +37,7 @@ export function InviteView({ buyer, email, defaultEmail = "", role, onEmailChang
   const touched = useTouchedLines(validationAttempted);
   const fieldError = emailError(email ?? draftEmail);
   return <form noValidate onSubmit={event => { event.preventDefault(); touched.touch(0); if (!busy && !fieldError) onSubmit?.(event); }} className="flex flex-col gap-4">
-    {E.edit("Email", email ?? draftEmail, "email", undefined, { onChange: (nextValue: string) => { setEmail(nextValue); onEmailChange?.(nextValue); }, id, onBlur: () => touched.touch(0), error: serverEmailError ?? (touched.shown(0) ? fieldError : undefined), disabled: busy, required: true, help: "Someone new gets an email to set up their login. Someone who already has one gets no email: the invitation waits for them at their next sign-in, for seven days." })}
+    {E.edit("Email", email ?? draftEmail, "email", undefined, { onChange: (nextValue: string) => { setEmail(nextValue); onEmailChange?.(nextValue); }, id, onBlur: () => touched.touch(0), error: serverEmailError ?? (touched.shown(0) ? fieldError : undefined), disabled: busy, required: true, help: "Someone new gets an email to set up their login. Someone who already has one gets no email: the invitation waits for them in MGR, for seven days." })}
     {buyer ? E.fld("Role", "Buyer") : <StaffRoleField value={role ?? draftRole} onChange={value => { setRole(value); onRoleChange?.(value); }} disabled={busy} />}
     <CommandFormMessage error={error} />
     <CommandFormFooter>{E.submit("Send invite", { submitting: busy, busy: "Sending…", reason: submitReason(fieldError ? ["a valid email address"] : []) })}</CommandFormFooter>

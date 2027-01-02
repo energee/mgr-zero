@@ -4,7 +4,7 @@ import { SettingsPageView } from "@/components/mgr/views/settings";
 import { requireAdminContext } from "@/lib/brewery";
 import { navTitle } from "@/lib/mgr/nav";
 import { runPageQuery as runCommand } from "@/lib/mgr/page-query";
-import type { Filing, ReportingBasisCorrection } from "@/lib/commands/compliance";
+import type { FilingSummary, ReportingBasisCorrection } from "@/lib/commands/compliance";
 import type { TeamMember } from "@/lib/commands/invites";
 import { toBasisHistory, type BrewerySettings } from "@/lib/mgr/settings-view";
 import { ReportingBasisForm } from "../reporting-basis-form";
@@ -17,7 +17,7 @@ export default async function BreweryDetailsPage() {
   const { ctx } = await requireAdminContext("Brewery details");
   const [row, reports, corrections] = await Promise.all([
     runCommand("get_brewery", {}, ctx) as Promise<BrewerySettings>,
-    runCommand("list_compliance_reports", {}, ctx) as Promise<{ filings: Filing[] }>,
+    runCommand("list_compliance_reports", {}, ctx) as Promise<{ filings: FilingSummary[] }>,
     runCommand("list_reporting_basis_corrections", {}, ctx) as Promise<ReportingBasisCorrection[]>,
   ]);
   const hasFiledReports = reports.filings.length > 0;

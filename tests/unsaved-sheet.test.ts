@@ -30,7 +30,7 @@ vi.mock("@/lib/commands/use-command-form", async importOriginal => ({
 
 import { BrandPage } from "@/app/(app)/catalog/brands/[id]/brand-page";
 import { DeleteCommandButton } from "@/app/(app)/delete-command-button";
-import { CommandForm } from "@/components/mgr/command-form";
+import { DiscardChanges } from "@/components/mgr/discard-changes";
 import { AddressSheet } from "@/components/mgr/order-sheet-link";
 import { RecordSheet } from "@/components/mgr/record-sheet";
 import { BrandView } from "@/components/mgr/views/brand";
@@ -64,7 +64,7 @@ describe("the sheet", () => {
   let unsaved: "true" | "saving" | undefined, history: EventTarget & { traverseTo: ReturnType<typeof vi.fn> };
   function sheet() {
     const drawn = draw(AddressSheet, { param: "customer", title: "Customer", children: "the record" });
-    const question = find(drawn, CommandForm);
+    const question = DiscardChanges(find(drawn, DiscardChanges).props as Parameters<typeof DiscardChanges>[0]);
     const press = (label: string) => (all(question, element => element.type === Button && element.props.children === label)[0].props.onClick as () => void)();
     return {
       close: find(drawn, RecordSheet).props.onClose as () => void,

@@ -40,7 +40,7 @@ export type BrandViewModel = {
   /** The group's id, or UNPRICED. Ids, not names: a group may be named anything, even "Unpriced". */
   priceGroup: string;
   priceGroupOptions: { value: string; label: string }[];
-  /** What the brand's recipe cost says about the group; null when it has no recipe. */
+  /** What the brand's recipe cost says about the group; null when it has no recipe, or its base recipe is not saved yet. */
   suggestion: PriceGroupSuggestion | null;
   description: string;
   hops: string;

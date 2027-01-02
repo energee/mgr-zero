@@ -12,7 +12,8 @@ import { z } from "zod";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { createRequestAuthContext, homePath } from "@/lib/auth/request-context";
-import { acceptInviteErrorPath, inviteAudience, inviteLanding, signInDestination } from "@/lib/auth/invite";
+import { acceptInviteErrorPath, inviteAudience, inviteExpiredPath, inviteHome, inviteLanding, signInDestination, type InviteAudience } from "@/lib/auth/invite";
+import { forgetOpenedInvite, openedInvite, rememberUsedInvite, usedInviteHere } from "@/lib/auth/invite-cookie";
 import { passwordReturnHref } from "@/lib/mgr/entry-view";
 import { brewerySelectionWorkflow } from "@/lib/mgr/administration-workflow";
 import { expiredResetPath, hasRecentRecovery, PASSWORD_SAVED_COOKIE, passwordChangeErrors, signInPath } from "@/lib/auth/password";
@@ -24,9 +25,7 @@ import { formAction } from "@/lib/auth/action-failure";
 import { SELECTION_COOKIE } from "@/lib/auth/selection-cookie";
 import { integrationFailureCause } from "@/lib/integration-failure";
 
-export type LoginState = { email?: string; error?: string };
-export type ResetState = LoginState & { sent?: boolean };
-
+type LoginState = { email?: string; error?: string; sent?: boolean };
 
 // Supabase reports network failures as status 0 and service failures as 5xx.
 function authUnreachable(error: { status?: number }) {
@@ -39,6 +38,7 @@ export async function login(_previous: LoginState, form: FormData): Promise<Logi
 
 const signIn = formAction(async (form: FormData): Promise<LoginState> => {
   if (await hasMasquerade()) redirect("/masquerade");
+  if (form.get("signInMethod") === "link" && !form.has("portal")) return emailLogin(form);
   const email = String(form.get("email") ?? "");
   const failure = { email, error: "Incorrect email or password." };
   const db = await createServerClient();
@@ -57,13 +57,11 @@ const signIn = formAction(async (form: FormData): Promise<LoginState> => {
 });
 
 /** Passwordless sign-in validates email even when browser validation is unavailable. */
-export const emailLogin = formAction(async (form: FormData) => {
-  if (await hasMasquerade()) redirect("/masquerade");
+async function emailLogin(form: FormData): Promise<LoginState> {
   const next = form.get("next");
   const destination = passwordReturnHref(typeof next === "string" ? next : undefined);
-  const returnQuery = typeof next === "string" ? `&${new URLSearchParams({ next: destination })}` : "";
   const email = z.string().email().safeParse(form.get("email"));
-  if (!email.success) redirect(`/login?error=email${returnQuery}`);
+  if (!email.success) return { error: "Enter a valid email address." };
   const db = await createServerClient();
   const origin = new URL(readAppUrl()).origin;
   const { error } = await db.auth.signInWithOtp({
@@ -72,9 +70,9 @@ export const emailLogin = formAction(async (form: FormData) => {
   });
   // Hide unknown addresses and rate limits. During a mail outage only a real
   // account may get a 5xx: #2794 accepts that distinction to explain the failure.
-  if (error && authUnreachable(error)) redirect(`/login?error=send${returnQuery}`);
-  redirect(`/login?sent=1${returnQuery}`);
-});
+  if (error && authUnreachable(error)) return { email: email.data, error: "The sign-in link could not be sent. Try again in a few minutes." };
+  return { email: email.data, sent: true };
+}
 
 /** `portal` is set by the portal's Me sheet: a buyer signs in again on the portal's page. */
 export const logout = formAction(async (form: FormData) => {
@@ -94,7 +92,7 @@ export const logout = formAction(async (form: FormData) => {
 });
 
 /** Reset password / Portal forgot password: never confirms whether the email exists. */
-export const sendReset = formAction(async (_previous: ResetState, form: FormData): Promise<ResetState> => {
+export const sendReset = formAction(async (_previous: LoginState, form: FormData): Promise<LoginState> => {
   if (await hasMasquerade()) redirect("/masquerade");
   const email = String(form.get("email") ?? "");
   const db = await createServerClient();
@@ -172,6 +170,40 @@ function savedPath(portal: boolean, error: string) {
   return `/password?saved=1${portal ? "&portal=1" : ""}&error=${error}`;
 }
 
+/** Where an invitation whose code no longer works leads. The person who used it in this browser
+ *  goes back to Join, or home if they joined. */
+async function usedInvitePath(db: Awaited<ReturnType<typeof createServerClient>>, audience: InviteAudience | null, digest: string) {
+  const { data: { user } } = await db.auth.getUser();
+  return audience && user && await usedInviteHere(user.id, digest) ? `/accept?audience=${audience}` : inviteExpiredPath(audience);
+}
+
+/** Accept invitation on the page the email opens. Only this press spends the emailed code: opening
+ *  the link must not, because Auth counts a spent code as the person's first sign-in. */
+export const openInvite = formAction(async (form: FormData) => {
+  if (await hasMasquerade()) redirect("/masquerade");
+  const invite = await openedInvite();
+  const db = await createServerClient();
+  // The code was used by an earlier press, or opened too long ago. The page's form still names it.
+  if (!invite) redirect(await usedInvitePath(db, inviteAudience(form.get("audience")), String(form.get("code") ?? "")));
+  const { audience, tokenHash, digest } = invite;
+  const { data, error } = await db.auth.verifyOtp({ token_hash: tokenHash, type: "invite" });
+  // Auth is unreachable, failing or busy: the code may still be good, so keep it for another press.
+  if (error && (!error.status || error.status >= 500 || error.status === 429)) {
+    console.error("invite_accept_unavailable", integrationFailureCause(error, "invite_accept"));
+    redirect("/accept?error=1");
+  }
+  await forgetOpenedInvite();
+  if (error) redirect(await usedInvitePath(db, audience, digest));
+  if (data.user?.user_metadata?.mgr_invite_kind === audience) {
+    await rememberUsedInvite(data.user.id, digest);
+    redirect(`/accept?audience=${audience}`);
+  }
+  const { error: signOutError } = await db.auth.signOut();
+  // A failed global sign-out keeps the session; local scope clears this browser before it asks Auth.
+  if (signOutError) await db.auth.signOut({ scope: "local" });
+  redirect(inviteExpiredPath(audience));
+});
+
 export const acceptInvite = formAction(async (form: FormData) => {
   if (await hasMasquerade()) redirect("/masquerade");
   const audience = inviteAudience(form.get("audience"));
@@ -183,11 +215,13 @@ export const acceptInvite = formAction(async (form: FormData) => {
   const auth = createRequestAuthContext(() => Promise.resolve(db));
   const { data } = await db.auth.getUser();
   if (data.user?.user_metadata?.mgr_invite_kind !== audience || data.user.user_metadata.mgr_invite_accepted || !(await inviteLanding(auth, audience))) {
-    redirect("/invite-expired");
+    // The page tells a joined person from an invitation that no longer works.
+    redirect(`/accept?audience=${audience}`);
   }
-  const { error } = await db.auth.updateUser({ password, data: { name, mgr_invite_accepted: true } });
+  // full_name is the key every staff label reads (private.staff_identity_label).
+  const { error } = await db.auth.updateUser({ password, data: { full_name: name, mgr_invite_accepted: true } });
   if (error) redirect(`/accept?audience=${audience}&error=1`);
-  redirect(audience === "staff" ? "/" : "/portal");
+  redirect(inviteHome(audience));
 });
 
 /** Me: operate as another of the caller's breweries. lib/brewery.ts reads the cookie. */

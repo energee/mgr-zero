@@ -8,7 +8,7 @@
 import { useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { E } from "@/components/mgr/e";
-import { CommandFormFooter, CommandFormMessage } from "@/components/mgr/command-form";
+import { CommandFormMessage } from "@/components/mgr/command-form";
 import { ProposalCard } from "@/components/mgr/views/proposal";
 import { useCommandAction } from "@/lib/commands/use-command-form";
 import { proposalEdits, type ProposalViewModel } from "@/lib/mgr/proposal-view";
@@ -18,7 +18,6 @@ export function ProposalDecision({ proposalId, model, title }: { proposalId: str
   const { busy, blocked, pending, error, setError, run } = useCommandAction(proposalId);
   // null while the card reads as proposed; the typed text by field while it is being edited.
   const [values, setValues] = useState<Record<string, string> | null>(null);
-  const kind = (base: "p" | "g") => (busy || blocked ? `${base} disabled` as const : base);
   const approved = (data: unknown) => {
     if (title && data && typeof data === "object" && "status" in data && data.status === "failed") {
       router.push(`/proposals/${proposalId}`);
@@ -32,17 +31,13 @@ export function ProposalDecision({ proposalId, model, title }: { proposalId: str
   };
   const cancel = () => { setValues(null); setError(null); };
   const editing = values ? { values, change: (field: string, text: string) => setValues({ ...values, [field]: text }) } : undefined;
-  return <ProposalCard model={model} title={title} editing={editing} actions={<>
-    <CommandFormFooter>
-      {model.canApprove && E.btn(values ? "Approve my version" : "Approve", kind("p"), undefined, approve)}
-      {values
-        ? E.btn("Cancel", kind("g"), undefined, cancel)
-        : <>
-          {model.canEdit && E.btn("Edit", kind("g"), undefined, () => setValues({}))}
-          {E.btn("Decline", kind("g"), undefined, () => void run("decline_agent_proposal", { proposalId }))}
-        </>}
-    </CommandFormFooter>
-    {pending && E.note("A decision is unresolved. Check this proposal’s status before discarding the saved request.", "alert")}
-    <CommandFormMessage error={error} />
-  </>} />;
+  return <ProposalCard model={model} title={title} editing={editing}
+    actions={{
+      disabled: busy || blocked, approve, cancel, edit: () => setValues({}),
+      decline: () => void run("decline_agent_proposal", { proposalId }),
+    }}
+    feedback={<>
+      {pending && E.note("A decision is unresolved. Check this proposal’s status before discarding the saved request.", "alert")}
+      <CommandFormMessage error={error} />
+    </>} />;
 }

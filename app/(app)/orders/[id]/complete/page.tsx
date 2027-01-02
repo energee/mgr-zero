@@ -5,6 +5,7 @@ import { buildContext } from "@/lib/commands/context";
 import { canRun } from "@/lib/commands/registry";
 import { runPageQuery, requirePagePermission } from "@/lib/mgr/page-query";
 import { getOrderPageData, getOrderShipSources } from "../../order-data";
+import { KeptEntries } from "@/components/mgr/kept-entries";
 import { ShipForm, type ShippingSnapshot } from "../ship-form";
 import "@/lib/commands/all";
 import { navTitle } from "@/lib/mgr/nav";
@@ -32,5 +33,5 @@ export default async function CompleteTransferPage({ params }: { params: Promise
   if (order.kind !== "taproom_transfer") redirect(`/orders/${order.id}`);
   const away = stepRedirect("ship_order", order);
   if (away) redirect(away);
-  return <ShipForm snapshot={{ order, lines, locations, backHref: `/orders/${order.id}` }} available={available} timeZone={brewery.timeZone} canCancel={canRun(ctx, "cancel_order")} />;
+  return <KeptEntries form="ship" recordId={order.id}><ShipForm snapshot={{ order, lines, locations, backHref: `/orders/${order.id}` }} available={available} timeZone={brewery.timeZone} canCancel={canRun(ctx, "cancel_order")} /></KeptEntries>;
 }

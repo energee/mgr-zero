@@ -6,7 +6,7 @@
 // batch (packsToPerBbl, packsFieldText, packsLabel, totalEntry, totalLabel).
 import type { PackName } from "./enums";
 import { sentenceCase } from "./labels";
-import { batchQty, packNoun, perBblForPacks, type Pack } from "./pack-qty";
+import { batchQty, fromPacks, packNoun, perBblForPacks, type Pack, type QuantityBasis } from "./pack-qty";
 import { plural } from "./plural";
 import { fromTicks, isNumber, isPositive, numberNotationError, toTicks } from "./quantity-input";
 import { READING_BOUNDS } from "@/lib/composer/offline-policy";
@@ -24,7 +24,7 @@ export type IngredientStage = (typeof INGREDIENT_STAGES)[number];
 export const BREW_DAY_STAGES = ["mash", "boil", "whirlpool"] as const satisfies readonly IngredientStage[];
 export const isBrewDayStage = (stage: string): stage is (typeof BREW_DAY_STAGES)[number] => (BREW_DAY_STAGES as readonly string[]).includes(stage);
 /** One ingredient line as the editor holds it: strings until the sheet is saved. */
-export type IngredientLine = { materialId: string; perBblQty: string; stage: IngredientStage; timingMinutes: string };
+export type IngredientLine = { materialId: string; perBblQty: string; basis?: QuantityBasis; stage: IngredientStage; timingMinutes: string };
 /** A typed amount in plain notation above zero. */
 export const isAmount = (s: string) => isNumber(s) && isPositive(s);
 export const lineReady = (l: IngredientLine) => l.materialId !== "" && isAmount(l.perBblQty) && (l.timingMinutes === "" || Number.isInteger(Number(l.timingMinutes)));
@@ -86,9 +86,15 @@ export const packsToPerBbl = (packs: string, e: PackEntry): string => (isNumber(
 /** The count field's text. What was typed stands while the per-bbl amount is still the one it gave, so "2." is not
  *  rewritten to "2" mid-typing. Otherwise the count is worked out from the per-bbl amount (its batch amount over the
  *  pack size, to 4 decimals), which keeps the two fields in step; "" without a per-bbl amount above zero. */
-export function packsFieldText(perBblQty: string, typed: string, e: PackEntry): string {
+export function packsFieldText(perBblQty: string, typed: string, e: PackEntry, basis?: QuantityBasis): string {
   if (packsToPerBbl(typed, e) === perBblQty) return typed;
-  return Number(perBblQty) > 0 ? String(fromTicks(toTicks(batchQty(Number(perBblQty), e.batchBbl) / e.factor))) : "";
+  return Number(perBblQty) > 0 ? String(fromTicks(toTicks(batchQty(Number(perBblQty), e.batchBbl, basis) / e.factor))) : "";
+}
+
+export function packEntryFields(value: string, entry: PackEntry) {
+  const perBblQty = packsToPerBbl(value, entry);
+  const basis = perBblQty ? { qty: fromPacks(Number(value), 0, entry.factor), bbl: entry.batchBbl } : undefined;
+  return { perBblQty, basis };
 }
 /** A line typed as its total for the batch is a pack of one base unit: "100 lb for 22 bbl" is 100 packs of 1 lb,
  *  so packsToPerBbl and packsFieldText keep the total and the per-bbl amount in step. */

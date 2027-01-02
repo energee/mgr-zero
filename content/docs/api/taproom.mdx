@@ -91,8 +91,14 @@ mismatch after a refund.
 
 `get_keg_fleet` keeps empty bin balances visible and omits customers with zero kegs out. `shortages` lists each
 pool, size and location whose bins net below zero as `{ pool, keg_size, location, short }`. Shipping posts
-Shipped shells automatically and is never refused for a shortage, so record Acquired kegs to reconcile. A count
+Shipped shells automatically. A taproom transfer or a stock transfer of full returnable kegs posts
+`transferred_out` and `transferred_in`. None of them is refused for a shortage. If the missing kegs are counted
+at another location, send them with a transfer; otherwise record Acquired kegs to reconcile. A count
 that changes while the query pages returns a conflict instead of partial totals; reload.
+
+`list_keg_events` returns one page as `{ rows, total, nextCursor, customerIds }`. Ask for the next page with `page`;
+`nextCursor` is always null, because these rows are in order of `at`, not of when they were saved. `customerIds`
+lists every customer with a keg event, whichever pool or customer you ask for.
 
 ### Kicking kegs
 
@@ -193,7 +199,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 ## get_customer_keg_balance [#get_customer_keg_balance]
 
-`query` · admin, warehouse
+`query` · admin, warehouse, sales
 
 Kegs a customer has out per pool and size, with the deposit held for them and whether the kegs on deposit disagree with the kegs out
 
@@ -348,12 +354,14 @@ curl -X POST "$MGR_URL/api/command" \
 
 `query` · admin, warehouse
 
-Keg event history, newest first, optionally for one pool or one customer
+One page of keg event history, newest first by when each event happened, optionally for one pool or one customer; with the total, and the ID of every customer who has any keg event
 
 | Field | Type | Required |
 | --- | --- | --- |
 | `poolId` | uuid | no |
 | `customerId` | uuid | no |
+| `page` | integer | no |
+| `limit` | integer | no |
 
 ```bash
 curl -X POST "$MGR_URL/api/command" \
@@ -381,7 +389,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `query` · admin, warehouse, taproom
 
-All open intervals at one taproom, numbered first; frozen size, fill, safe SKU and brand labels, stock flag and opening actor ID/name/time. Missing actor names read staff. No POS yield or remaining-volume estimate
+All open intervals at one taproom in tap number order, unnumbered last; frozen size, fill, safe SKU and brand labels, stock flag and opening actor ID/name/time. Missing actor names read staff. No POS yield or remaining-volume estimate
 
 | Field | Type | Required |
 | --- | --- | --- |
@@ -476,7 +484,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `query` · admin, sales, warehouse
 
-Per-taproom par gap for each active SKU with a par: par − on-hand − on order (submitted, confirmed and picked taproom orders plus submitted, picked and in-transit stock transfers to that taproom). Suggested quantities round up to whole units for kegs and where the brewery does not allow fractions
+Per-taproom par gap for each active SKU with a par: par − on-hand − on order (submitted, confirmed and picked taproom orders plus submitted, picked and in-transit stock transfers to that taproom). Suggested quantities round up to whole units for kegs and where the brewery does not allow fractions. elsewhere is what each other location holds less what its open stock transfers will take, and available is what is still unpromised across the brewery, below zero when short
 
 | Field | Type | Required |
 | --- | --- | --- |
@@ -511,7 +519,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `command` · admin, sales
 
-Set par level for a SKU at a taproom
+Set a taproom par for an active SKU, or use zero to remove it. A switched-off SKU keeps its par and refuses changes until switched back on.
 
 | Field | Type | Required |
 | --- | --- | --- |

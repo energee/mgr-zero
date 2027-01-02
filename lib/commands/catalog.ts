@@ -3,7 +3,7 @@ import { z } from "zod";
 import { BRAND_ABV } from "@/lib/mgr/brand-abv";
 import { cents, completeRows, defineCommand, defineQuery, expectedColumns, latestOf, PAGE_SIZE, unwrap, CommandError, STAFF_ROLES, type Ctx } from "./registry";
 import { quotedSearchPattern } from "@/lib/escape-regex";
-import { recipeVersionCost, type RecipeVersionCost } from "./recipe-cost";
+import { beerCost, type RecipeVersionCost } from "./recipe-cost";
 import { BRAND_SORTS, KEG_SIZES, LOCATION_USES, PACKAGE_TYPES } from "@/lib/mgr/enums";
 import { UPC_MESSAGE, UPC_PATTERN } from "@/lib/mgr/upc";
 import { TAX_TREATMENTS } from "@/lib/mgr/tax-treatments";
@@ -46,7 +46,7 @@ defineCommand({
 // brewery's own styles list; description, category, price group and hops are
 // the optional Brand-screen facts.
 defineCommand({
-  name: "upsert_brand", description: "Create or edit a brand: name, style (added to the brewery's styles when new), ABV, and optional description, category, price group, hops, and an alias (an informal name shown under the brand name on order screens and in the portal). Omit priceGroupId to keep its assignment, null to clear; only Admin or Pricing Manager may change it. Other fields are replaced, so omit the alias to clear it",
+  name: "upsert_brand", description: "Create or edit a brand: name, style (added to the brewery's styles when new), ABV, and optional description, category, price group, hops, and an alias (an informal name shown under the brand name on order screens and in the portal). Omit priceGroupId to keep its assignment, null to clear; only Admin or Pricing Manager may change it. Other fields are replaced, so omit the alias to clear it. A new name also renames the brand's SKUs, except one given its own name",
   compensation: "Reverse an edit with upsert_brand and the previous values; a new brand cannot be deleted.",
   input: z.object({
     id: z.string().uuid().optional().describe("The brand to edit; omit to create one"), name: z.string().trim().min(1).describe("The brand's name"), style: z.string().optional(), abv: z.number().min(BRAND_ABV.min, BRAND_ABV.message).max(BRAND_ABV.max, BRAND_ABV.message).optional(),
@@ -65,10 +65,13 @@ defineCommand({
 defineCommand({
   name: "set_brand_price_group", description: "Assign a brand to a price group, or clear its assignment without editing other catalog fields",
   compensation: "Restore the previous price group with set_brand_price_group.",
-  input: z.object({ brandId: z.string().uuid(), priceGroupId: z.string().uuid().nullable().describe("The brand's price group; null leaves it unpriced") }),
+  input: z.object({
+    brandId: z.string().uuid(), priceGroupId: z.string().uuid().nullable().describe("The brand's price group; null leaves it unpriced"),
+    expected: z.strictObject({ price_group_id: z.string().uuid().nullable() }).optional().describe("The price_group_id last read from list_brands, including null for an unpriced brand. Omit expected to skip the outdated-save check."),
+  }),
   roles: ["admin", "pricing_manager"],
   handler: (ctx, i, execution) => unwrap(ctx.db.rpc("set_brand_price_group", {
-    p_brewery: ctx.breweryId, p_brand: i.brandId, p_price_group: i.priceGroupId, p_request_id: execution.requestId,
+    p_brewery: ctx.breweryId, p_brand: i.brandId, p_price_group: i.priceGroupId, p_request_id: execution.requestId, p_expected: i.expected,
   })),
 });
 
@@ -120,10 +123,10 @@ defineCommand({
 });
 
 defineCommand({
-  name: "upsert_format", description: "Create or edit a format: packaged (holds stock; atomic ones carry bbl_per_unit) or poured (priceGroupId and ounces from 0.0001 to 999.9999 required; no package facts, never stock). Creating, editing or converting a pour requires Admin or both Sales and Pricing Manager. A format in use keeps its basis: one used by a SKU, component or BOM stays packaged; one used by a POS mapping, menu or sale stays poured. The same use also fixes its bblPerUnit, unitsPerCase and ounces; a rename still saves. palletFit and palletFitMixed (advisory, packaged only) are Admin only: omit to keep, null to clear",
+  name: "upsert_format", description: "Create or edit a format: packaged (holds stock; atomic ones carry bbl_per_unit) or poured (priceGroupId and ounces from 0.0001 to 999.9999 required; no package facts, never stock). Creating, editing or converting a pour requires Admin or both Sales and Pricing Manager. A format in use keeps its basis: one used by a SKU, component or BOM stays packaged; one used by a POS mapping, menu or sale stays poured. The same use also fixes its bblPerUnit, unitsPerCase and ounces; a rename still saves, and also renames the SKUs sold in the format, except one given its own name. palletFit and palletFitMixed (advisory, packaged only) are Admin only: omit to keep, null to clear",
   compensation: "Reverse an edit with upsert_format and the previous values, or remove an unused new format with delete_format.",
   input: z.object({
-    id: z.string().uuid().optional().describe("The format to edit; omit to create one"), name: z.string().trim().min(1).describe("The format's name"), basis: z.enum(["packaged", "poured"]),
+    id: z.string().uuid().optional().describe("The format to edit; omit to create one"), name: z.string().trim().min(1).describe("The format's name"), basis: z.enum(["packaged", "poured"]).describe("Whether the format is packaged stock or a poured serving"),
     packageType: z.enum(PACKAGE_TYPES).optional(), kegSize: z.enum(KEG_SIZES).optional(),
     unitsPerCase: z.number().int().positive().optional().describe("How many containers make one unit of this format. A composed format's count comes from its contents: send the saved units_per_case"), bblPerUnit: z.number().min(0.00000001, "Enter a volume of at least 0.00000001 bbl.").optional(),
     priceGroupId: z.string().uuid().optional(), ounces: z.number().superRefine((ounces, issue) => {
@@ -179,7 +182,7 @@ async function brandPriceGroupId(ctx: Ctx, brandId: string): Promise<string | nu
 
 defineQuery({
   name: "list_formats", description: "Formats alphabetical; brandId filters pours on that brand's price group",
-  input: z.object({ basis: z.enum(["packaged", "poured"]).optional(), brandId: z.string().uuid().optional() }), roles: ["admin", "sales", "warehouse", "taproom", "pricing_manager"],
+  input: z.object({ basis: z.enum(["packaged", "poured"]).optional().describe("Only formats for packaged stock or only poured servings"), brandId: z.string().uuid().optional() }), roles: ["admin", "sales", "warehouse", "taproom", "pricing_manager"],
   handler: async (ctx, i) => {
     const groupId = i.brandId ? await brandPriceGroupId(ctx, i.brandId) : undefined;
     if (groupId === null) return [];
@@ -330,14 +333,15 @@ defineQuery({
 });
 
 // The cost a brand's recipe implies, for the price-group suggestion on Brand.
-// recipeVersionCost reads it (lib/commands/recipe-cost.ts): each ingredient at
+// beerCost reads it (lib/commands/recipe-cost.ts): each ingredient at
 // its last receipt cost, else the material's typed price; no cost while any
-// ingredient has neither. The brand's most recently brewed version speaks for
-// it; a never-brewed brand falls back to its newest.
+// ingredient has neither, and a recipe that starts from a base includes the
+// base. The brand's most recently brewed version speaks for it; a never-brewed
+// brand falls back to its newest.
 export type BrandRecipeCost = RecipeVersionCost & { recipeVersionId: string | null };
 
 defineQuery({
-  name: "get_brand_recipe_cost", description: "A brand's recipe cost per barrel from its last brewed (else newest) recipe version, naming any ingredient with no price yet and any costed at a typed price because it has no receipt cost",
+  name: "get_brand_recipe_cost", description: "A brand's recipe cost per barrel from its last brewed (else newest) recipe version, including the newest version of the base recipe it starts from, naming any ingredient with no price yet and any costed at a typed price because it has no receipt cost",
   roles: ["admin", "sales"],
   input: z.object({ brandId: z.string().uuid() }),
   handler: async (ctx, i): Promise<BrandRecipeCost> => {
@@ -349,7 +353,7 @@ defineQuery({
     ]);
     const versionId = brewed?.recipe_version_id ?? newest?.id ?? null;
     if (!versionId) return { recipeVersionId: null, costCentsPerBbl: null, uncosted: [], unreceived: [] };
-    return { recipeVersionId: versionId, ...await recipeVersionCost(ctx, versionId) };
+    return { recipeVersionId: versionId, ...await beerCost(ctx, versionId) };
   },
 });
 

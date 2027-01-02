@@ -18,6 +18,10 @@ export function stepQuantity(value: string, change: number, min = -Infinity, max
 export const isNumber = (s: string) => /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/.test(s.trim()) && Number.isFinite(Number(s));
 export const isPositive = (s: string) => Number(s) > 0;
 
+// Shift the typed decimal before parsing, so half ticks such as 4.0005 do not
+// become 4000.4999999999995 through floating-point multiplication.
+export const storedBbl = (value: string) => Math.round(Number(`${value.trim() || "0"}e3`)) / 1000;
+
 /** SKU quantities are stored as numeric(12,2): a third decimal would be rounded away. */
 export const hasAtMostTwoDecimals = (qty: number) => Math.round(qty * 100) / 100 === qty;
 

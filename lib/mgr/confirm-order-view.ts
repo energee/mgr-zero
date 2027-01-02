@@ -90,6 +90,12 @@ function releaseFlags(release: ReleaseRow | undefined, requested: string | null)
   ].filter(Boolean);
 }
 
+/** The two ways a line can ask for too much: more than its source holds, or more than the brewery can still
+ *  promise (`available`, before this line). A figure left undefined was not read, so it is not judged. */
+export function lineShortage(qty: number, atSource: number | undefined, available: number | undefined) {
+  return { short: atSource !== undefined && atSource < qty, oversold: available !== undefined && available - qty < 0 };
+}
+
 /**
  * `atp` is brewery ATP before this order: a submitted order is not allocated
  * until confirm_order, so its own quantity is not yet subtracted. A line
@@ -109,7 +115,7 @@ export function toConfirmOrderViewProps({ order, lines, deposits, buyerCount = 0
     const committedQty = committedMap.get(l.sku_id) ?? 0;
     const sourceQty = onHandQty === undefined ? undefined : fromTicks(toTicks(onHandQty) - toTicks(committedQty));
     const qtyAtp = atpMap.get(l.sku_id);
-    return { l, onHandQty, committedQty, sourceQty, qtyAtp, short: sourceQty !== undefined && sourceQty < l.qty_ordered, oversold: qtyAtp !== undefined && qtyAtp - l.qty_ordered < 0 };
+    return { l, onHandQty, committedQty, sourceQty, qtyAtp, ...lineShortage(l.qty_ordered, sourceQty, qtyAtp) };
   });
   const submitted = order.status === "submitted";
   const wholesale = order.kind === "wholesale";

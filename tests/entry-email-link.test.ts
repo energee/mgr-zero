@@ -31,14 +31,14 @@ describe("email-link form boundary (#708)", () => {
   });
 
   it("keeps email-only validation when display wording changes", () => {
-    const view = renderEntry({ model: { ...signIn, secondary: "Send sign-in link" }, action: vi.fn(), secondaryAction: vi.fn() });
+    const view = renderEntry({ model: { ...signIn, secondary: "Send sign-in link" }, action: vi.fn() });
     const button = descendants(view).find(node => node.props.children === "Send sign-in link")!;
     expect(button.props.formNoValidate).toBe(true);
     expect(button.props.onClick).toBeTypeOf("function");
   });
 
   it.each([false, true])("checks only email before the secondary action (live=%s)", (live) => {
-    const view = renderEntry({ model: signIn, ...(live ? { action: vi.fn(), secondaryAction: vi.fn() } : {}) });
+    const view = renderEntry({ model: signIn, action: live ? vi.fn() : undefined });
     const nodes = descendants(view);
     const form = nodes.find(node => node.type === "form");
     expect(form).toBeDefined();
@@ -63,7 +63,7 @@ describe("email-link form boundary (#708)", () => {
   });
 
   it.each([signIn, portalSignIn])("keeps native email and password requirements for password sign-in", (model) => {
-    const html = renderToStaticMarkup(createElement(EntryView, { model, action: vi.fn(), secondaryAction: model === signIn ? vi.fn() : undefined }));
+    const html = renderToStaticMarkup(createElement(EntryView, { model, action: vi.fn() }));
     expect(html.match(/<input[^>]*type="email"[^>]*>/)?.[0]).toContain('required=""');
     expect(html.match(/<input[^>]*type="password"[^>]*>/)?.[0]).toContain('required=""');
     expect(html).not.toMatch(/<form[^>]*novalidate/);
