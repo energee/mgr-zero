@@ -343,7 +343,7 @@ describe("/api/mcp", () => {
     }))).throwOnError();
     const { body } = await tool(agent.token, "get_started");
     expect(body.todayTruncated).toBe(true);
-    expect(body.todayMessage).toContain("of 55");
+    expect(body.todayMessage).toContain("of the 55");
     expect(body.today[0].reason).toBe("submitted_order");
     expect(body.workflow).toBeUndefined();
     expect(JSON.stringify(body).length).toBeLessThanOrEqual(20_000);
