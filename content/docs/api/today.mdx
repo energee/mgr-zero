@@ -39,7 +39,8 @@ Some rows carry extra fields:
   subjects and for a taproom transfer, and chat never carries it.
 - On `list_work`, a row whose subject is an order carries `orderId`. Other rows,
   such as an invoice question or a refused delivery, leave it out.
-- A row for a customer carries `customerName`.
+- A row for a customer carries `customerName`. A taproom transfer order carries
+  its destination there instead, as `Taproom transfer to` and the taproom's name.
 - A purchase order row carries `poNumber` and `supplierName`.
 - A route's own row carries `routeState`: `planned`, `in_progress` or
   `ready_to_return`. A `delivery_next` row does not.
@@ -328,7 +329,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `query` · admin, sales, warehouse, brewer, taproom, pricing_manager
 
-Role-filtered work that is assigned, due, or overdue right now (submitted orders, picks, shipments and restocks due, the next delivery stop, refused beer awaiting check-in or Return and credit, fermentation readings overdue outside brite tanks, planned brews and open packaging runs from their planned day, beer shipped Invoice on delivery with no invoice and no route, brew turns awaiting ingredient reconciliation even after completion, emptied tanks awaiting packaging reconciliation, buyer questions about invoices, excess stock reported on each taproom's latest count for Warehouse and Admin)
+Role-filtered work that is assigned, due, or overdue right now (submitted orders, picks, shipments and restocks due, the next delivery stop with its order or transfer, refused beer awaiting check-in or Return and credit, fermentation readings overdue outside brite tanks, planned brews and open packaging runs from their planned day, beer shipped Invoice on delivery with no invoice and no route, brew turns awaiting ingredient reconciliation even after completion, emptied tanks awaiting packaging reconciliation, buyer questions about invoices, excess stock reported on each taproom's latest count for Warehouse and Admin)
 
 | Field | Type | Required |
 | --- | --- | --- |
@@ -428,7 +429,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `query` · admin, sales, warehouse, brewer, pricing_manager
 
-Search SKUs, orders, invoices, lots, material lots, customers, purchase orders, batches, packaging runs, transfers, routes, recipes, vessels, vendors, ship-tos, materials, keg pools, bins, state licenses and water profiles. Match name prefixes, then the beginning of another word in names and permitted aliases; customer aliases, SKU brand aliases, recipe and batch brand names and aliases, and recipe names on batches without a brand are included. Document numbers (ORD-, INV-, PO-, B-, RUN-, TRF-) match exactly; customer PO numbers on orders, finished-lot codes and license numbers match prefixes. Supplier-lot codes and material names also match text anywhere after the prefix pass. A bare number matches every numbered kind. Return at most 25 unique records: exact document numbers and supplier-lot codes first, prefix matches next, then word-start and supplier-lot contains matches marked wordMatch; alphabetical within each group except batches, newest first. Kinds without a detail page link to their list page; RLS decides the rows, kinds only narrow, and kinds whose page the caller's role cannot open are skipped
+Search SKUs, orders, invoices, lots, material lots, customers, purchase orders, batches, packaging runs, transfers, routes, recipes, vessels, vendors, ship-tos, materials, keg pools, bins, state licenses and water profiles. Match name prefixes, then names and permitted aliases in which every typed word starts a word, in any order; customer aliases, SKU brand aliases, recipe and batch brand names and aliases, and recipe names on batches without a brand are included. Document numbers (ORD-, INV-, PO-, B-, RUN-, TRF-) match exactly; customer PO numbers on orders, finished-lot codes and license numbers match prefixes. Supplier-lot codes and material names also match text anywhere after the prefix pass. A bare number matches every numbered kind. Return at most 25 unique records: exact document numbers and supplier-lot codes first, prefix matches next, then word-start and supplier-lot contains matches marked wordMatch; alphabetical within each group except batches, newest first. Kinds without a detail page link to their list page; RLS decides the rows, kinds only narrow, and kinds whose page the caller's role cannot open are skipped
 
 | Field | Type | Required |
 | --- | --- | --- |

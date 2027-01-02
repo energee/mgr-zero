@@ -24,7 +24,7 @@ export function InviteForm({ customerId }: { customerId?: string }) {
       // Fields clear on the next open: an empty email here would show its error while the sheet closes.
       setOpen(false);
       setSent(pending
-        ? "Invitation pending. They see it in Invitations the next time they sign in."
+        ? "Invitation pending. It waits for them in MGR for seven days."
         : "Invite sent. The recipient can set their name and password from the email.");
     });
   }

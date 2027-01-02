@@ -22,6 +22,7 @@ import { poTotal, receiveMode } from "@/lib/mgr/receive-po-view";
 import { labelBreakNote, type LabelPrices } from "@/lib/mgr/new-po-view";
 import { purchaseOrderClosure, purchaseOrderCorrectionIssue } from "@/lib/mgr/supply-workflow";
 import { poDetailStatus } from "@/lib/mgr/purchase-orders-view";
+import { KeptEntries } from "@/components/mgr/kept-entries";
 import { ReceiveForm, ReceiptBillAdapter, type PoLine } from "./po-actions";
 
 type Props = { params: Promise<{ id: string }>; searchParams: Promise<{ receipt?: string; correctReceipt?: string }> };
@@ -95,7 +96,7 @@ export default async function PurchaseOrderPage({ params, searchParams }: Props)
     labelDraft ? runCommand("get_brewery", {}, ctx) : null,
   ]) as [Location[], Bin[], string, OnHand[], LabelPrices | null];
   const lineById = new Map(po.lines.map(line => [line.id, line]));
-  return <ReceiveForm key={`${po.status}:${po.receipts.length}`} poId={po.id} lines={po.lines} locations={locations} bins={bins} onHand={onHand} today={today} model={{
+  return <KeptEntries form="receive" recordId={po.id}><ReceiveForm key={`${po.status}:${po.receipts.length}`} poId={po.id} lines={po.lines} locations={locations} bins={bins} onHand={onHand} today={today} model={{
     title, backHref: "/purchase-orders", state: po.status, status: poDetailStatus(po), note: po.note ?? undefined,
     total: poTotal(po.lines), expected: po.status === "draft" && po.expected_on ? formatDate(po.expected_on) : undefined,
     editHref: `/purchase-orders/${po.id}/edit`,
@@ -112,5 +113,5 @@ export default async function PurchaseOrderPage({ params, searchParams }: Props)
     breakNote: labelPrices ? labelBreakNote(labelPrices, po.lines.map(line => ({
       qty: line.qty_ordered, costCents: line.unit_cost_cents, label: Boolean(line.material?.label_for), factor: line.material?.purchase_uom_factor ?? 1,
     }))) : undefined,
-  }} />;
+  }} /></KeptEntries>;
 }

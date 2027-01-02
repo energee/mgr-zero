@@ -15,14 +15,14 @@ beforeEach(() => {
 });
 it("offers every active SKU for transfers even when the order carries an unpriced sale channel", async () => {
   query.mockImplementation(async name => name === "get_order" ? { order: { ...order, kind: "taproom_transfer", customer_id: null, sale_channel_id: "transfer-channel" }, lines: [{ sku_id: "unpriced", qty_ordered: 2 }] } : [{ id: "unpriced", name: "Unpriced active", brands: null }]);
-  const result = await (await page())({ params });
+  const { children: result } = (await (await page())({ params })).props;
   expect(query).toHaveBeenCalledWith("list_skus", { active: true }, expect.anything());
   expect(result.props.model.skus).toEqual([{ id: "unpriced", label: "Unpriced active" }]);
 });
 it("gives a wholesale draft's SKUs the prices of its sale channel (#2875)", async () => {
   const read = query.getMockImplementation()!;
   query.mockImplementation(async name => name === "list_skus" ? [{ id: "sku", name: "Saved SKU", brands: null, unit_price_cents: 4800 }] : read(name));
-  expect((await (await page())({ params })).props.model.skus).toEqual([{ id: "sku", label: "Saved SKU", unitPriceCents: 4800 }]);
+  expect((await (await page())({ params })).props.children.props.model.skus).toEqual([{ id: "sku", label: "Saved SKU", unitPriceCents: 4800 }]);
 });
 async function page() { return (await import("@/app/(app)/orders/[id]/edit/page")).default; }
 it("guards edit permission before any reads", async () => {
@@ -37,14 +37,14 @@ it.each(["submitted", "confirmed", "picked", "shipped", "cancelled"])("redirects
   expect(query).toHaveBeenCalledTimes(1);
 });
 it("prefills persisted headers and lines, scopes options to the frozen order channel after the customer channel changes", async () => {
-  const result = await (await page())({ params });
+  const { children: result } = (await (await page())({ params })).props;
   expect(result.props.orderId).toBe("order");
   expect(result.props.expectedLines).toEqual({ line: 2 });
   expect(result.props.model).toMatchObject({ shipToId: "ship", requestedShipDate: "2026-10-12", poNumber: "PO42", lines: [{ skuId: "sku", qty: "2" }] });
   expect(query).toHaveBeenCalledWith("list_skus", { saleChannelId: "frozen-channel", active: true }, expect.anything());
 });
 it("passes the brewery's day, so a past requested ship date can warn", async () => {
-  expect((await (await page())({ params })).props.model.today).toBe(breweryDate("Pacific/Kiritimati"));
+  expect((await (await page())({ params })).props.children.props.model.today).toBe(breweryDate("Pacific/Kiritimati"));
 });
 
 it("keeps a purchase order draft's inactive material choosable, marked inactive, and hides other inactive ones", async () => {

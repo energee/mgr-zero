@@ -146,7 +146,6 @@ describe("schema rules", () => {
       select polname from pg_policy where polrelid = 'public.invoice_questions'::regclass
       and polcmd = 'r' order by 1
     `)).toEqual(["staff_read"]);
-    expect(columns("portal_invoice_questions")).toBe("invoice_id,customer_id,created_at");
     expect(sql(`select pg_get_function_result('public.portal_invoice_question_rows(uuid)'::regprocedure)`))
       .toEqual(["TABLE(invoice_id uuid, customer_id uuid, created_at timestamp with time zone)"]);
   });

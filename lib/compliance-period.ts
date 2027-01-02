@@ -2,6 +2,8 @@
 // a month YYYY-MM, a quarter YYYY-Qn, or a year YYYY; its date range, and its
 // label. A TTB filing covers exactly one of these (#486). The UI files TTB
 // periods; other jurisdictions and ranges are reachable through the API.
+import { formatDate } from "@/lib/date-format";
+
 export const JURISDICTION = "TTB";
 
 export type Cadence = "month" | "quarter" | "year";
@@ -38,10 +40,30 @@ export function periodKey(start: string, end: string): string | null {
   }) ?? null;
 }
 
+/** Whether two date ranges share a day. A filing reserves every day in it, so it settles each period it overlaps. */
+export const overlapsRange = (filing: { period_start: string; period_end: string }, range: { periodStart: string; periodEnd: string }) =>
+  filing.period_start <= range.periodEnd && filing.period_end >= range.periodStart;
+
+/** A filing's period in words: "Q4 2026", or its two dates when it is not one calendar period. */
+export function filingPeriodLabel(filing: { period_start: string; period_end: string }): string {
+  const key = periodKey(filing.period_start, filing.period_end);
+  return key ? periodLabel(key) : `${formatDate(filing.period_start)} through ${formatDate(filing.period_end)}`;
+}
+
 export const cadenceOf = (key: string): Cadence => (key.includes("Q") ? "quarter" : key.length === 4 ? "year" : "month");
 
 /** A period can be filed only once it is over in the brewery's calendar (#429). */
 export const periodOver = (key: string, today: string) => (periodRange(key)?.periodEnd ?? "") < today;
+
+/** The months of a period that none of these filings touches, once their quarter is over. A month of the
+ *  current quarter is not late for a quarterly filer, and the Monthly tab still lists it. */
+export function unfiledMonths(key: string, filings: { period_start: string; period_end: string }[], today: string): string[] {
+  const s = span(key)!;
+  return Array.from({ length: s.n }, (_, i) => s.m + i)
+    .filter((month) => periodOver(`${s.y}-Q${Math.ceil(month / 3)}`, today))
+    .map((month) => `${s.y}-${pad(month)}`)
+    .filter((month) => !filings.some((filing) => overlapsRange(filing, periodRange(month)!)));
+}
 
 export type PeriodStatus = "Past" | "Current" | "Upcoming";
 

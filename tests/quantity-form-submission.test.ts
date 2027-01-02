@@ -95,6 +95,18 @@ it("previews and submits the same deposit with the full keg before any deposit e
   ] })]);
 });
 
+it.each([[2, true], [1, false]])("with %s kegs out, a refund of 2 with the check-in switch on checks empties in: %s (#2750)", (out, checksIn) => {
+  harness.values = [{}, "bin", { deposit: "2" }, "warehouse", "", true];
+  const form = CreditMemoForm({
+    invoiceId: "invoice", invoiceNo: 35, shipmentId: "shipment", sources: [],
+    lines: [{ id: "deposit", kind: "keg_deposit", skuId: null, label: "Deposit", qty: 2, qtyReturnable: 2, unitPriceCents: 3000, kegs: { poolSize: "fleet half_bbl", out, onDeposit: 2 } }],
+    locations: [{ id: "warehouse", name: "Warehouse" }], bins: [{ id: "bin", name: "Cold", location_id: "warehouse" }],
+  });
+  expect(form.props.children.props.blockedReason).toBeNull();
+  form.props.onSubmit({ preventDefault: vi.fn() } as unknown as FormEvent);
+  expect(harness.sent).toEqual([expect.objectContaining({ returnEmptyKegs: checksIn, binId: checksIn ? "bin" : undefined, lines: [{ invoiceLineId: "deposit", qty: 2 }] })]);
+});
+
 // The invoice's own Return, and Return and credit from a refused stop, are the same form.
 describe.each([["an ordinary return", undefined], ["a refused delivery", "stop"]])("return sources on %s (#2463)", (_name, refusedDeliveryId) => {
   const sent = (sources: [string, number][]) => [expect.objectContaining({

@@ -54,7 +54,7 @@ defineCommand({
 });
 
 defineCommand({
-  name: "record_bin_count", description: "Record one count of the beer in a warehouse bin: whole packages per SKU and lot, posting an adjustment for each line that differs and nothing for one that matches; refuses all of it when stock changed since qtyBefore was read or is a part package, a counted beer (any of its packages) is on a started packaging run, in unreconciled tank packaging, on an open transfer (unless its route has not departed), or refused at a delivery and not yet returned, or the bin holds the taproom's beer (record_taproom_count)",
+  name: "record_bin_count", description: "Record one count of the beer in a warehouse bin: whole packages per SKU and lot, posting an adjustment for each line that differs and nothing for one that matches; refuses all of it, naming every beer at fault, when stock changed since qtyBefore was read or is a part package, a counted beer (any of its packages) is on a started packaging run, in unreconciled tank packaging, on an open transfer (unless its route has not departed), or refused at a delivery and not yet returned, or the bin holds the taproom's beer (record_taproom_count)",
   compensation: "Record a corrected count with record_bin_count and the same countedOn. A line counted today can instead be reversed with reverse_inventory_movement.",
   input: z.object({
     binId: z.string().uuid(), countedOn: z.string().date().optional().describe("The brewery-local day of the count; left out means today. An earlier day is refused for beer that moved since"),
@@ -69,6 +69,14 @@ defineCommand({
     p_brewery: ctx.breweryId, p_bin: i.binId, p_counted_on: i.countedOn ?? null, p_request_id: execution.requestId,
     p_lines: i.lines.map(line => ({ sku_id: line.skuId, lot_id: line.lotId, qty_before: line.qtyBefore, qty: line.qty })),
   })),
+});
+
+/** A beer in a bin that record_bin_count would refuse because of an unfinished entry, and the reason it gives. */
+export type BinCountBlock = { sku_id: string; reason: string };
+defineQuery({
+  name: "get_bin_count_blocks", description: "The beers in one bin that record_bin_count would refuse because of an unfinished entry, each with the reason: an open packaging run, unreconciled tank packaging, an unfinished transfer, or a refused delivery with no return recorded. Read it before counting; a beer not listed can still be refused for the other reasons record_bin_count gives",
+  input: z.object({ binId: z.string().uuid() }), roles: ["admin", "warehouse"],
+  handler: async (ctx, i): Promise<BinCountBlock[]> => (await unwrap(ctx.db.rpc("bin_count_blocks", { p_brewery: ctx.breweryId, p_bin: i.binId }))) ?? [],
 });
 
 defineCommand({

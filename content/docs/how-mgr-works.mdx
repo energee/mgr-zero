@@ -133,7 +133,7 @@ An empty cell means unpriced, and an order for that SKU is refused. Zero is a va
 
 A keg pool is a group of returnable kegs counted together: owned, leased or pay per fill. MGR counts kegs by pool, size and bin, not by serial number. A customer's kegs out are shipped less returned less lost.
 
-Shipping keg beer records the shells leaving. Full kegs returned with their beer record the shells coming back, up to the customer's recorded holding for that pool and size. Shells already recorded as returned or lost do not block the beer return or its credit. One-way kegs are packaging materials, not a pool. They carry their sale channel's one-way keg fee instead of a deposit.
+Shipping keg beer records the shells leaving. Full kegs returned with their beer record the shells coming back, up to the customer's recorded holding for that pool and size. Shells already recorded as returned or lost do not block the beer return or its credit. Full kegs moved between your own locations take their shells along. One-way kegs are packaging materials, not a pool. They carry their sale channel's one-way keg fee instead of a deposit.
 
 **Common mistake:** treating the deposit and the shell as one thing. A refund without a check-in can leave them disagreeing, and MGR flags the mismatch. When the shell count is short, MGR warns but still ships the beer.
 
@@ -216,7 +216,7 @@ A stock transfer moves stock between two locations, with no price or invoice. It
 
 | Step | What moves it |
 | --- | --- |
-| To picked | Warehouse records the pick. Receiving a new transfer records its pick first. |
+| To picked | Warehouse records the pick. Receiving a new transfer, or adding it to a route, records its pick first. |
 | To in transit | The transfer rides a route and the route departs. Without a route, this state is skipped. |
 | To received | Warehouse receives it. Both sides of the move post together. |
 | To cancelled | Warehouse cancels with a reason. No stock moves. |

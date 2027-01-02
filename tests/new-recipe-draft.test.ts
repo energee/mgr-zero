@@ -26,12 +26,14 @@ vi.mock("react", async importOriginal => ({
   useTransition: () => [harness.refreshing, (action: () => void) => action()],
 }));
 vi.mock("@/lib/brewery-provider", () => ({ useCommandContext: () => ({ actorId: "actor", breweryId: "brewery" }) }));
+vi.mock("@/components/mgr/kept-entries", () => ({ useKeptChecked: () => true }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: harness.push, refresh: harness.refresh, replace: vi.fn() }) }));
 vi.mock("@/lib/commands/use-command-form", () => ({ useCommandAction: () => ({ busy: harness.busy, error: null, run: harness.run, setError: harness.setError }) }));
 
 import { RecipeEditor } from "@/app/(app)/recipes/[id]/recipe-version-form";
 import { NewRecipeFieldsView, type NewRecipeValues } from "@/components/mgr/views/new-recipe";
 import { RecipeView } from "@/components/mgr/views/recipe";
+import { InView } from "@/components/mgr/draft-notice";
 import type { FermentationScheduleSheet, IngredientSheet, MashScheduleSheet, WaterSheet } from "@/app/(app)/recipes/[id]/schedule-sheets";
 
 type Node = ReactElement<Record<string, unknown> & { children?: unknown }>;
@@ -63,7 +65,7 @@ function render(props: Props = page) {
   const water = (view.slots!.sheet!("water", null) as ReactElement<Parameters<typeof WaterSheet>[0]>).props;
   const ingredient = (view.slots!.addIngredient!("mash", null) as ReactElement<Parameters<typeof IngredientSheet>[0]>).props;
   const numbers = (view.slots!.sheet!("numbers", null) as Node).props as { onChange: (key: string, value: string) => void; onOpenChange: (open: boolean) => void };
-  return { fields, ferment, mash, water, ingredient, numbers, model: view.model, controls: view.controls!, notice: words(view.parentForm), inert: find(drawn, "div")!.props.inert };
+  return { fields, ferment, mash, water, ingredient, numbers, model: view.model, controls: view.controls!, notice: words(view.parentForm), staysPut: find(view.parentForm, InView)?.props.whileTyping, inert: find(drawn, "div")!.props.inert };
 }
 /** Open the page again in the same tab: new state, then what runs once it has loaded. */
 function visit(props?: Props) {
@@ -327,6 +329,23 @@ it("does not claim to restore a still-mounted draft on an ordinary refresh", () 
   const next = newer();
   render(next);
   expect(render(next).notice).toContain("The recipe has been saved again");
+});
+
+it("scrolls to a notice the editor opens with, but not to one that a refresh brings while someone types", () => {
+  visit(savedPage).controls.setNote!("Local changes");
+  expect(visit(savedPage)).toMatchObject({ notice: expect.stringContaining("Restored your unsaved changes"), staysPut: false });
+  expect(visit(newer()).staysPut).toBe(false);
+  tab.clear();
+  visit(savedPage).controls.setNote!("Local changes");
+  const next = newer();
+  render(next);
+  const returned = render(next);
+  expect(returned.notice).toContain("The recipe has been saved again");
+  expect(returned.staysPut).toBe(true);
+  // Use this again is pressed, not typed, so its notice is shown.
+  const loaded = { ...next, loaded: { draft: { ...savedPage.initial!, notes: "Earlier copy" }, notice: "Loaded copy 1" } };
+  render(loaded);
+  expect(render(loaded).staysPut).toBe(false);
 });
 
 it.each(["water", "mash", "ferment", "ingredient"] as const)("keeps the original lists under an open %s sheet when another save replaces them", sheet => {

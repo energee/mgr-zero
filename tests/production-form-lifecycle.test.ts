@@ -4,6 +4,7 @@ import type * as React from "react";
 import type * as CommandClient from "@/lib/commands/client";
 import { BatchCompletionForm } from "@/app/(app)/cellar/batch-completion-form";
 import { ReadingForm } from "@/app/(app)/cellar/[occupancyId]/reading/reading-form";
+import { FileButton } from "@/app/(app)/compliance/[period]/file-button";
 import { LossReviewForm } from "@/app/(app)/compliance/[period]/loss-review-form";
 import { CloseRunForm } from "@/app/(app)/packaging/[id]/run-actions";
 import { packagingBalance, packagingCloseReason } from "@/lib/mgr/close-packaging-run-view";
@@ -30,7 +31,7 @@ vi.mock("react", async original => {
     useCallback: (callback: unknown) => callback,
   };
 });
-const router = vi.hoisted(() => ({ push: vi.fn(), refresh: vi.fn() }));
+const router = vi.hoisted(() => ({ push: vi.fn(), replace: vi.fn(), refresh: vi.fn() }));
 const action = vi.hoisted(() => ({ busy: false, blocked: false, pending: null, error: null as string | null, setError: vi.fn(), run: vi.fn() }));
 const context = { actorId: "11111111-1111-4111-8111-111111111111", breweryId: "22222222-2222-4222-8222-222222222222" };
 vi.mock("next/navigation", () => ({ useRouter: () => router }));
@@ -151,15 +152,15 @@ it("captures one reading before React rerenders and does not let a second submit
   response.resolve({});
   await pending;
   expect(readOutbox(localStorage)).toEqual([]);
-  expect(router.push).toHaveBeenCalledWith("/cellar/next/reading");
-  expect(router.push).not.toHaveBeenCalledWith("/cellar");
+  expect(router.replace).toHaveBeenCalledWith("/cellar/next/reading");
+  expect(router.replace).not.toHaveBeenCalledWith("/cellar");
 });
 
 it("refreshes after Save and next tank, so Back does not show the saved tank as still due", async () => {
   prepareReading();
   vi.mocked(command).mockResolvedValueOnce({});
   await reading().props.children.props.onSubmit(event(true));
-  expect(router.push).toHaveBeenCalledWith("/cellar/next/reading");
+  expect(router.replace).toHaveBeenCalledWith("/cellar/next/reading");
   expect(router.refresh).toHaveBeenCalledOnce();
 });
 
@@ -182,7 +183,17 @@ it("still goes on to the next tank when Save and next tank is finished by Retry"
   vi.mocked(command).mockResolvedValueOnce({});
   await reading().props.children.props.onSubmit(event());
   expect(readOutbox(localStorage)).toEqual([]);
-  expect(router.push).toHaveBeenCalledWith("/cellar/next/reading");
+  expect(router.replace).toHaveBeenCalledWith("/cellar/next/reading");
+});
+
+it("takes the finished reading sheet out of history, so Back never reopens it blank (#2808)", async () => {
+  prepareReading();
+  vi.mocked(command).mockResolvedValueOnce({});
+  await reading().props.children.props.onSubmit(event());
+  prepareReading();
+  reading().props.onOpenChange(false);
+  expect(router.replace.mock.calls).toEqual([["/cellar"], ["/cellar"]]);
+  expect(router.push).not.toHaveBeenCalled();
 });
 
 it("locks a loss allocation before render and does not reinterpret an uncertain response as a fresh allocation", async () => {
@@ -203,6 +214,20 @@ it("locks a loss allocation before render and does not reinterpret an uncertain 
   vi.mocked(command).mockResolvedValueOnce({});
   await lossForm().props.children.props.onSubmit(event());
   expect(vi.mocked(command).mock.calls[1]).toEqual(first);
+});
+
+it("closes the filing sheet on a refusal, so refreshed figures are seen before the next Save, and keeps the note (#2738)", async () => {
+  const form = () => render(() => FileButton({ jurisdiction: "TTB", periodStart: "2026-08-01", periodEnd: "2026-08-31", expectedVersion: "reviewed", reason: null })).props;
+  form().onNote("Tracking 0042");
+  const answer = (kind: "definitive" | "unknown") => action.run.mockImplementationOnce(async (_name, _input, _onSuccess, options) => { options.onFailure({ kind, message: "no" }); return false; });
+  answer("definitive");
+  expect(await form().onFile()).toBe(true); // true closes the sheet
+  expect(router.refresh).toHaveBeenCalledOnce();
+  expect(form().note).toBe("Tracking 0042");
+  // A lost reply is not a refusal: the sheet stays, so the next press repeats the same request.
+  answer("unknown");
+  expect(await form().onFile()).toBe(false);
+  expect(router.refresh).toHaveBeenCalledOnce();
 });
 
 it("refreshes source balances even when the packaging BOM revision is unchanged, and withholds an overspend", async () => {

@@ -6,7 +6,7 @@ import type * as ReactModule from "react";
 import type { ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
-const harness = vi.hoisted(() => ({ slots: [] as unknown[], next: 0, effects: [] as (() => void)[], run: vi.fn(), setError: vi.fn(), stock: vi.fn() }));
+const harness = vi.hoisted(() => ({ checked: true, slots: [] as unknown[], next: 0, effects: [] as (() => void)[], run: vi.fn(), setError: vi.fn(), stock: vi.fn() }));
 vi.mock("@/components/mgr/query-provider", () => ({ useCommandQuery: harness.stock }));
 vi.mock("react", async importOriginal => ({
   ...await importOriginal<typeof ReactModule>(),
@@ -20,10 +20,11 @@ vi.mock("react", async importOriginal => ({
   useId: () => "draft",
 }));
 vi.mock("@/lib/brewery-provider", () => ({ useCommandContext: () => ({ actorId: "actor", breweryId: "brewery" }) }));
+vi.mock("@/components/mgr/kept-entries", () => ({ useKeptChecked: () => harness.checked }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }) }));
 vi.mock("@/lib/commands/use-command-form", () => ({ useCommandAction: () => ({ busy: false, error: null, run: harness.run, setError: harness.setError }) }));
 
-import { OrderLinesEditor, SaveLinesActions, useLineQuantities } from "@/app/(app)/orders/[id]/order-lines-form";
+import { OrderLinesEditor, OrderLinesForm, SaveLinesActions, useLineQuantities } from "@/app/(app)/orders/[id]/order-lines-form";
 import { E } from "@/components/mgr/e";
 import { EditDraftOrderView } from "@/components/mgr/views/edit-draft-order";
 import { editDraftOrder } from "./fixtures/edit-draft-order";
@@ -79,6 +80,7 @@ let tab: Map<string, string>;
 beforeEach(() => {
   tab = new Map();
   vi.stubGlobal("sessionStorage", { getItem: (key: string) => tab.get(key) ?? null, setItem: (key: string, value: string) => { tab.set(key, value); }, removeItem: (key: string) => { tab.delete(key); } });
+  harness.checked = true;
   vi.clearAllMocks();
   harness.stock.mockReturnValue({ data: undefined, error: null });
 });
@@ -172,10 +174,14 @@ it("says so when a change cannot be read or kept", () => {
   expect(render().bar).toContain("could not be kept in this tab");
 });
 
-it("restores nothing where the lines cannot be edited", () => {
+it("drops the changes, and says so once, when the lines can no longer be changed", () => {
   visit().view.onQuantity!("ipa", "60");
   const shipped = visit(lines, false);
-  expect(shipped.bar).toBeUndefined();
+  expect(shipped.bar).toContain("can no longer be changed, so your unsaved line changes were dropped");
+  expect(shipped.edit).toBeUndefined();
+  // Dropped for good, so the next visit has nothing to check or say.
+  expect(kept()).toEqual([]);
+  expect(visit(lines, false).bar).toBeUndefined();
   expect(shipped.view.quantities).toEqual({ ipa: "500", stout: "12" });
 });
 
@@ -228,6 +234,40 @@ it("focuses the missing reason or Other note without a browser prompt or a save"
   harness.setError.mockClear();
   render().edit!.discard();
   expect(harness.setError).toHaveBeenLastCalledWith(null);
+});
+
+it("restores nothing over a copy of the order that is not checked yet, and leaves the kept changes alone", () => {
+  visit().view.onQuantity!("ipa", "60");
+  harness.checked = false;
+  const order = visit();
+  expect(order.bar).toBeUndefined();
+  expect(order.view.quantities).toMatchObject({ ipa: "500" });
+  expect(kept()).toEqual(["mgr:order-lines:actor:brewery:order"]);
+});
+
+it("says nothing when an order that can no longer be changed already holds the changes", () => {
+  visit().view.onQuantity!("ipa", "60");
+  expect(visit([{ ...lines[0], qty_ordered: 60 }, lines[1]], false).bar).toBeUndefined();
+  expect(kept()).toEqual([]);
+});
+
+it("asks nobody to enter changes again on an order that can no longer be changed when storage is blocked", () => {
+  vi.stubGlobal("sessionStorage", { getItem() { throw new Error("blocked"); } });
+  expect(visit(lines, false).bar).toBeUndefined();
+});
+
+it("drops a record that cannot be read when the lines can no longer be changed, so it is not checked at every visit", () => {
+  tab.set("mgr:order-lines:actor:brewery:order", "{");
+  visit(lines, false);
+  expect(kept()).toEqual([]);
+});
+
+it("draws the lines afresh once they can no longer be changed, so changes on screen go too", () => {
+  const editor = (editable: boolean) => {
+    harness.next = 0;
+    return OrderLinesForm({ orderId: "order", lines, editable, skus: [], model: toOrderViewProps(orderConfirmedWholesale) });
+  };
+  expect(editor(false).key).not.toBe(editor(true).key);
 });
 
 describe("an added line's price and stock (#2875)", () => {

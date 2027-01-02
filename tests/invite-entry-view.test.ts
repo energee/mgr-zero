@@ -76,9 +76,10 @@ it("keeps password exits local and usable even for a crafted return link (#1250)
 });
 
 it("binds verified invitation display data and keeps password validation", () => {
-  const model = toAcceptInviteViewProps("Actual brewery", ["customer"]);
+  const model = toAcceptInviteViewProps("Actual brewery", ["customer"], "buyer@example.com");
   const html = renderToStaticMarkup(createElement(EntryView, { model, defaults: { name: "Actual buyer" } }));
   expect(html).toContain("Join Actual brewery");
+  expect(html).toContain("buyer@example.com");
   expect(html).toContain("Customer");
   expect(html).toContain('name="name"');
   expect(html).toContain('value="Actual buyer"');
@@ -95,7 +96,7 @@ it("keeps both expired-invite recovery links explicit", () => {
 });
 
 it("shows invited roles in sentence case on both invitation landings (#1153)", () => {
-  const accept = renderToStaticMarkup(createElement(EntryView, { model: toAcceptInviteViewProps("Actual brewery", ["warehouse", "brewer"]) }));
+  const accept = renderToStaticMarkup(createElement(EntryView, { model: toAcceptInviteViewProps("Actual brewery", ["warehouse", "brewer"], "staff@example.com") }));
   expect(accept).toContain("Warehouse, Brewer");
   const invitations = renderToStaticMarkup(createElement(AccountInvitationsView, { invitations: [
     { id: "staff", breweryName: "Actual brewery", kind: "staff", role: "sales", customerName: null, expiresAt: "2026-10-29" },

@@ -44,6 +44,20 @@ describe("list_compliance_active_periods", () => {
     expect(activePeriods).not.toContain(before);
   });
 
+  it("names a month in which beer was only brewed: Beer produced reads its Brewed on (#2723)", async () => {
+    const brewery = await makeBrewery();
+    const staff = await makeStaffCtx(brewery.id);
+    const { today } = await runCommand("list_compliance_reports", {}, staff) as { today: string };
+    const [, last, before] = recentPeriods(today, "month");
+    const day = periodRange(last)!.periodStart;
+    const vessel = await runCommand("upsert_vessel", { name: "FV", kind: "fermenter", capacityBbl: 20 }, staff) as { id: string };
+    const batch = await runCommand("schedule_batch", { plannedOn: day, plannedBbl: 10 }, staff) as { id: string };
+    await runCommand("record_brew_day", { batchId: batch.id, vesselId: vessel.id, initialBbl: 10, brewedOn: day, actuals: [], confirmEmpty: true }, staff);
+    const activePeriods = await runCommand("list_compliance_active_periods", {}, staff) as string[];
+    expect(activePeriods).toEqual(expect.arrayContaining([last, `${day.slice(0, 4)}-Q${Math.ceil(Number(day.slice(5, 7)) / 3)}`, day.slice(0, 4)]));
+    expect(activePeriods).not.toContain(before);
+  });
+
   it("distinguishes an older displayed month's activity from a quiet month without including other periods or tenants", async () => {
     const brewery = await makeBrewery();
     const staff = await makeStaffCtx(brewery.id, "sales");

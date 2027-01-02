@@ -27,6 +27,7 @@ import { getOrderPageData } from "../order-data";
 import type { SkuRow } from "../order-form";
 import { CancelOrderAction, LifecycleButtons, OrderActionScope } from "./lifecycle-buttons";
 import { OrderDateAndPoForm } from "./order-date-and-po-form";
+import { KeptEntries } from "@/components/mgr/kept-entries";
 import { OrderLinesForm } from "./order-lines-form";
 import { breweryDate } from "@/lib/date-format";
 import { toSkuOptions } from "@/lib/order-form-rules";
@@ -67,7 +68,7 @@ export async function OrderDetail({ id }: { id: string }) {
   if (!canSell) model.canReorderRefused = false;
   return (
     <OrderActionScope>
-      <OrderLinesForm
+      <KeptEntries form="order-lines" recordId={order.id}><OrderLinesForm
         orderId={order.id}
         lines={lines}
         editable={editable}
@@ -79,7 +80,7 @@ export async function OrderDetail({ id }: { id: string }) {
             shipToId={order.ship_to_id} shipTos={customer?.shipTos ?? []} wholesale={order.kind === "wholesale"} today={breweryDate(brewery.timeZone)} /> : undefined}
         actions={<LifecycleButtons canSell={canSell} canFulfill={canFulfill} transfer={order.kind === "taproom_transfer"} restockFirst={model.putBackHref !== undefined} orderId={order.id} status={order.status} />}
         footer={<CancelOrderAction canCancel={canCancel} orderId={order.id} status={order.status} />}
-      />
+      /></KeptEntries>
     </OrderActionScope>
   );
 }

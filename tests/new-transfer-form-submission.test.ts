@@ -12,7 +12,7 @@ vi.mock("@/lib/commands/use-command-form", () => ({ useCommandForm: (_name: stri
 import { NewTransferForm } from "@/app/(app)/transfers/new-transfer-form";
 
 it("Create transfer opens the new transfer's detail page (#1060)", () => {
-  renderToStaticMarkup(createElement(NewTransferForm, { locations: [], bins: [], skus: [], onHand: [], skusHref: null }));
+  renderToStaticMarkup(createElement(NewTransferForm, { locations: [], bins: [], skus: [], kegs: [], onHand: [], skusHref: null }));
   harness.opts?.onSuccess?.({ transferId: "t-1" });
   expect(harness.push).toHaveBeenCalledWith("/transfers/t-1");
 });
