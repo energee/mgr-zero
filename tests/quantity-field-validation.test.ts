@@ -43,12 +43,12 @@ describe("replenishment quantity corrections", () => {
     expectAssociatedError(renderToStaticMarkup(createElement(ReplenishmentQuantityView, { ...props, submitted: true })), "Par quantity", "Enter a quantity of zero or more.");
   });
 
-  it.each(["", " ", "-1", "not a number", "Infinity", "10000000000"])("blocks invalid quantity %j using the readiness rule", qty => {
+  it.each(["", " ", "-1", "not a number", "Infinity", "10000000000", "0.004", "2.555"])("blocks invalid quantity %j using the readiness rule", qty => {
     expect(replenishmentQuantityError(qty)).toBeTruthy();
     expect(replenishmentQuantityReason("sku", qty)).not.toBeNull();
   });
 
-  it.each(["0", "2.5", "2.555", "9999999999.99"])("preserves valid zero and fractional quantity %j", qty => {
+  it.each(["0", "2.5", "2.55", "9999999999.99"])("preserves valid zero and fractional quantity %j", qty => {
     expect(replenishmentQuantityError(qty)).toBeUndefined();
     expect(replenishmentQuantityReason("sku", qty)).toBeNull();
   });

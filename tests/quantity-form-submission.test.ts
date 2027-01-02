@@ -181,10 +181,10 @@ describe("quantity form submit boundaries", () => {
   });
 
   it("sends valid fractional par and reserved quantities without rounding them", () => {
-    submitQuantity("par", "2.555");
+    submitQuantity("par", "2.55");
     submitQuantity("standing", "2.5");
     expect(harness.sent).toEqual([
-      { locationId: "taproom", skuId: "sku", parQty: 2.555 },
+      { locationId: "taproom", skuId: "sku", parQty: 2.55 },
       { locationId: "taproom", skuId: "sku", qty: 2.5 },
     ]);
   });
