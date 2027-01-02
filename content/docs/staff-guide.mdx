@@ -1470,7 +1470,7 @@ Select anywhere on a row to open the route. The row also names its next action:
 
 - A document can sit on only one open route. Saving it on a second one is refused, naming the document and the route it is on. To move a stop, untick it here and tick it on the other route.
 - Saving a pickup order's shipment is refused with "a pickup order is not delivered on a route."
-- Saving a taproom transfer order's shipment is refused with "a taproom transfer order is not delivered on a route." **Complete transfer** already put its beer in the taproom. If an older planned route holds one, remove that stop before you save the route.
+- Saving a taproom transfer order's shipment is refused with "a taproom transfer order is not delivered on a route." **Complete transfer** already put its beer in the taproom. If an older planned route holds one, remove that stop before you save the route. If it is the only stop, add another stop first, because a route needs at least one.
 - Saving refuses a driver who is not a current Warehouse or Admin member. A saved driver who left the team shows **driver not on the team**; one who lost the role shows **can no longer drive** in the picker.
 - Delivered stops and their numbers stay locked.
 - Routes cannot be deleted or cancelled, and a planned route must keep at least one stop, so you cannot free its last stop by unticking it. If you created a route by mistake, edit its plan for the intended run before departure. Do not record a departure just to clear it.
