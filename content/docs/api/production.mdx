@@ -42,7 +42,7 @@ Send `water.mashGal`, `water.spargeGal`, `water.additions[].qty` and
 
 `get_brew_day_plan` returns the pinned recipe totals. For a planned batch, multiply them by
 `batch.planned_bbl / plan.version.batch_bbl` before converting additions to stock units. Without
-a recipe batch size, keep the totals unchanged and mark them as not scaled. `record_brew_day`
+a recipe batch size, keep the totals unchanged and mark them as not scaled. Ingredient lines are not scaled by that ratio. Each carries `per_bbl_qty` and `basis` (or `null`), and its amount for the planned barrels follows the basis rule above. `record_brew_day`
 consumes the confirmed actuals, not the recipe totals.
 
 A recipe that starts from a base recipe is a final recipe. Set the base with `baseRecipeId` on

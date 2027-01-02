@@ -126,8 +126,8 @@ spent or cannot be checked, which is decided after invoice authorization and
 before any provider call. A denied handoff submits no payment: wait a minute,
 reopen the invoice and try again. A reopened invoice with a positive balance can
 be paid, unless a sync stopped reading it 90 days after first seeing it paid,
-closed by credit, voided or deleted. The payment link is never returned or stored by the command
-API. App redirects use `APP_URL`, not the request Host. Responses prevent
+closed by credit, voided or deleted. The payment link is never returned or stored by the
+command API. App redirects use `APP_URL`, not the request Host. Responses prevent
 caching and set `Referrer-Policy: no-referrer`.
 
 ### Website menu feed [#website-menu-feed]
@@ -1008,9 +1008,10 @@ Later changes do not move an existing proposal.
 Proposing the same change again while it waits returns the waiting proposal, with
 its original `expiresAt` and `alreadyWaiting: true`. "The same" means the same
 agent, brewery, command, input, Slack thread and reviewer. To ask for a second
-identical change, wait until the first is decided. Once a proposal is decided or
-about to expire, the same call makes a new one. So after a lost answer, read the
-record first: the change may already have been approved and run.
+identical change, wait until the first is decided. Once a proposal is decided, or
+has five minutes or less left, the same call makes a new one. A new proposal has
+no `alreadyWaiting` field. So after a lost answer, read the record first: the
+change may already have been approved and run.
 
 One agent can have 50 proposals waiting at a brewery, including those assigned to
 other reviewers. Further proposals return `bad_request` until one is decided or
