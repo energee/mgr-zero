@@ -118,8 +118,9 @@ Owner dispositions (#1667):
 
 ### Required maintenance cutover for the December 31 upgrade
 
-Owner: Ted. This is an incompatible upgrade from `3b272d22` to `e8de5a78`,
-not a rolling deployment. No agent may execute these hosted steps.
+Owner: Ted. This upgrades the old `3b272d22` application to the final reviewed
+release, including the coordinated keg and invitation fixes. It is not a
+rolling deployment. No agent may execute these hosted steps.
 
 Before merging the release, block Vercel traffic at the edge, including every
 old deployment URL and alias, API requests, server actions, invite acceptance,
@@ -136,18 +137,30 @@ Keep this external fence in place until the recovery procedure below permits
 reopening. Deployment success or failure must not change it.
 
 Production runs `scripts/release-cutover.ts` before `supabase db push`. It reads
-the actual target's migration history. While any of `20261231185110`,
-`20261231185120`, `20261231185121`, `20261231185210` remain pending, it requires
-`MGR_RELEASE_CUTOVER`, a JSON record with these fields:
+the actual target's migration history. The gate stays active through
+`20270101210301`, `20270101210600`, `20270102040100` and `20270102040200`,
+including retries after the portal/Square migrations have committed. It refuses
+the cutover if the ending migrations are missing from the checkout. After both
+ending guards are applied, routine deployments need no special record.
 
-- `tree`: `git rev-parse HEAD^{tree}` for the final reviewed release tree.
-  A merge with the identical tree uses the same value; a changed tree needs
-  fresh confirmation. This does not require predicting a merge commit SHA.
+On the operator's workstation only, set `MGR_RELEASE_CUTOVER` with the owner and
+five operational confirmations below. With the production migration URL and
+canonical project URL set, run `bun scripts/release-cutover.ts --prepare`.
+This read-only preflight needs an operator-side `SUPABASE_ACCESS_TOKEN`; never
+put that token in Vercel. It checks the supported Management API configuration
+(`GET /v1/projects/{ref}/postgrest`, `db_schema` exactly empty), then prints the
+production-build record. Do not publish that output until all confirmations
+are true. It contains these fields:
+
+- `digest`: deterministic SHA256 of sorted migration filenames and bytes.
+  Preparation and production compute the same value without Git metadata.
+  A changed migration manifest requires fresh preparation.
+- `dataApiDisabled`: supplied by the operator-side Management API verification.
 - `databaseHost`: hostname from the production migration URL.
 - `supabaseUrl`: exact production `NEXT_PUBLIC_SUPABASE_URL`.
 - `pending`: sorted array of **all** unapplied migration versions, not just
   the four incompatible versions.
-- `expiresAt`: ISO timestamp no more than one hour ahead.
+- `expiresAt`: preparation sets a 30-minute validity window.
 - `owner`: the operator recording the evidence in the release PR.
 - `oldDeploymentsBlocked`, `jobsDrained`, `squarePaused`,
   `directCallersStopped`, `activeTransactionsDrained`: literal `true`,
@@ -156,15 +169,17 @@ the actual target's migration history. While any of `20261231185110`,
 Set the record on the production build only. If automatic Git deployment starts
 before the record is ready, the build must fail; redeploy the same reviewed tree
 after completing the gate. Never invent a record to get a build through.
+The digest binds the immutable migration release, not application source;
+record the reviewed application SHA separately in the release PR.
 
-The executable also requires a positive HTTP 406 `PGRST106` response naming only
-`pg_pgrst_no_exposed_schemas`, using the existing public key and public profile.
-Other responses, outages, redirects and timeouts fail before push. If the hosted
-switch returns a different response, stop and review the verifier against the
-supported platform behavior; do not broaden it to accept a generic failure.
-This platform response has not been verified on Production by this change.
+The build also makes a negative reachability probe using the existing public
+key and public profile. Only 404, 406 or 503 passes this secondary check;
+successful responses, authentication errors, redirects and timeouts fail.
+A negative response does not establish maintenance: the operator-side Management
+API verification establishes disablement. No exact platform error wording is
+assumed. Neither control has been exercised against Production by this change.
 
-The HTTP check establishes schema non-exposure, not job drain or edge protection.
+These checks do not establish job drain or edge protection.
 Those remain explicit owner confirmations, not automated assurances. Verify that
 the migration URL and public project URL identify the same production project.
 The script does not provision maintenance or restore traffic.
@@ -193,9 +208,9 @@ Data API again and keep public traffic blocked. Only after a pass may Ted reopen
 public traffic and resume jobs on that compatible deployment. Record each step,
 evidence, rollback candidate and operator in the release PR.
 
-Normal development and preview builds do not run this production gate. Later
-production builds with these incompatible versions already applied need no
-cutover record; the external fence still must not be removed on a failed upgrade.
+Normal development and preview builds do not run this production gate.
+The external fence must not be removed on a failed upgrade, even after the
+ending guards commit. A record expiring does not restore any external service.
 
 ### Accepted advisor findings
 
