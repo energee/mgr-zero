@@ -108,13 +108,157 @@ Owner dispositions (#1667):
 1. If the release has a migration, [take a backup](restore-backup.md#take-a-backup)
    before merging it. Record its time, commit and checksums in the release PR.
 2. Review the pending schema diff against the release SHA.
+   Before merging a release that includes `20261231015538_guard_legacy_slack_edits.sql`,
+   [drain Slack notification workers](slack-setup.md#drain-notification-workers-before-a-migration).
+   Record the drain or confirm that notification delivery is inactive in the release PR.
+   Resume only previously active schedules after the compatible deployment is live
+   and the release operator clears maintenance. Verify the next delivery run.
 3. Deploy through the existing `vercel.json` build command. Production builds
    run `scripts/vercel-build.sh`, which pushes migrations before building.
 4. Stop on any migration, build, or required-check failure; do not retry with a
-   changed schema or environment under the same release record.
+   changed schema or environment under the same release record. A deliberate
+   pre-push maintenance-gate refusal may be retried after completing a fresh
+   operator preflight and recording its evidence; this exception does not permit
+   bypassing a migration or build failure.
 5. Run hosted Supabase security and performance advisors and attach sanitized
    results. Local `db lint` is not hosted-advisor evidence. Compare them with the
    [accepted findings](#accepted-advisor-findings).
+
+### Required maintenance cutover for the December 31 upgrade
+
+Owner: Ted. This upgrades the old `3b272d22` application to the final reviewed
+release, including the coordinated keg and invitation fixes. It is not a
+rolling deployment. No agent may execute these hosted steps.
+
+Before merging the release, block Vercel traffic at the edge, including every
+old deployment URL and alias, API requests, server actions, invite acceptance,
+keg operations, webhooks and automation bypasses. Disable hosted job schedules,
+cancel pending runs, pause Square sync/retries, and stop direct PostgREST callers.
+Wait for already-started functions, deferred work and database transactions to
+finish. Confirm the drain in Vercel runtime logs and `pg_stat_activity`; an idle
+HTTP connection is not proof that a job has finished.
+
+In Supabase's Data API integration overview, turn **Enable Data API** off.
+Do not pause the database: the migration connection must remain available.
+Do not change managed role logins, kill sessions, alter grants or skip migrations.
+Keep this external fence in place until the recovery procedure below permits
+reopening. Deployment success or failure must not change it.
+
+Production runs `scripts/release-cutover.ts` before `supabase db push`. It reads
+the actual target's migration history. Initial incompatible versions are
+`20261231185110`, `20261231185120`, `20261231185121` and `20261231185210`.
+The gate stays active through
+`20270101210301`, `20270101210600`, `20270102040100` and `20270102040200`,
+including retries after the portal/Square migrations have committed. It refuses
+the cutover if the ending migrations are missing from the checkout. After both
+ending guards are applied, routine deployments need no special record.
+
+On the operator's workstation only, set `MGR_RELEASE_CUTOVER` with the owner and
+five operational confirmations below. With the production migration URL and
+canonical project URL set, run `bun scripts/release-cutover.ts --prepare`.
+This read-only preflight needs an operator-side `SUPABASE_ACCESS_TOKEN`; never
+put that token in Vercel. It checks the supported Management API configuration
+(`GET /v1/projects/{ref}/postgrest`, `db_schema` exactly empty), then prints the
+production-build record. Do not publish that output until all confirmations
+are true. It contains these fields:
+
+- `digest`: deterministic SHA256 of sorted migration filenames and bytes.
+  Preparation and production compute the same value without Git metadata.
+  A changed migration manifest requires fresh preparation.
+- `dataApiDisabled`: supplied by the operator-side Management API verification.
+- `databaseTarget`: hostname, port, database and username from the migration URL,
+  without password. The verifier also checks direct-host or pooler-username project
+  identity against the public project URL.
+- `supabaseUrl`: exact production `NEXT_PUBLIC_SUPABASE_URL`.
+- `pending`: sorted array of **all** unapplied migration versions, not just
+  the named incompatible versions.
+- `expiresAt`: preparation sets a 30-minute validity window.
+- `owner`: the operator recording the evidence in the release PR.
+- `oldDeploymentsBlocked`, `jobsDrained`, `squarePaused`,
+  `directCallersStopped`, `activeTransactionsDrained`: literal `true`,
+  only after the operator has established each fact.
+
+Set the record on the production build only. If automatic Git deployment starts
+before the record is ready, the build must fail; redeploy the same reviewed tree
+after completing the gate. Never invent a record to get a build through.
+The digest binds the immutable migration release, not application source;
+record the reviewed application SHA separately in the release PR.
+
+Hosted Supabase needs its project CA PEM in `MGR_RELEASE_DATABASE_CA`, in both
+the operator and Production build environments. Keep it configured for every
+subsequent Production build: history is read before the cutover decision.
+It retains certificate and hostname verification and overrides URL SSL options
+so they cannot discard the supplied CA. See the ongoing requirements in
+[hosted configuration](hosted-config.md#runtime-and-auth-settings).
+Never disable certificate verification to get through the gate.
+
+The build also makes a negative reachability probe of the zero-row
+`breweries?select=id&limit=0` table endpoint (not the public-key-forbidden
+OpenAPI root), using the existing public
+key and public profile. Only 404, 406 or 503 passes this secondary check;
+successful responses, authentication errors, redirects and timeouts fail.
+A negative response does not establish maintenance: the operator-side Management
+API verification establishes disablement. No exact platform error wording is
+assumed. Neither control has been exercised against Production by this change.
+
+These checks do not establish job drain or edge protection.
+Those remain explicit owner confirmations, not automated assurances. Verify that
+the migration URL and public project URL identify the same production project.
+The script does not provision maintenance or restore traffic.
+
+While fenced, apply every migration and build the compatible application.
+The fence covers buyer question-date reads, stale portal draft saves/checkouts,
+the Square multi-location retry between the two resume migrations, and old keg
+and accept-invite domain calls. Never infer a stale cart baseline or restore
+buyer access to private invoice columns to avoid maintenance.
+
+On migration failure, build failure, canceled deployment or failed smoke, leave
+Data API disabled, edge traffic blocked and jobs stopped. Inspect which immutable
+migrations committed; retry only a reviewed compatible build or forward fix.
+Never promote the old `3b272d22` app against the changed database. A rollback
+candidate must include the new portal baseline and invoice readers, Square resume
+contract, and current keg/invite callers. Backup restoration is a separate,
+owner-approved recovery with an accepted data-loss window.
+
+Before reopening, verify every migration applied, the deployed SHA/tree and all
+required checks. Permanently retire incompatible deployment URLs and disable
+their jobs so they cannot return when the project block is removed. Restore Data
+API only with edge access still restricted to the compatible candidate. Run the
+hosted smoke, including draft reload/save/place, question dates, a partial Square
+retry over more than ten locations, and keg/invite flows. If smoke fails, disable
+Data API again and keep public traffic blocked. Only after a pass may Ted reopen
+public traffic and resume jobs on that compatible deployment. Record each step,
+evidence, rollback candidate and operator in the release PR.
+
+Normal development and preview builds do not run this production gate.
+The external fence must not be removed on a failed upgrade, even after the
+ending guards commit. A record expiring does not restore any external service.
+
+### Fresh-project bootstrap
+
+A missing migration-history table always refuses automated deployment and
+`--prepare`. Its absence does not establish that the database is empty.
+Do not fabricate a maintenance record or create an empty history table to
+work around this refusal.
+
+For a genuinely new project, Ted must approve and perform bootstrap before
+connecting any application, API caller or scheduler. Confirm the exact project
+ref and database target, keep Data API disabled, and inspect the database for
+existing MGR domain tables, functions and business data. Record the inspection
+and approval in the release record. If any MGR objects or data already exist,
+stop: recover the trusted migration history or restore the reviewed backup
+instead of treating it as a new project.
+
+Only after confirming a new, empty target, Ted may apply the final reviewed
+migration manifest directly with
+`bunx supabase db push --remote="$POSTGRES_URL_NON_POOLING" --yes`.
+This is an explicit owner provisioning operation, not an automatic fallback.
+It applies every migration and creates real migration history; no old app or
+job may be connected during it. Verify all versions, then use the normal
+Production deployment path with the continuing TLS configuration. Both ending
+guards will already be applied, so no fictional old-traffic confirmations
+are needed. Keep Data API and public traffic off until compatible deployment
+and hosted smoke succeed. A failed bootstrap stays offline for owner recovery.
 
 ### Accepted advisor findings
 

@@ -4,6 +4,7 @@
 // tenant data (proved by tests/chat-state-adapter.test.ts).
 import pg from "pg";
 import { createPostgresState } from "@chat-adapter/state-pg";
+import { postgresConnectionConfig } from "../postgres-config";
 
 const FORBIDDEN_USERS = new Set(["postgres", "supabase_admin", "anon", "authenticated", "service_role"]);
 
@@ -23,13 +24,9 @@ let state: ReturnType<typeof createPostgresState> | undefined;
 function chatConnectionConfig(): pg.ClientConfig {
   const url = new URL(chatStateUrl());
   const ca = process.env.CHAT_STATE_DATABASE_CA;
-  if (ca) {
-    // pg lets URL SSL options override the explicit CA configuration.
-    for (const key of ["ssl", "sslmode", "sslcert", "sslkey", "sslrootcert", "uselibpqcompat"]) url.searchParams.delete(key);
-  }
   return {
-    connectionString: url.toString(), options: "-c search_path=chat_sdk", connectionTimeoutMillis: 5000,
-    ...(ca ? { ssl: { ca, rejectUnauthorized: true } } : {}),
+    ...postgresConnectionConfig(url, ca),
+    options: "-c search_path=chat_sdk", connectionTimeoutMillis: 5000,
   };
 }
 
