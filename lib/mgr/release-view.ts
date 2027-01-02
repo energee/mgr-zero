@@ -56,9 +56,8 @@ type UsualLine = { releaseId: string; batchId?: string | null; shipsFrom: string
  *  ones leave. A line with no limit is not cut, but uses up the batch's barrels, as its order will when it is placed.
  *  `inCart` is the barrels of a batch the buyer's cart already holds.
  *
- *  The two callers differ in which lines they give. Pre-order gives one ship date at a time, because each date is offered
- *  on its own and the cart counts a date once it is accepted. The email is read without a cart, so it gives every date it
- *  lists, which then share the limit. */
+ *  Pre-order offers one ship date at a time and counts accepted quantities in the cart. The weekly email has no cart.
+ *  Only the batch and ship date groups in “New this week” share each batch's limit. */
 export function heldToLimits(lines: UsualLine[], inCart: (batchId: UsualLine["batchId"]) => number = () => 0): Map<string, number> {
   const used = new Map<UsualLine["batchId"], number>();
   const turns = lines.toSorted((a, b) => a.shipsFrom.localeCompare(b.shipsFrom) || a.releaseId.localeCompare(b.releaseId));
