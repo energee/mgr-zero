@@ -1,15 +1,18 @@
 import { CommandRecovery } from "@/components/mgr/command-recovery";
+import { PendingInvitations } from "@/components/mgr/pending-invitations";
 // app/(app)/layout.tsx — staff chrome: the shared AppShell fed the
 // staff manifest (lib/mgr/nav.ts) with planned areas and the role's hidden
 // entries removed, and a Me sheet with the
 // brewery, role, Chat, your gravity unit and sign-out, and the header Search sheet; the rail's collapsed state round-trips through
 // the sidebar_state cookie shadcn's Sidebar writes (lib/mgr/sidebar-state.ts).
-// Pages render inside the shell's main column. The shell's brewery, identity
-// and membership reads log their time as the `shell` stage (lib/server-timing.ts).
+// Pages render inside the shell's main column, below a line while an invitation
+// waits. The shell's brewery, identity, membership and invitation reads log
+// their time as the `shell` stage (lib/server-timing.ts).
 import { getActiveBrewery } from "@/lib/brewery";
 import { GravityUnitForm } from "./settings/gravity-unit-form";
 import "@/lib/commands/all";
 import { getRequestIdentity, getStaffMemberships } from "@/lib/auth/request-context";
+import { shellInvitationCount } from "@/lib/auth/invite";
 import { sidebarOpenFromCookie } from "@/lib/mgr/sidebar-state";
 import { BreweryProvider } from "@/lib/brewery-provider";
 import { AppShell } from "@/components/mgr/app-shell";
@@ -28,7 +31,7 @@ import { logServerTiming, timeStage, type Stages } from "@/lib/server-timing";
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const stages: Stages = {};
-  const [brewery, sidebarOpen, identity, memberships] = await timeStage(stages, "shell", () => Promise.all([getActiveBrewery(), sidebarOpenFromCookie(), getRequestIdentity(), getStaffMemberships()]));
+  const [brewery, sidebarOpen, identity, memberships, invitations] = await timeStage(stages, "shell", () => Promise.all([getActiveBrewery(), sidebarOpenFromCookie(), getRequestIdentity(), getStaffMemberships(), shellInvitationCount()]));
   logServerTiming(stages);
   const roleScope = brewery.roles.toSorted().join(",");
   return (
@@ -63,6 +66,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
           }
         >
           <CommandRecovery />
+          <PendingInvitations count={invitations} />
           {children}
         </AppShell>
         <Toaster />

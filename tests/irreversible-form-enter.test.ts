@@ -18,6 +18,7 @@ vi.mock("react", async importOriginal => ({
   useEffect: () => {},
 }));
 vi.mock("@/lib/brewery-provider", () => ({ useBrewery: () => "brewery", useCommandContext: () => ({ actorId: "actor", breweryId: "brewery" }) }));
+vi.mock("@/components/mgr/kept-entries", () => ({ useKeptChecked: () => true }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }), usePathname: () => "/inventory", useSearchParams: () => new URLSearchParams("recordMovement=1") }));
 vi.mock("@/lib/commands/client", async original => ({ ...await original<object>(), command: async () => ({ revision: "previewed", lines: [] }) }));
 vi.mock("@/lib/commands/use-command-form", () => ({

@@ -26,6 +26,7 @@ vi.mock("@/lib/commands/use-command-form", async importOriginal => {
 });
 let submit: (event: FormEvent) => Promise<void>;
 let view: { model: CycleCountViewModel; frozen?: boolean };
+vi.mock("@/components/mgr/discard-changes", () => ({ DiscardChanges: () => null }));
 vi.mock("@/components/mgr/command-form", () => ({
   CommandForm: ({ children, footer }: { children: ReactElement<{ onSubmit: typeof submit }>; footer: ReactNode }) => {
     submit = children.props.onSubmit;

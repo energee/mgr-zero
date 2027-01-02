@@ -100,7 +100,7 @@ it("describes each staff role in a full sentence under the role picker (#1153)",
 it("explains both invitation paths behind the Email ⓘ (#1153)", () => {
   const help = vi.spyOn(E, "help");
   const html = renderToStaticMarkup(createElement(InviteView, { buyer: false }));
-  expect(help).toHaveBeenCalledWith("Someone new gets an email to set up their login. Someone who already has one gets no email: the invitation waits for them at their next sign-in, for seven days.", "About Email");
+  expect(help).toHaveBeenCalledWith("Someone new gets an email to set up their login. Someone who already has one gets no email: the invitation waits for them in MGR, for seven days.", "About Email");
   help.mockRestore();
   expect(html).not.toContain("Keep this page open");
 });
@@ -109,7 +109,7 @@ it("reports a sent invitation in a neutral status line, saying whether an email 
   const src = readFileSync("app/(app)/settings/team/invite-form.tsx", "utf8");
   expect(src).not.toContain('tone="warning"');
   expect(src).toContain('<div role="status">{E.polite(sent)}</div>');
-  expect(src).toContain("Invitation pending. They see it in Invitations the next time they sign in.");
+  expect(src).toContain("Invitation pending. It waits for them in MGR for seven days.");
 });
 
 it("keeps the sent email while the sheet closes, so the empty-email error never flashes", () => {

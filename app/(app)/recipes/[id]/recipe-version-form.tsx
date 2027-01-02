@@ -63,12 +63,14 @@
 import { useEffect, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
+import { InView } from "@/components/mgr/draft-notice";
 import { E } from "@/components/mgr/e";
 import { RecipeView } from "@/components/mgr/views/recipe";
 import { BLANK_RECIPE, NewRecipeFieldsView, type NewRecipeBrand, type NewRecipeValues } from "@/components/mgr/views/new-recipe";
 import { useCommandAction } from "@/lib/commands/use-command-form";
 import type { GravityUnit } from "@/lib/mgr/gravity-unit";
 import { brandPickOptions } from "@/lib/mgr/labels";
+import { useKeptChecked } from "@/components/mgr/kept-entries";
 import { useCommandContext } from "@/lib/brewery-provider";
 import { gravityBlockers, recipeGravityWithBoil } from "@/lib/recipe-gravity";
 import { readRecipeDraft, recipeDraftKey, shouldKeepDraft, writeRecipeDraft } from "@/lib/mgr/recipe-draft";
@@ -138,11 +140,14 @@ export function RecipeEditor({ recipeId, title, backHref, brandId = null, brands
   const saving = action.busy || loadingSaved;
   const context = useCommandContext();
   const key = recipeDraftKey(context, recipeId);
+  const checked = useKeptChecked();
   const creating = recipeId === undefined;
   const start = initial ?? BLANK_DRAFT;
   const [parent, setParent] = useState(BLANK_RECIPE);
   const [draft, setDraft] = useState(loaded?.draft ?? start);
   const [notice, setNotice] = useState<string | null>(loaded?.notice ?? null);
+  // The notice came with a refresh of this open editor, so it must not move the page under someone's hands.
+  const [whileTyping, setWhileTyping] = useState(false);
   // The create_recipe request still without an answer. Its fields lock, because only the same recipe can be sent again under it.
   const [sentId, setSentId] = useState<string>();
   // The one Recipe numbers sheet and the one Water sheet: which is open, whichever fact or action opened it.
@@ -164,6 +169,7 @@ export function RecipeEditor({ recipeId, title, backHref, brandId = null, brands
         resizeFrom.current = null;
         setDraft(loaded.draft);
         setNotice(loaded.notice);
+        setWhileTyping(false);
         // Use this again: keep the loaded copy as this tab's unsaved change, then drop ?from from the address,
         // so a reload restores it with whatever was changed since instead of loading the copy afresh.
         // A search-only replace keeps this editor mounted, so the sheet and the notice stay on screen.
@@ -184,6 +190,7 @@ export function RecipeEditor({ recipeId, title, backHref, brandId = null, brands
         if (preserve) {
           // Keep the lists beneath unfinished sheets too: their row indexes still name this copy.
           setNotice(STALE_DRAFT);
+          setWhileTyping(true);
           return;
         }
         resizeFrom.current = null;
@@ -208,8 +215,8 @@ export function RecipeEditor({ recipeId, title, backHref, brandId = null, brands
       }
       setNotice(kept.stale ? STALE_DRAFT : "Restored your unsaved changes");
     };
-    settle();
-  }, [key, baseVersionId, creating, loaded, recipeId, router, setError, start, draft]);
+    if (checked) settle();
+  }, [key, baseVersionId, checked, creating, loaded, recipeId, router, setError, start, draft]);
 
   // A parent that saved before its sheet failed is kept, so a retry writes
   // only the sheet instead of a second recipe; the parent fields lock at
@@ -430,9 +437,10 @@ export function RecipeEditor({ recipeId, title, backHref, brandId = null, brands
         {newNotice && touched ? <div className="basis-full">{E.info(newNotice)}</div> : null}
         <NewRecipeFieldsView brands={brands} bases={bases} values={parent} onChange={changeParent} batchBbl={batchBbl} onBatchBblChange={(value) => change({ batchBbl: value })} onBatchBblBlur={() => { resizeFrom.current = null; }} onNewBrand={canCreateBrand ? () => setNewBrandOpen(true) : undefined} busy={saving || parentLocked || sentId !== undefined} />
         {parentLocked ? <div className="basis-full">{E.info("The recipe is saved under this name; only its sheet is still to save.")}</div> : null}
-      </> : notice && dirty
-        // The notice is about an unsaved change, so it goes once the sheet is back to what is saved.
-        ? <div className="basis-full">{E.info(notice)}</div>
+      </> : notice
+        // The notice is about an unsaved change, so it is hidden once the sheet is back to what is saved. It is not
+        // removed: drawn again, it would scroll into view under someone's hands.
+        ? <div className="basis-full" hidden={!dirty}><InView whileTyping={whileTyping}>{E.info(notice)}</InView></div>
         : undefined}
       controls={{
         // A recipe being created has no change to note: its bar asks for none.

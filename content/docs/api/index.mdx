@@ -126,7 +126,7 @@ spent or cannot be checked, which is decided after invoice authorization and
 before any provider call. A denied handoff submits no payment: wait a minute,
 reopen the invoice and try again. A reopened invoice with a positive balance can
 be paid, unless a sync stopped reading it 90 days after first seeing it paid,
-voided or deleted. The payment link is never returned or stored by the command
+closed by credit, voided or deleted. The payment link is never returned or stored by the command
 API. App redirects use `APP_URL`, not the request Host. Responses prevent
 caching and set `Referrer-Policy: no-referrer`.
 

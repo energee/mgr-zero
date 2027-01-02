@@ -38,7 +38,7 @@ export function TeamView({
         {E.ttl("Pending invitations")}
         {model.invitations.length === 0 ? E.polite("No pending invitations") : model.invitations.map((invite) => (
           <Fragment key={invite.key}>
-            {E.row(invite.email, invite.detail, invitationActions?.[invite.key] ?? <PendingInvitationActionsView email={invite.email} />)}
+            {E.row(invite.email, invite.detail, invitationActions?.[invite.key] ?? <PendingInvitationActionsView email={invite.email} />, invite.expired ? "w" : "")}
           </Fragment>
         ))}
       </section>

@@ -89,7 +89,7 @@ it.each([
   [["warehouse", "sales"], true],
 ] as const)("keeps return permissions for %j both before shipping and after a reload", async (roles, allowed) => {
   actor.roles = [...roles];
-  const form = await ShipPage({ params });
+  const { children: form } = (await ShipPage({ params })).props;
   expect(form.props.canReturn).toBe(allowed);
   query.mockImplementation(async name => {
     if (name === "get_order") return {
@@ -254,7 +254,7 @@ it("guards both shipment pages before reading data", async () => {
 });
 
 it("supplies actual source options and redirects a transfer to its own flow", async () => {
-  const page = await ShipPage({ params });
+  const { children: page } = (await ShipPage({ params })).props;
   expect(page.type).toBe(ShipForm);
   expect(page.props.available).toBe(available);
   expect(page.props.snapshot.lines).toBe(lines);

@@ -5,9 +5,10 @@ description: "Staff, invitations, brewery setup, operating defaults, imports and
 
 ### Members
 
-`list_team_members` returns `{ userId, name, email, roles, createdAt, invited }` for each member. `name` is
-display-only and never grants permissions. `invited` is `true` until a person sent a new-account invitation first
-signs in.
+`list_team_members` returns `{ userId, name, email, roles, createdAt, invited, invitedAt, inviteExpired }` for each
+member. `name` is display-only and never grants permissions. `invited` is `true` until a person sent a new-account
+invitation first signs in. `invitedAt` is when that invitation was last emailed, or null when `invited` is
+`false`. `inviteExpired` is `true` while `invited` is `true` and 24 hours have passed since that email.
 
 `update_staff_role` replaces a member's roles with the nonempty `roles` array and removes duplicates. Dropping
 `admin` is refused when it would leave the brewery without one, even if other roles remain. A request that sends
@@ -28,8 +29,9 @@ a membership ends access without deleting the history that member wrote.
 - The inviter must still have permission when membership is completed, including at consent time.
 - `list_my_invitations` and `accept_account_invitation` act on the signed-in caller's own pending invitations.
   Accepting returns `{ breweryId, kind, customerId }`, with `customerId` null for a staff invitation.
-- `list_pending_invitations` returns unexpired staff invitations still `pending_consent`, as
-  `{ id, email, role, createdAt }`, oldest first. New-account invitations appear in `list_team_members` instead.
+- `list_pending_invitations` returns staff invitations still `pending_consent`, as
+  `{ id, email, role, createdAt, expired }`, oldest first. An `expired` one can be resent or revoked but not
+  accepted. New-account invitations appear in `list_team_members` instead.
 - `resend_account_invitation` revokes the old invitation and returns `{ inviteId }` for a new one with the same
   email and role and a fresh seven days. Only the new one can be accepted.
 - `resend_staff_invite` refuses a `userId` whose `invited` is not `true` with `409 no_pending_invite`, and a
@@ -623,7 +625,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `query` · admin
 
-Staff invitations an existing account has not yet accepted (admin): invite id, email, role and when it was sent
+Staff invitations an existing account has not yet accepted (admin): invite id, email, role, when it was sent and whether it expired
 
 Takes no input.
 
@@ -717,7 +719,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `query` · admin, sales, warehouse
 
-Staff roster for the brewery: user id, name as `Profile name <email>` (the email alone when no profile name is saved), email, roles, and whether they were invited and have not signed in yet
+Staff roster for the brewery: user id, name as `Profile name <email>` (the email alone when no profile name is saved), email, roles, whether they were invited and have not signed in yet, when the invitation was last emailed, and whether its link has expired
 
 Takes no input.
 
