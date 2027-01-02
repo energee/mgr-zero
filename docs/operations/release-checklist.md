@@ -108,6 +108,11 @@ Owner dispositions (#1667):
 1. If the release has a migration, [take a backup](restore-backup.md#take-a-backup)
    before merging it. Record its time, commit and checksums in the release PR.
 2. Review the pending schema diff against the release SHA.
+   Before merging a release that includes `20261231015538_guard_legacy_slack_edits.sql`,
+   [drain Slack notification workers](slack-setup.md#drain-notification-workers-before-a-migration).
+   Record the drain or confirm that notification delivery is inactive in the release PR.
+   Resume only previously active schedules after the compatible deployment is live
+   and the release operator clears maintenance. Verify the next delivery run.
 3. Deploy through the existing `vercel.json` build command. Production builds
    run `scripts/vercel-build.sh`, which pushes migrations before building.
 4. Stop on any migration, build, or required-check failure; do not retry with a

@@ -370,6 +370,28 @@ too, with no actor or client. Disconnect does not erase audit history.
 
 # Slack notifications
 
+## Drain notification workers before a migration
+
+Before merging a release that includes `20261231015538_guard_legacy_slack_edits.sql`,
+check Production’s notification schedules. The migration clears delivery leases.
+A worker still posting to Slack could lose its delivery record and send a duplicate.
+
+1. Pause the schedulers for `/api/chat/jobs/scan`, `/api/chat/jobs/deliver` and
+   `/api/chat/jobs/cleanup`. Stop manual runs too. The separate `slack-agent`
+   recovery job does not deliver reminders.
+2. Let running batches finish. Confirm in the job logs that no delivery is still
+   in flight before the human administrator merges the release. Do not cancel
+   a running delivery or treat an expired lease as proof that a post finished.
+3. Keep the jobs paused if the migration or build fails. Once the migration is
+   complete, the compatible deployment is live and the release operator clears
+   maintenance, resume only previously active schedules. Check the next delivery
+   run for errors.
+
+Record the drain and restart times in the release PR. If notifications are
+inactive, record that instead and leave them off.
+
+## Configure Slack notifications
+
 Slack setup uses `APP_URL`, `SLACK_CLIENT_ID`, `SLACK_CLIENT_SECRET`,
 `SLACK_SIGNING_SECRET`, `CHAT_SDK_ENCRYPTION_KEY`, `CHAT_STATE_DATABASE_URL`,
 and `CHAT_JOB_SECRET`. Keep all but `APP_URL` server-only. `APP_URL` is the

@@ -24,7 +24,7 @@ describe("composer agent tools", () => {
     defineCommand({ name: "plain_write", input: z.object({}), roles: ["admin"], handler });
     const tools = createComposerTools(ctx, "conversation");
     expect(Object.keys(tools)).toEqual(["find_operations", "describe_operation", "run_query"]);
-    await expect(tools.find_operations.execute!({}, options)).resolves.toEqual([{ name: "available", description: "Current availability", kind: "query" }]);
+    await expect(tools.find_operations.execute!({}, options)).resolves.toEqual([{ name: "available", kind: "query" }]);
     await expect(tools.describe_operation.execute!({ name: "available" }, options)).resolves.toMatchObject({ name: "available", example: expect.any(Object) });
     await expect(tools.run_query.execute!({ name: "available" }, options)).resolves.toMatchObject({ data: [{ qty: 7 }], truncated: false });
     expect(handler).toHaveBeenCalledWith(ctx, {});
@@ -133,7 +133,7 @@ describe("composer agent tools", () => {
   it("caps rows and rejects oversized nested results instead of implying completeness", () => {
     expect(boundToolResult(Array.from({ length: 60 }, (_, id) => ({ id })))).toMatchObject({
       returned: 50, total: 60, truncated: true,
-      message: expect.stringMatching(/60 rows returned by this request.*smaller limit.*page 1/i),
+      nextOffset: 50, message: "Showing rows 1 to 50 of the 60 this request returned. Pass offset 50 to run_query to read on.",
     });
     expect(boundToolResult({ content: "x".repeat(25_000) })).toMatchObject({ data: null, truncated: true, message: expect.stringMatching(/narrow/i) });
   });

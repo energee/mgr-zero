@@ -3,6 +3,7 @@ import { z } from "zod";
 import type { RpcResults } from "@/lib/supabase/rpc-results";
 import "@/lib/commands/all";
 import { requireAdmission } from "@/lib/commands/admission";
+import { rowOffset } from "@/lib/chat/agent";
 import { buildContextFromBearer } from "@/lib/commands/context";
 import { CommandError } from "@/lib/commands/registry";
 import { claimSlackRoutine, claimSlackRun, recordSlackRun } from "@/lib/chat/jobs";
@@ -132,7 +133,8 @@ async function processBatch(breweryId: string, grant: SlackGrantConfig, apiKey: 
         await requireAdmission(ctx.db);
         switch (name) {
           case "run_query": {
-            const query = operation.parse(input);
+            // runSlackClaude applies the offset when it shortens the result.
+            const query = operation.extend({ offset: rowOffset }).parse(input);
             return runModelQuery(ctx, query.name, query.input);
           }
           case "request_feature":

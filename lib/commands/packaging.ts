@@ -396,7 +396,7 @@ defineQuery({
     if (components.length === 0) return [];
     const formatIds = [...new Set(components.flatMap((c) => [c.parent_format_id, c.child_format_id]))];
     const skus = (await unwrap(ctx.db.from("skus").select("id, name, brand_id, format_id, brands(name), formats(name), format_volume:format_volumes(bbl_per_unit)")
-      .eq("brewery_id", ctx.breweryId).eq("active", true).in("format_id", formatIds).order("name").limit(1000)) ?? []) as unknown as RepackSku[];
+      .eq("brewery_id", ctx.breweryId).eq("active", true).in("format_id", formatIds).order("name").order("id").limit(1000)) ?? []) as unknown as RepackSku[];
     return shapeRepackParents(components, skus);
   },
 });
