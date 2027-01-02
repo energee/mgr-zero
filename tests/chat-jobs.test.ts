@@ -199,21 +199,26 @@ describe("delivery batch", () => {
     expect([first.id, second.id]).toContain(stolen);
   });
 
-  it("goes on to the next delivery when recording a stopped one fails", async () => {
+  it.each([
+    { outcome: "stopped", rpc: "suppress_chat_delivery", code: "context_missing", counts: { terminal: 1, retried: 0, sent: 0 } },
+    { outcome: "deferred", rpc: "retry_chat_delivery", code: "quiet_hours", counts: { terminal: 0, retried: 1, sent: 0 } },
+  ])("goes on to the next delivery when recording a $outcome one fails", async ({ rpc, code, counts }) => {
     await drain();
     await submittedOrder();
     let failed = false;
     const db = new Proxy(admin, { get: (target, key) => key === "rpc"
       ? (fn: string, args: unknown) => {
-        if (fn === "get_chat_delivery_context") return Promise.resolve({ data: null, error: null });
-        if (fn === "suppress_chat_delivery" && !failed) { failed = true; return Promise.resolve({ data: null, error: { message: "record failed" } }); }
+        if (fn === "get_chat_delivery_context") return target.rpc(fn as never, args as never).then(({ data, error }) => ({
+          data: code === "context_missing" ? null : Object.assign({}, data, { quiet_release_at: "2036-09-05T15:00:00Z" }), error,
+        }));
+        if (fn === rpc && !failed) { failed = true; return Promise.resolve({ data: null, error: { message: "record failed" } }); }
         return target.rpc(fn as never, args as never);
       }
       : Reflect.get(target, key) });
     const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
     try {
-      expect(await runChatDeliveryBatch({ limit: 50, now: new Date(NOW), transport, db: db as typeof admin })).toMatchObject({ terminal: 1, sent: 0 });
-      expect(logged).toHaveBeenCalledWith(expect.stringContaining("context_missing"), expect.any(String));
+      expect(await runChatDeliveryBatch({ limit: 50, now: new Date(NOW), transport, db: db as typeof admin })).toMatchObject(counts);
+      expect(logged).toHaveBeenCalledWith(expect.stringContaining(code), expect.any(String));
     } finally {
       logged.mockRestore();
     }

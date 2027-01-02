@@ -198,6 +198,8 @@ defineQuery({
         };
       }),
     ];
-    return rows.sort((a, b) => dueKey(a.dueAt, brewery!.timezone!).localeCompare(dueKey(b.dueAt, brewery!.timezone!)));
+    // Each key is made once: finding the brewery's day is too slow to repeat in every comparison.
+    return rows.map(row => ({ row, due: dueKey(row.dueAt, brewery!.timezone!) }))
+      .sort((a, b) => a.due.localeCompare(b.due)).map(({ row }) => row);
   },
 });
