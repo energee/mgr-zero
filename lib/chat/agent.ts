@@ -4,7 +4,8 @@ import { DESCRIBE_OPERATION, describeOperation, FIND_OPERATIONS, findOperations,
 import { queryWorkflow, WORKFLOW_GUIDE } from "@/lib/agent/workflow";
 import { requireAdmission } from "@/lib/commands/admission";
 import { historyCursor, type HistoryPage, type HistoryRow } from "@/lib/commands/history";
-import { CommandError, previewCommand, type CommandPreview, type Ctx } from "@/lib/commands/registry";
+import { CommandError, getCommandDefinition, previewCommand, type CommandPreview, type Ctx } from "@/lib/commands/registry";
+import { leafFields } from "@/lib/mgr/api-schema";
 
 const MAX_ROWS = 50;
 const MAX_RESULT_CHARS = 20_000;
@@ -18,24 +19,32 @@ export const rowOffset = z.number().int().nonnegative().optional()
   .describe("Skip this many rows of a plain list, to read on after a shortened result. Use the nextOffset it gave");
 
 /** Fits a query's result in what a model can read, and says how to read the rest. */
-export function boundToolResult(data: unknown, query?: { name: string; ctx: Ctx }, { reservedChars = 0, offset = 0 } = {}) {
+export function boundToolResult(data: unknown, query?: { name: string; ctx?: Ctx }, { reservedChars = 0, offset = 0 } = {}) {
   const budget = MAX_RESULT_CHARS - reservedChars;
   const observedAt = new Date().toISOString();
   const page = isHistoryPage(data) ? data : null;
   const list = Array.isArray(data) ? data : null;
-  if (offset && !list) {
-    return { data: null, returned: 0, truncated: true, workflow: undefined,
-      message: `Ask again without offset: ${page ? "this list pages with cursor" : "this result is not a list"}.` };
-  }
   const rows = page?.rows ?? list?.slice(offset);
-  if (!rows || rows.length <= MAX_ROWS) {
+  if ((!offset || list) && (!rows || rows.length <= MAX_ROWS)) {
     const complete = { data: offset ? rows : data, returned: rows?.length, truncated: false, observedAt };
     const size = JSON.stringify(complete).length;
     if (size <= budget) {
       // Guidance must not displace readable data or describe a partial queue.
-      const workflow = !offset && query && queryWorkflow(query.ctx, query.name, data);
+      const workflow = !offset && query?.ctx && queryWorkflow(query.ctx, query.name, data);
       return { ...complete, ...(workflow && size + ',"workflow":'.length + JSON.stringify(workflow).length <= budget && { workflow }) };
     }
+  }
+  // A null cursor can mean either the last page or a query that only takes page numbers.
+  const schema = page && query && getCommandDefinition(query.name)?.input;
+  const fields = schema && leafFields(schema);
+  const numberedOnly = fields?.some(field => field.name === "page") && !fields.some(field => field.name === "cursor");
+  if (offset && !list) {
+    const hint = numberedOnly ? "use a page number" : page ? "this list pages with cursor" : "this result is not a list";
+    return { data: null, returned: 0, truncated: true, workflow: undefined, message: `Ask again without offset: ${hint}.` };
+  }
+  if (numberedOnly) {
+    return { data: null, returned: 0, truncated: true, workflow: undefined,
+      message: "Restart at page 1 with a smaller limit. Keep that limit as you increase the page number." };
   }
   if (rows) {
     // Measure whole rows first, then allow for the exact cursor, message and JSON wrapper.

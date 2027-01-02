@@ -5,6 +5,7 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { admin, makeBrewery, makeStaffCtx, seedCustomer, seedLocation } from "./helpers";
 import type { NumberedHistoryPage } from "@/lib/commands/history";
+import { boundToolResult } from "@/lib/chat/agent";
 import { runCommand } from "@/lib/commands/registry";
 import { kegEventPlace, type KegPlace } from "@/lib/mgr/keg-history-view";
 import "@/lib/commands/all";
@@ -129,6 +130,30 @@ describe("customer keg balance", () => {
     expect(fleetAfter.customers).toEqual([]);
     // The history still offers them: they have events, at a zero balance (#2803).
     expect((await kegHistory({ limit: 1 })).customerIds).toContain(customerId);
+  });
+
+  it("reads tied event times by recording time and restarts oversized agent pages without skipping rows", async () => {
+    const pool = await runCommand("create_keg_pool", { name: "Backdated", kind: "owned" }, ctx) as { id: string };
+    const events = Array.from({ length: 50 }, (_, i) => ({
+      brewery_id: b.id, pool_id: pool.id, keg_size: "half_bbl", location_id: storage.id, bin_id: storage.binId,
+      reason: "acquired", created_by: ctx.userId, qty: i + 1, note: "x".repeat(100),
+      id: `${String(i).padStart(8, "0")}${crypto.randomUUID().slice(8)}`,
+      at: "2026-03-01T12:00:00Z", created_at: new Date(Date.UTC(2026, 2, 2, 0, i)).toISOString(),
+    } as const));
+    await admin.from("keg_events").insert(events).throwOnError();
+    const query = { name: "list_keg_events", ctx };
+    const first = await kegHistory({ poolId: pool.id });
+    expect(boundToolResult(first, query)).toMatchObject({
+      truncated: true, data: null, message: expect.stringMatching(/page 1.*smaller limit/i),
+    });
+    expect(boundToolResult(first, query, { offset: 10 })).toMatchObject({ message: expect.stringMatching(/without offset.*page number/i) });
+    const seen = [];
+    for (let page = 1; page <= 5; page++) {
+      const result = await kegHistory({ poolId: pool.id, page, limit: 10 });
+      expect(boundToolResult(result, query)).toMatchObject({ truncated: false, returned: 10 });
+      seen.push(...result.rows.map(row => row.qty));
+    }
+    expect(seen).toEqual(events.map(row => row.qty).reverse());
   });
 
   it("#2803 reads the history one page at a time, in order of when each event happened", async () => {
