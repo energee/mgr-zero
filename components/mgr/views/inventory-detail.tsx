@@ -37,7 +37,7 @@ export function InventoryDetailView({ model, headerAction, movementAction, foote
       {E.row(title, "", movementAction?.(m, `${title} · ${m.locations?.name ?? m.location_id} · ${time} · row ${position}`), "", undefined, <>
         {/* A lot code never breaks at its hyphens on a phone. */}
         <p className="text-sm">{m.locations?.name ?? "—"} · {m.bins?.name ?? "—"} · {lotCode} · {bblFixed(m.bbl)}{m.tax_treatment ? ` · ${sentenceCase(m.tax_treatment)}` : ""}{m.dest_state ? ` · ${m.dest_state}` : ""}</p>
-        <p className="text-xs text-muted-foreground">{time}{countsOn(m, model.timeZone)}{m.note ? ` · ${m.note}` : ""}{m.ref_label && !(movementAction && opensSource(m)) ? ` · ${m.ref_label}` : ""}</p>
+        <p className="text-xs text-muted-foreground">{time}{countsOn(m, model.timeZone)}{m.note ? ` · ${m.note}` : ""}{m.ref_label && !(movementAction && opensSource(m, model.canOpenRuns)) ? ` · ${m.ref_label}` : ""}</p>
       </>)}
     </div>;
     }) : E.blank("No movements recorded yet")}

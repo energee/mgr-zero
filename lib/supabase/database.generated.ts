@@ -5410,6 +5410,11 @@ isOneToOne: false
 "begin_square_sales_sync":
 { Args: { "p_brewery": string,"p_request_id": string }; Returns: Json
                            },
+"bin_count_blocks":
+{ Args: { "p_bin": string,"p_brewery": string }; Returns: {
+              "reason": string,"sku_id": string
+            }[]
+                           },
 "block_notification_destination":
 { Args: { "p_destination": string,"p_reason": string }; Returns: undefined
                            },
@@ -5734,7 +5739,7 @@ isOneToOne: false
 { Args: { "p_actor": string,"p_cleanup_state": string,"p_intent": string,"p_merchant_id": string }; Returns: boolean
                            },
 "file_compliance_report":
-{ Args: { "p_brewery": string,"p_end": string,"p_jurisdiction": string,"p_note": string,"p_request_id": string,"p_start": string }; Returns: Json
+{ Args: { "p_brewery": string,"p_end": string,"p_expected_version"?: string,"p_jurisdiction": string,"p_note": string,"p_request_id": string,"p_start": string }; Returns: Json
                            },
 "find_chat_oauth_intent":
 { Args: { "p_actor": string,"p_state_hash": string }; Returns: Json

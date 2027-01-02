@@ -59,6 +59,7 @@ import { CancelOrderControl } from "@/components/mgr/views/cancel-order";
 import { ShortPickForm } from "@/app/(app)/orders/[id]/short-pick-form";
 import { QuestionForm } from "@/app/(portal)/portal/invoices/[id]/question-form";
 import { CountForm } from "@/app/(app)/materials/count-form";
+import { DiscardChanges } from "@/components/mgr/discard-changes";
 import { orderShortPick } from "./fixtures/order-sheets";
 
 type Element = ReactElement<Record<string, never> & { children: Element }>;
@@ -200,6 +201,57 @@ describe("Count sheet starting bin", () => {
     expect(shown(moreHops).binId).toBe("dry");
   });
 
+  type Question = { open: boolean; onKeep: () => void; onDiscard: () => void };
+  const typed = (list: typeof everything) => view(list).model.lines.map(line => line.qty);
+  /** Discard changes?, drawn in the sheet's footer. */
+  const question = (list: typeof everything) => {
+    const parts = (sheet(list).footer.props as { children: ReactElement<Question>[] }).children;
+    return parts.find(part => part.type === DiscardChanges)!.props;
+  };
+
+  it("asks before it closes over a typed count: Keep editing changes nothing, Discard clears it (#2770)", () => {
+    sheet(everything).onOpenChange(true);
+    view(everything).onBin("freezer");
+    view(everything).onQuantity("hops", "40");
+    sheet(everything).onOpenChange(false);
+    expect(sheet(everything).open).toBe(true);
+    expect(question(everything).open).toBe(true);
+    question(everything).onKeep();
+    expect(question(everything).open).toBe(false);
+    expect(shown(everything)).toEqual({ binId: "freezer", lines: ["Nelson"] });
+    expect(typed(everything)).toEqual(["40"]);
+
+    sheet(everything).onOpenChange(false);
+    question(everything).onDiscard();
+    expect(sheet(everything).open).toBe(false);
+    expect(question(everything).open).toBe(false);
+    sheet(everything).onOpenChange(true);
+    view(everything).onBin("freezer");
+    expect(typed(everything)).toEqual([""]);
+  });
+
+  it("closes at once with nothing typed, with one material, or on a saved request that keeps its own counts", () => {
+    sheet(everything).onOpenChange(true);
+    view(everything).onQuantity("malt", "900");
+    view(everything).onQuantity("malt", "");
+    sheet(everything).onOpenChange(false);
+    expect(sheet(everything).open).toBe(false);
+
+    h.cells.length = 0;
+    const row = () => draw<Drawn>(() => CountForm({ ...places, ...hopsOnly })).props;
+    row().onOpenChange(true);
+    row().children.props.children.props.onQuantity("hops", "40");
+    row().onOpenChange(false);
+    expect(row().open).toBe(false);
+
+    h.cells.length = 0;
+    sheet(everything).onOpenChange(true);
+    view(everything).onQuantity("malt", "900");
+    action.pending = { input: { locationId: "warehouse", binId: "dry", revision: "r", lines: [{ materialId: "malt", qty: 900 }] } };
+    sheet(everything).onOpenChange(false);
+    expect(sheet(everything).open).toBe(false);
+});
+
   const shared = { materials: [{ ...malt, packSize: 50, packName: "bag" as const }, hops], onHand: [maltStock, hopStock, { ...hopStock, bin_id: "dry", qty: 40 }, { ...maltStock, bin_id: "freezer", qty: 50 }] };
   const line = (id = "malt") => view(shared).model.lines.find(line => line.key === id)!;
   async function record() {
@@ -314,6 +366,17 @@ describe("Count sheet starting bin", () => {
     expect(sheet(shared).open).toBe(false);
   });
 
+  it("asks before losing a count in another bin even when the current bin is empty", () => {
+    sheet(shared).onOpenChange(true);
+    view(shared).onQuantity("malt", "0");
+    view(shared).onBin("freezer");
+    sheet(shared).onOpenChange(false);
+    expect(question(shared).open).toBe(true);
+    question(shared).onKeep();
+    view(shared).onBin("dry");
+    expect(line().qty).toBe("0");
+  });
+
   it("clears every bin and pack choice on cancel", () => {
     sheet(shared).onOpenChange(true);
     view(shared).onQuantity("malt", "3");
@@ -321,6 +384,7 @@ describe("Count sheet starting bin", () => {
     view(shared).onBin("freezer");
     view(shared).onQuantity("malt", "48");
     sheet(shared).onOpenChange(false);
+    question(shared).onDiscard();
     sheet(shared).onOpenChange(true);
     expect(line().qty).toBe("");
     expect(line().unitIndex).toBe(0);

@@ -9,13 +9,19 @@ import { RecordMovementView } from "../components/mgr/views/record-movement";
 import { SKU_HAZY, SKU_PILS, SKU_STOUT } from "./fixtures/demo";
 import { ReverseMovementView } from "../components/mgr/views/reverse-movement";
 import { finishedGoodsList, finishedGoodsMovements, recordMovementFestival, reverseMovementAdjustment } from "./fixtures/inventory";
-import { assembleFinishedGoods, movementBbl, skuLabel, toFinishedGoodsViewProps } from "../lib/mgr/finished-goods-view";
+import { assembleFinishedGoods, movementBbl, movementSkuOptions, skuLabel, toFinishedGoodsViewProps } from "../lib/mgr/finished-goods-view";
 import { movementReceiptLine } from "../lib/mgr/movement-recorded-view";
 import { MOVEMENT_KIND_LABELS } from "../lib/movement-form";
 import { toReverseMovementViewProps } from "../lib/mgr/reverse-movement-view";
 import { bblFixed } from "../lib/volume";
 
 const htmlOf = (node: ReactNode) => renderToStaticMarkup(createElement("div", null, node));
+
+it("offers Record movement only the active packages, by their full name (#2810)", () => {
+  const sku = (id: string, active: boolean, bbl_per_unit: number | null) => ({ id, name: `${id} case`, active, brands: { name: "Pils" }, format_volume: { bbl_per_unit } });
+  expect(movementSkuOptions([sku("new", true, 0.1), sku("old", false, 0.1), sku("odd", true, null)])).toEqual([
+    { id: "new", label: "Pils · new case", bblPerUnit: 0.1 }, { id: "odd", label: "Pils · odd case", bblPerUnit: null }]);
+});
 
 describe("Finished goods view", () => {
   it("names each SKU link with its brand for a screen reader, though the heading shows it once (inventory-L180)", () => {
@@ -104,7 +110,7 @@ describe("Finished goods view", () => {
   });
 
   it("names and orders a brand's rows by format, whatever the SKUs are named", () => {
-    // A SKU keeps the name it was created with, so a renamed brand's SKUs carry its old name.
+    // A SKU can have its own name, which need not match its brand or format.
     const brands = { name: "Australian Spotted Jellyfish", alias: "One Drop Collab" };
     const { rows } = toFinishedGoodsViewProps({ skus: [
       { id: "new", name: "Australian Spotted Jellyfish · Sixtel", brands, formats: { name: "Sixtel" }, on_hand: 1, atp: 1 },

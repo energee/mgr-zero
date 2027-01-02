@@ -4,7 +4,7 @@ import type { KegHistorySnapshot } from "@/lib/mgr/keg-history-view";
 
 export const kegFleet: KegFleetViewModel = {
   backHref: "/beer",
-  shortages: ["Owned ½ bbl · Warehouse: 2 kegs short · record Acquired kegs to reconcile"],
+  shortages: ["Owned ½ bbl · Warehouse: 2 kegs short · check your other locations, then record Acquired kegs"],
   pools: [{
     key: "kegline",
     title: "Kegline ⅙ bbl",

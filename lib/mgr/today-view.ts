@@ -15,7 +15,7 @@ export type TodayRowView = {
   title: string;
   /** The order this row is about, live only: tapping the row opens it in the order sheet (lib/mgr/order-sheet.ts). */
   orderId?: string;
-  /** The customer the record is for, drawn in its own column (#1512). */
+  /** The customer or destination taproom the record is for, drawn in its own column (#1512). */
   customer?: string;
   supplier?: string;
   /** Where the record stands (TODAY_STATE), drawn as the State column's badge. */

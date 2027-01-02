@@ -324,14 +324,17 @@ keg SKU. Empties at the brewery are derived: `fleet_total − at_customers − f
 - If a previously Lost shell is physically back in the bin but missing from its shell count after
   the beer return, staff record Found without a customer for that missing quantity. Found restores
   bin stock but does not reverse customer Lost history or clear a deposit mismatch after a refund.
+- Full returnable kegs moved to another location, by a taproom transfer order or a stock transfer,
+  post `transferred_out` and `transferred_in` for the quantity that moved (#2705,
+  `private.move_keg_shells`).
 - The shipped event freezes `keg_shells` per line. Returns use that snapshot, never the current SKU
   or the deposit lines. Buyer projections omit the payload.
 - A deposit refund posts Returned in the same transaction only when the empties arrive with it
   (`20261030031035`). A refund alone posts no keg event. Later empties use
   `record_keg_event`. A shipment from before this change posts no automatic Returned.
-- Automatic shipping may overdraw shells, because the beer must still leave. The shortfall warns on
-  Shipment done and flags the pool on Keg fleet. Manual events, transfers and bin moves still refuse
-  a negative balance.
+- Shipping or transferring beer may overdraw shells, because the beer must still leave. Keg fleet and Keg
+  report name the shortfall, and Shipment done warns of it for a wholesale shipment. Manual events, empty-keg transfers and bin moves
+  still refuse a negative balance.
 
 ## 13. Deliveries (self-distribution)
 

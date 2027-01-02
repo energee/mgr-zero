@@ -11,6 +11,7 @@ import { Button } from "@/components/ui/button";
 import { LineErrorMessages, lineErrorIds, OrderSkuPicker, OrderQuantity, PickupSwitch } from "./new-order";
 import { draftLineErrors, isBlankLine, orderLineNeeds, type SkuOption } from "@/lib/order-form-rules";
 import { itemsEstimate, orderLineDetail, pastShipDateWarning } from "@/lib/mgr/new-order-view";
+import type { EditDraftFields } from "@/lib/mgr/order-draft";
 import { submitReason } from "@/lib/mgr/submit-reason";
 import { useTouchedLines } from "@/lib/mgr/touched-lines";
 
@@ -40,8 +41,13 @@ export type DraftOrderChanges = {
   lines: { skuId: string; qty: number }[];
 };
 
-export function EditDraftOrderView({ model, atp, feedback, onSave, busy = false, error }: {
+export function EditDraftOrderView({ model, atp, feedback, fields, onChange, notice, onSave, busy = false, error }: {
   model: EditDraftOrderModel;
+  /** The form's entries, for a page that keeps them. Without it the view holds its own, starting from the saved draft. */
+  fields?: EditDraftFields;
+  onChange?: (fields: EditDraftFields) => void;
+  /** What became of entries kept from an earlier visit. */
+  notice?: ReactNode;
   /** get_atp, undefined until it loads. A draft reserves nothing, so the beer it asks for still counts as available. */
   atp?: { sku_id: string; qty: number }[];
   /** What became of the stock read. */
@@ -50,12 +56,14 @@ export function EditDraftOrderView({ model, atp, feedback, onSave, busy = false,
   busy?: boolean;
   error?: string | null;
 }) {
-  const [shipToId, setShipToId] = useState(model.shipToId);
-  const [requestedShipDate, setRequestedShipDate] = useState(model.requestedShipDate);
-  const [poNumber, setPoNumber] = useState(model.poNumber);
-  const [note, setNote] = useState(model.note);
-  const [pickup, setPickup] = useState(model.pickup);
-  const [lines, setLines] = useState(model.lines);
+  const [local, setLocal] = useState<EditDraftFields>(model);
+  const entries = fields ?? local;
+  const { shipToId, requestedShipDate, poNumber, note, pickup, lines } = entries;
+  function change(patch: Partial<EditDraftFields>) {
+    const next = { ...entries, ...patch };
+    setLocal(next);
+    onChange?.(next);
+  }
   const errorPrefix = useId();
   const touched = useTouchedLines(!onSave);
   const skuIds = model.skus.map(sku => sku.id);
@@ -75,7 +83,7 @@ export function EditDraftOrderView({ model, atp, feedback, onSave, busy = false,
   });
   const estimate = itemsEstimate(priced);
   function updateLine(index: number, patch: Partial<EditDraftOrderModel["lines"][number]>) {
-    setLines(previous => previous.map((line, i) => i === index ? { ...line, ...patch } : line));
+    change({ lines: lines.map((line, i) => i === index ? { ...line, ...patch } : line) });
   }
   return <form className="contents" onSubmit={event => {
     event.preventDefault();
@@ -85,9 +93,10 @@ export function EditDraftOrderView({ model, atp, feedback, onSave, busy = false,
       lines: lines.map(line => ({ skuId: line.skuId, qty: Number(line.qty) })) });
   }}>
     {E.back("Order", "Edit draft", undefined, model.backHref)}
+    {notice}
     {E.fld("Order", model.title)}
     {E.fld(model.kind === "wholesale" ? "Customer" : "Kind", model.customer)}
-    {model.kind === "wholesale" && E.pick("Ship-to", shipToId, model.shipTos.map(option => ({ value: option.id, label: option.label })), { onChange: setShipToId, disabled: busy, required: true })}
+    {model.kind === "wholesale" && E.pick("Ship-to", shipToId, model.shipTos.map(option => ({ value: option.id, label: option.label })), { onChange: value => change({ shipToId: value }), disabled: busy, required: true })}
     {E.group("Beer")}
     {feedback}
     {priced.map((line, index) => {
@@ -98,17 +107,17 @@ export function EditDraftOrderView({ model, atp, feedback, onSave, busy = false,
         "", <OrderQuantity label={`Line ${index + 1} quantity`} value={line.qty} onChange={qty => updateLine(index, { qty })} onBlur={() => touched.touch(index)} required id={`${errorPrefix}-${index}-qty`} error={errors.qty} />,
         "", undefined, E.polite(skuIds.includes(line.skuId) && orderLineDetail(line.skuId, line.unitPriceCents, atp)))}
       <LineErrorMessages id={`${errorPrefix}-${index}`} errors={errors} />
-      {lines.length > 1 && <Button type="button" variant="ghost" size="sm" disabled={busy} onClick={() => { setLines(previous => previous.filter((_, i) => i !== index)); touched.remove(index); }}>Remove</Button>}
+      {lines.length > 1 && <Button type="button" variant="ghost" size="sm" disabled={busy} onClick={() => { change({ lines: lines.filter((_, i) => i !== index) }); touched.remove(index); }}>Remove</Button>}
     </div>;
     })}
-    <Button type="button" variant="ghost" className="w-fit" disabled={busy} onClick={() => setLines(previous => [...previous, { skuId: "", qty: "" }])}>Add line</Button>
+    <Button type="button" variant="ghost" className="w-fit" disabled={busy} onClick={() => change({ lines: [...lines, { skuId: "", qty: "" }] })}>Add line</Button>
     {estimate && E.fld("Items estimate", estimate)}
     {E.group("Fulfillment")}
-    {model.kind === "wholesale" && <PickupSwitch on={pickup} onChange={setPickup} disabled={busy} />}
-    {E.edit("Requested ship date", requestedShipDate, "date", undefined, { onChange: setRequestedShipDate, disabled: busy })}
+    {model.kind === "wholesale" && <PickupSwitch on={pickup} onChange={value => change({ pickup: value })} disabled={busy} />}
+    {E.edit("Requested ship date", requestedShipDate, "date", undefined, { onChange: value => change({ requestedShipDate: value }), disabled: busy })}
     {dateWarning && E.note(dateWarning)}
-    {E.edit("Customer PO", poNumber, "text", undefined, { onChange: setPoNumber, disabled: busy })}
-    {E.edit("Note", note, "text", undefined, { onChange: setNote, disabled: busy })}
+    {E.edit("Customer PO", poNumber, "text", undefined, { onChange: value => change({ poNumber: value }), disabled: busy })}
+    {E.edit("Note", note, "text", undefined, { onChange: value => change({ note: value }), disabled: busy })}
     {model.kind === "wholesale" && E.info("Saving reprices every line at current prices.")}
     {E.sp()}
     {E.pin(<>

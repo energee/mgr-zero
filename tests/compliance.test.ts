@@ -3,8 +3,8 @@ import { closeWithConfirmedMaterials } from "./packaging-fixture";
 // approvals, state registrations, brewery licenses), the period report
 // generated from the movement ledger, the immutable filed snapshot, and the
 // lot trace. MGR never transmits a filing.
-import { beforeAll, describe, expect, it, vi } from "vitest";
-import { admin, channelId, ins, insertFixture, makeBrewery, makeStaffCtx, priceSku, seedCatalog, seedCustomer, seedLocation, seedMaterial, seedMovement, sql } from "./helpers";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { admin, channelId, closePgSessions, ins, insertFixture, makeBrewery, makeStaffCtx, priceSku, seedCatalog, seedCustomer, seedLocation, seedMaterial, seedMovement, sql, staffSession } from "./helpers";
 import { runCommand } from "@/lib/commands/registry";
 import "@/lib/commands/all";
 import { searchColasByPermit, type ColaRecord } from "@/lib/ttb/colas";
@@ -733,6 +733,44 @@ describe("file_compliance_report", () => {
     expect(today).toMatch(/^\d{4}-\d{2}-\d{2}$/);
   });
 
+  it("refuses to save figures that changed after they were reviewed, and saves exactly the reviewed ones (#2738)", async () => {
+    const brewery = await makeBrewery();
+    const owner = await makeStaffCtx(brewery.id, "admin");
+    const { skuId } = await seedCatalog(brewery.id, { packageType: "keg", bblPerUnit: 0.5 });
+    const loc = await seedLocation(brewery.id);
+    const adjust = () => insertFixture("inventory_movements", { brewery_id: brewery.id, sku_id: skuId, location_id: loc.id, bin_id: loc.binId, created_by: owner.userId, qty: 6, type: "adjustment", occurred_on: "2025-09-20" });
+    const generate = () => runCommand("generate_compliance_report", SEPT, owner) as Promise<Report & { version: string }>;
+    const file = (input: object, meta = exec(crypto.randomUUID())) => runCommand("file_compliance_report", { ...SEPT, ...input }, owner, meta);
+
+    const reviewed = await generate();
+    expect((await generate()).version).toBe(reviewed.version);
+    adjust();
+    await expect(file({ expectedVersion: reviewed.version })).rejects.toMatchObject({ status: 409, message: expect.stringMatching(/figures for this period changed/) });
+    expect(sql(`select count(*) from report_filings where brewery_id='${brewery.id}'`, true)).toEqual(["0"]);
+
+    const current = await generate();
+    expect(current.version).not.toBe(reviewed.version);
+    const meta = exec(crypto.randomUUID());
+    const filed = await file({ expectedVersion: current.version }, meta) as { figures: Report["figures"] };
+    expect(filed.figures).toEqual(current.figures);
+    // A retry of the saved request returns it, even after the figures move again.
+    adjust();
+    expect((await generate()).version).not.toBe(current.version);
+    expect(await file({ expectedVersion: current.version }, meta)).toEqual(filed);
+  });
+
+  it("lists filings without their snapshots and returns the full snapshot for an exact period (#2711)", async () => {
+    type Listed = { filings: (Record<string, unknown> & { taxable_bbl?: number | null })[] };
+    const list = (input: object) => runCommand("list_compliance_reports", input, sales) as Promise<Listed>;
+    const stored = JSON.parse(sql(`select figures from report_filings where brewery_id='${b.id}' and period_start='2025-09-01'`, true)[0]);
+    for (const input of [{}, { jurisdiction: "TTB", periodStart: "2025-09-01" }, { ...SEPT, overlapping: true }]) {
+      const { filings } = await list(input);
+      expect(filings).toEqual([expect.objectContaining({ period_start: "2025-09-01", taxable_bbl: stored.removals.taxable, needs_amendment: false, note: "filed on pay.gov", filed_by: sales.userId })]);
+      expect(filings[0]).not.toHaveProperty("figures");
+    }
+    expect((await list(SEPT)).filings).toEqual([expect.objectContaining({ figures: stored, needs_amendment: false })]);
+  });
+
   it("an empty brewery files zeros: a report with nothing in it still balances", async () => {
     const empty = await makeBrewery();
     const ctx = await makeStaffCtx(empty.id, "admin");
@@ -1038,6 +1076,99 @@ describe("packaging material recall (#817)", () => {
     expect(trace.runs.map(row => row.id)).toEqual([run.id]);
     expect(trace.lots.map(row => row.id)).toEqual([lot.id]);
     expect((await runCommand("trace_lot", { lotId: lot.id }, owner) as { ingredients: { lot_id: string }[] }).ingredients.map(row => row.lot_id)).toEqual([newLot.id]);
+  });
+});
+
+describe("recall across a long packaging history (#2709)", () => {
+  afterEach(closePgSessions);
+
+  it("walks only the lots that could hold the ingredient, not every lot ever packaged", async () => {
+    const brewery = await makeBrewery();
+    const owner = await makeStaffCtx(brewery.id, "admin");
+    const cat = await seedCatalog(brewery.id, { product: "Long history", packageType: "keg", bblPerUnit: 0.5 });
+    const loc = await seedLocation(brewery.id);
+    const materialId = await seedMaterial(brewery.id, { name: "Common hops", category: "hop", lotTracked: true });
+    const hop = await ins("material_lots", { brewery_id: brewery.id, material_id: materialId, lot_code: "COMMON" });
+    await seedMovement(brewery.id, { materialId, locationId: loc.id, binId: loc.binId, lotId: hop.id, qty: 100, createdBy: owner.userId });
+    const [fv, bt] = await Promise.all((["fermenter", "brite"] as const).map(kind => ins("vessels", { brewery_id: brewery.id, name: kind, kind, capacity_bbl: 30 })));
+    // 100 batches, one an hour: a fermenter stay, a transfer to the brite tank, then three closed runs. Every fifth batch used the hop lot.
+    sql(`create temp table history on commit drop as
+        select n, n % 5 = 0 as used, private.new_uuid() as batch, private.new_uuid() as fv_stay, private.new_uuid() as bt_stay, private.new_uuid() as movement,
+          now() - make_interval(hours => 102 - n) as at from generate_series(1, 100) n;
+      insert into batches (id, brewery_id, planned_on, planned_bbl, brewed_on, created_by)
+        select batch, '${brewery.id}', at::date, 10, at::date, '${owner.userId}' from history;
+      insert into vessel_occupancies (id, brewery_id, vessel_id, batch_id, started_at, ended_at, initial_bbl)
+        select fv_stay, '${brewery.id}'::uuid, '${fv.id}'::uuid, batch, at, at + interval '10 min', 10 from history
+        union all select bt_stay, '${brewery.id}', '${bt.id}', batch, at + interval '10 min', at + interval '50 min', 0 from history;
+      insert into transfers (brewery_id, from_occupancy_id, to_occupancy_id, bbl, at, created_by)
+        select '${brewery.id}', fv_stay, bt_stay, 10, at + interval '10 min', '${owner.userId}' from history;
+      insert into packaging_runs (brewery_id, brand_id, occupancy_id, planned_on, started_at, closed_at, bbl_drawn, note, created_by)
+        select '${brewery.id}', '${cat.brandId}', bt_stay, at::date, at, at + run * interval '15 min', 3, case when used then 'used' end, '${owner.userId}'
+        from history, generate_series(1, 3) run;
+      insert into lots (brewery_id, packaging_run_id, brand_id, code, packaged_on)
+        select brewery_id, id, brand_id, 'HISTORY-' || run_no, planned_on from packaging_runs where brewery_id = '${brewery.id}';
+      insert into material_movements (id, brewery_id, material_id, location_id, bin_id, lot_id, qty, type, created_by)
+        select movement, '${brewery.id}', '${materialId}', '${loc.id}', '${loc.binId}', '${hop.id}', -1, 'consumption', '${owner.userId}' from history where used;
+      insert into batch_additions (brewery_id, batch_id, occupancy_id, stage, at, movement_id)
+        select '${brewery.id}', batch, fv_stay, 'dry_hop', at + interval '1 min', movement from history where used;`, true);
+    const expected = sql(`select l.id from lots l join packaging_runs r on r.id = l.packaging_run_id where l.brewery_id = '${brewery.id}' and r.note = 'used' order by 1`, true);
+    expect(expected).toHaveLength(60);
+
+    // Counting the lineage steps is exact where a time limit would depend on how busy the machine is.
+    // One backward walk of every lot, for one batch, would already take more than 300.
+    const session = await staffSession(owner.userId);
+    await session.query("reset role; set local track_functions = 'all'; set local role authenticated");
+    const { rows: [{ trace }] } = await session.query("select public.trace_material_lot($1, $2) as trace", [brewery.id, hop.id]);
+    expect(trace.lots.map((lot: { id: string }) => lot.id).sort()).toEqual(expected);
+    const { rows: [lineage] } = await session.query("select calls::int from pg_stat_xact_user_functions where schemaname = 'private' and funcname = 'lot_lineage'");
+    expect(lineage.calls).toBeLessThan(300);
+  });
+
+  it("finds the same lots forward from a batch as the lineage finds backward, through blends, splits and late transfers", async () => {
+    const brewery = await makeBrewery();
+    const owner = await makeStaffCtx(brewery.id, "admin");
+    const cat = await seedCatalog(brewery.id, { product: "Forward", packageType: "keg", bblPerUnit: 0.5 });
+    const tank = async (name: string) => {
+      const vessel = await ins("vessels", { brewery_id: brewery.id, name, kind: "fermenter", capacity_bbl: 30 });
+      const batch = await ins("batches", { brewery_id: brewery.id, planned_on: "2025-01-01", planned_bbl: 10, brewed_on: "2025-01-01", created_by: owner.userId });
+      const stay = await ins("vessel_occupancies", { brewery_id: brewery.id, vessel_id: vessel.id, batch_id: batch.id, started_at: "2025-01-01T00:00:00Z", initial_bbl: 10 });
+      return { batchId: batch.id, stayId: stay.id };
+    };
+    const move = (from: { stayId: string }, to: { stayId: string }, at: string) =>
+      ins("transfers", { brewery_id: brewery.id, from_occupancy_id: from.stayId, to_occupancy_id: to.stayId, bbl: 1, at, created_by: owner.userId });
+    const packageLot = async (from: { stayId: string }, closedAt: string) => {
+      const run = await ins("packaging_runs", { brewery_id: brewery.id, brand_id: cat.brandId, occupancy_id: from.stayId, planned_on: "2025-01-10", started_at: "2025-01-01T00:00:00Z", closed_at: closedAt, bbl_drawn: 1, created_by: owner.userId });
+      return (await ins("lots", { brewery_id: brewery.id, packaging_run_id: run.id, brand_id: cat.brandId, code: `FORWARD-${run.id}`, packaged_on: "2025-01-10" })).id;
+    };
+    const lotsOf = async (batchId: string) => {
+      const { data, error } = await owner.db.rpc("trace_batch_lots", { p_brewery: brewery.id, p_batch: batchId });
+      expect(error).toBeNull();
+      return data!.map(lot => lot.id).sort();
+    };
+
+    const [early, late, blend, split] = await Promise.all(["Early", "Late", "Blend", "Split"].map(tank));
+    await move(early, blend, "2025-01-02T00:00:00Z");
+    await move(blend, split, "2025-01-03T00:00:00Z");
+    // Late reaches Blend after it was split off, and just before its second run closes.
+    await move(late, blend, "2025-01-05T00:00:00Z");
+    const [first, second, splitLot] = [await packageLot(blend, "2025-01-04T00:00:00Z"), await packageLot(blend, "2025-01-05T00:00:00Z"), await packageLot(split, "2025-01-06T00:00:00Z")];
+    expect(await lotsOf(early.batchId)).toEqual([first, second, splitLot].sort());
+    expect(await lotsOf(blend.batchId)).toEqual([first, second, splitLot].sort());
+    expect(await lotsOf(late.batchId)).toEqual([second]);
+    expect(await lotsOf(split.batchId)).toEqual([splitLot]);
+
+    // The same question asked backward, over 60 transfers in no particular order.
+    sql(`select setseed(0.2709);
+      insert into transfers (brewery_id, from_occupancy_id, to_occupancy_id, bbl, at, created_by)
+      select '${brewery.id}', stays[1 + n % 4], stays[1 + (n + 1 + floor(random() * 3)::int) % 4], 0.1, '2025-01-01'::timestamptz + random() * interval '7 days', '${owner.userId}'
+      from generate_series(1, 60) n, (select array_agg(id order by id) as stays from vessel_occupancies where brewery_id = '${brewery.id}') tanks`, true);
+    for (const { batchId } of [early, late, blend, split]) {
+      expect(await lotsOf(batchId)).toEqual(sql(`select distinct l.id from lots l cross join lateral private.lot_lineage(l.brewery_id, l.id) lineage
+        join vessel_occupancies o on o.id = lineage.occupancy_id where l.brewery_id = '${brewery.id}' and o.batch_id = '${batchId}' order by 1`, true));
+    }
+
+    const foreign = await makeStaffCtx((await makeBrewery()).id, "admin");
+    expect((await foreign.db.rpc("trace_batch_lots", { p_brewery: foreign.breweryId, p_batch: early.batchId })).error?.code).toBe("MG404");
   });
 });
 

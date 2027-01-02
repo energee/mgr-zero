@@ -21,8 +21,10 @@ reservations or stock.
 - **D2. Expected packaging date.** A batch projection's demand date is
   `coalesce(brewed_on, planned_on) + breweries.days_to_package` (default 14, 1 to 120).
 - **D3. Replacement, not addition.** Batch units are
-  `floor(planned_bbl * batch_share / format_bbl_per_unit)`. Closed and cancelled
-  batches never project. Any non-cancelled packaging run on the batch, directly
+  `floor(round(planned_bbl * batch_share / bbl_per_unit, 3))`. Rounding first
+  keeps a 10 bbl batch at 60 sixtels rather than 59 when each is stored as
+  0.16666667 bbl. Closed and cancelled batches never project.
+  Any non-cancelled packaging run on the batch, directly
   or through its source tank, removes the **whole** batch projection, even a
   partial run. A closed run keeps suppressing it. Cancelling the last linked run
   restores it.

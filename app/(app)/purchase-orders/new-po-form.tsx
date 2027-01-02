@@ -281,7 +281,7 @@ export function NewPoForm({ vendors, contracts, materials, today, draft, labelPr
       remove: index => change({ ...entries, lines: lines.filter((_, i) => i !== index) }),
       saveAndSend: () => savePo(true),
     }} submitting={saving} locked={Boolean(unsentId) || unanswered} reason={reason} messages={<>
-      {notice && <DraftNotice onStartOver={canStartOver ? startOver : undefined}>{notice}{notice === RESTORED && shortage && ` Start over to fill in the ${shortage.name} shortage instead.`}</DraftNotice>}
+      {notice && <DraftNotice onStartOver={canStartOver ? startOver : undefined} whileTyping={edited !== null}>{notice}{notice === RESTORED && shortage && ` Start over to fill in the ${shortage.name} shortage instead.`}</DraftNotice>}
       <CommandFormMessage error={unsentId && action.error ? `The draft is saved, but it was not marked sent: ${action.error}` : action.error} />
       {unsentId && E.btn("Open the draft", "g", `/purchase-orders/${unsentId}`)}
     </>} />

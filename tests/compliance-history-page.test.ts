@@ -1,13 +1,16 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, expect, it, vi } from "vitest";
-import type { Filing } from "@/lib/commands/compliance";
+import type { FilingSummary } from "@/lib/commands/compliance";
 
-const state = vi.hoisted(() => ({ booksOpenedOn: null as string | null, filings: [] as Filing[], inspected: [] as string[] }));
+const state = vi.hoisted(() => ({ booksOpenedOn: null as string | null, filings: [] as FilingSummary[], inspected: [] as string[] }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ replace: vi.fn() }) }));
 vi.mock("@/lib/brewery", () => ({ getActiveBrewery: async () => ({ id: "brewery", timeZone: "America/New_York" }) }));
 vi.mock("@/lib/commands/context", () => ({ buildContext: async () => ({ roles: ["admin"] }) }));
-vi.mock("@/lib/mgr/page-query", () => ({ runPageQuery: async (name: string, input: { periods?: string[] }) => {
-  if (name === "list_compliance_reports") return { today: "2026-06-25", booksOpenedOn: state.booksOpenedOn, filings: state.filings };
+vi.mock("@/lib/mgr/page-query", () => ({ runPageQuery: async (name: string, input: { periods?: string[]; jurisdiction?: string }) => {
+  if (name === "list_compliance_reports") return {
+    today: "2026-06-25", booksOpenedOn: state.booksOpenedOn,
+    filings: state.filings.filter(f => !input.jurisdiction || f.jurisdiction === input.jurisdiction),
+  };
   if (name === "list_compliance_active_periods") {
     state.inspected = input.periods ?? [];
     return state.inspected.filter(key => key === "2026-02");
@@ -21,12 +24,23 @@ beforeEach(() => { state.booksOpenedOn = null; state.filings = []; state.inspect
 const page = async (month = "") => renderToStaticMarkup(await CompliancePage({ searchParams: Promise.resolve({ month }) }));
 
 it("inspects only ended unfiled periods while keeping old filed snapshots and the current month visible", async () => {
-  state.filings = [{ jurisdiction: "TTB", period_start: "2021-03-01", period_end: "2021-03-31", figures: { removals: {} }, filed_at: null } as Filing];
+  state.filings = [{ jurisdiction: "TTB", period_start: "2021-03-01", period_end: "2021-03-31", taxable_bbl: 3, filed_at: null } as FilingSummary];
   const html = await page("2026-02");
   expect(state.inspected).toEqual(["2026-05", "2026-04", "2026-02"]);
   expect(html).toContain("March 2021");
   expect(html).toContain("In progress");
   expect(html).toContain("Ready to review");
+});
+
+it("opens an earlier month covered by a TTB quarter but ignores a state filing", async () => {
+  const quarter = { jurisdiction: "US-PA", period_start: "2026-01-01", period_end: "2026-03-31" } as FilingSummary;
+  state.filings = [quarter];
+  expect(await page("2026-02")).toContain("Not filed · Ready to review");
+  state.filings.push({ ...quarter, jurisdiction: "TTB" });
+  const html = await page("2026-02");
+  expect(html).toContain("Covered by the Q1 2026 filing");
+  expect(html).toContain('href="/compliance/2026-02"');
+  expect(state.inspected).not.toContain("2026-02");
 });
 
 it.each(["Feb 2026", "02/2026", "2026-13", "0000-05", "2026-07"])("explains a rejected month %s without losing the submitted value", async month => {

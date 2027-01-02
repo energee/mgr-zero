@@ -25,6 +25,7 @@ import { QueryFeedback } from "@/components/mgr/query-feedback";
 import { useCommandQuery } from "@/components/mgr/query-provider";
 import { SaveBar } from "@/components/mgr/views/brew-prep";
 import { OrderView } from "@/components/mgr/views/order";
+import { useKeptChecked } from "@/components/mgr/kept-entries";
 import { useCommandContext } from "@/lib/brewery-provider";
 import { useCommandAction } from "@/lib/commands/use-command-form";
 import { linesBasis, orderLinesDraftKey, readLinesDraft, writeLinesDraft, type LineEdits, type SavedLine } from "@/lib/mgr/order-lines-draft";
@@ -137,6 +138,7 @@ type FormProps = {
 const RESTORED = "Restored your unsaved line changes.";
 const NOT_KEPT = "These changes could not be kept in this tab. They are lost if you leave the order before saving.";
 const CHANGED = "This order's lines changed since you edited them, so your unsaved changes were not restored.";
+const OVER = "This order's lines can no longer be changed, so your unsaved line changes were dropped.";
 const UNREADABLE = "Your unsaved line changes could not be read. Enter them again.";
 
 /** One edit of the saved lines, kept in this tab as it changes; OrderLinesForm remounts it after each save. */
@@ -147,6 +149,7 @@ export function OrderLinesEditor({ orderId, lines, editable, skus, warnings, onS
 }) {
   const key = orderLinesDraftKey(useCommandContext(), orderId);
   const basis = linesBasis(lines);
+  const checked = useKeptChecked();
   const [notice, setNotice] = useState<string | null>(null);
   function keep(next: LineEdits) {
     try {
@@ -162,18 +165,22 @@ export function OrderLinesEditor({ orderId, lines, editable, skus, warnings, onS
   useEffect(() => {
     function restore() {
       try {
-        const kept = readLinesDraft(sessionStorage.getItem(key), basis);
-        if (kept === "saved" || kept === "changed") {
-          sessionStorage.removeItem(key);
-          if (kept === "changed") setNotice(CHANGED);
-        } else if (kept) {
+        const saved = sessionStorage.getItem(key);
+        // Removed before it is read: a record that cannot be read would stay, and be checked again at every visit.
+        if (!editable) sessionStorage.removeItem(key);
+        const kept = readLinesDraft(saved, basis);
+        if (kept === null) return;
+        if (editable && typeof kept === "object") {
           setEdits(kept);
           setNotice(RESTORED);
+          return;
         }
-      } catch { setNotice(UNREADABLE); }
+        sessionStorage.removeItem(key);
+        if (kept !== "saved") setNotice(editable ? CHANGED : OVER);
+      } catch { if (editable) setNotice(UNREADABLE); /* Otherwise the lines take no change, so there is nothing to enter again. */ }
     }
-    if (editable) restore();
-  }, [key, basis, editable, setEdits]);
+    if (checked) restore();
+  }, [key, basis, editable, checked, setEdits]);
   const pickupAction = useCommandAction();
   // Held here and flipped on success: busy clears before the save's refresh
   // lands, and a click in that window must send the new value, not the old prop.
@@ -217,6 +224,7 @@ export function OrderLinesEditor({ orderId, lines, editable, skus, warnings, onS
 /** Holds the last save's ATP warnings across the remount a save causes, so they show on the refreshed order. */
 export function OrderLinesForm(props: FormProps) {
   const [warnings, setWarnings] = useState<AtpWarning[]>([]);
-  return <OrderLinesEditor key={props.lines.map((l) => `${l.id}:${l.qty_ordered}`).join()} {...props}
+  // Also remounted once the lines can no longer be changed, so changes on screen go with the kept ones.
+  return <OrderLinesEditor key={[props.editable, ...props.lines.map((l) => `${l.id}:${l.qty_ordered}`)].join()} {...props}
     warnings={warnings} onSaved={(data) => setWarnings(atpWarnings(data))} />;
 }
