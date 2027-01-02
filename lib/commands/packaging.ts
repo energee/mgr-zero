@@ -616,7 +616,7 @@ export async function batchPackagingSummary(ctx: Ctx, batchId: string) {
 
 defineQuery({
   name: "list_batch_packaging_runs",
-  description: "Packaging runs of one batch, oldest planned first: planned, closed and cancelled (cancelled_at set), with brand, tank, quantities by format and totals by unit (case, keg or each). A closed run adds actual quantities, packaged barrels, bbl_drawn, lot_code and packaged_on (closed_at is when it was recorded). packaging_pending is true when the run's tank was emptied before its packages were counted. Cans and kegs filled together are one run. Use search_entities to find the batch as Admin or Brewer. Omit page and limit for all runs; for long histories request successive pages with a small limit",
+  description: "Packaging runs of one batch, oldest planned first: planned, closed and cancelled (cancelled_at set), with brand, tank, quantities by format and totals by unit (case, keg or each). A closed run adds actual quantities, packaged barrels, bbl_drawn, lot_code and packaged_on (closed_at is when it was recorded). An unfinished run has packaging_pending true when its tank was emptied before its packages were counted; other runs omit it. Cans and kegs filled together are one run. Use search_entities to find the batch as Admin or Brewer. Omit page and limit for all runs; for long histories request successive pages with a small limit",
   input: z.object({
     batchId: z.string().uuid(),
     includeCancelled: z.boolean().optional().describe("Set false to omit cancelled packaging runs."),
