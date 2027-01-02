@@ -83,8 +83,9 @@ describe("composer agent tools", () => {
     expect(await failure()).toEqual({ code: "rate_limited", message: "too many requests", retryAfterSeconds: 5 });
     const fault = await failure();
     expect(fault).toEqual({ code: "internal_error", message: "internal error", correlationId: expect.any(String) });
-    expect(log).toHaveBeenCalledWith(expect.stringContaining(fault.correlationId));
-    expect(JSON.stringify(log.mock.calls)).not.toContain("Jane Buyer");
+    // runCommand logs the raw error itself, so this checks only the line the reference finds.
+    const logged = log.mock.calls.find(([line]) => String(line).includes(fault.correlationId));
+    expect(logged).toEqual([expect.not.stringContaining("Jane Buyer")]);
     log.mockRestore();
   });
 

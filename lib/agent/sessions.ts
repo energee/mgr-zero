@@ -23,7 +23,7 @@ function safePath(path: (string | number)[] = []) {
 
 /** What a failed tool call says about itself. A 4xx is MGR refusing; anything else is a fault. */
 export function failureOf(error: unknown): Pick<AgentStep, "outcome" | "errorCode" | "inputPath"> {
-  if (!(error instanceof CommandError)) return { outcome: "failed" };
+  if (!(error instanceof CommandError)) return { outcome: "failed", errorCode: "internal_error" };
   return {
     outcome: error.status < 500 ? "refused" : "failed",
     errorCode: error.code,
