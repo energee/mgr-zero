@@ -50,6 +50,10 @@ describe("record_batch_addition", () => {
     await expect(runCommand("record_batch_addition", { occupancyId, materialId: salt, stage: "other", qty: 50 }, ctx)).rejects.toThrow(/on hand/i);
   });
 
+  it.each(["mash", "boil", "whirlpool", "packaging"])("refuses the %s stage, which the Cellar sheet does not offer", async stage => {
+    await expect(runCommand("record_batch_addition", { occupancyId, materialId: salt, stage, qty: 1 }, ctx)).rejects.toMatchObject({ status: 400, code: "invalid_input" });
+  });
+
   it("replays the same request instead of consuming twice", async () => {
     const requestId = crypto.randomUUID();
     const a = await runCommand("record_batch_addition", { occupancyId, materialId: salt, stage: "other", qty: 1 }, ctx, { requestId, correlationId: requestId });

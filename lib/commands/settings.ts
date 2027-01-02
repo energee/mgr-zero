@@ -222,8 +222,9 @@ defineCommand({
     maxLb: z.number().int().min(1).max(10000).describe("The most one pallet carries, in pounds"),
     maxHeightIn: z.number().int().min(12).max(120).describe("The tallest a loaded pallet stands from the floor, in inches"),
     palletHeightIn: z.number().min(0).max(24).multipleOf(0.1).describe("The empty pallet's own height in inches, taken off maxHeightIn to get the room for layers"),
-    kegLayers: z.array(z.object(Object.fromEntries(KEG_SIZES.map((size) => [size, z.number().int().min(1).max(500).optional().describe("Kegs of this size in the layer; omit for none")]))))
-      .max(50).describe("The ways one keg layer loads, each a count per keg size, such as { half_bbl: 6, sixth_bbl: 6 }; empty uses each format's pallet fit"),
+    kegLayers: z.array(z.object(Object.fromEntries(KEG_SIZES.map((size) => [size, z.number().int().min(1).max(500).optional().describe("Kegs of this size in the layer; omit for none")])))
+      .refine((layer) => Object.values(layer).some(Boolean), { message: "Give each keg layer at least one keg" }))
+      .max(50).describe("The ways one keg layer loads, each a count per keg size with at least one keg, such as { half_bbl: 6, sixth_bbl: 6 }; empty uses each format's pallet fit"),
   }), roles: ["admin"],
   handler: (ctx, i, execution) => unwrap(ctx.db.rpc("set_pallet_rules", { p_brewery: ctx.breweryId, p_rules: i, p_request_id: execution.requestId })),
 });

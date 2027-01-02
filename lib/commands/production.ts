@@ -16,7 +16,7 @@
 // recipe's efficiency and attenuation.
 import { z } from "zod";
 import { numberedHistorySchema, readHistory, type HistoryRow } from "./history";
-import type { BatchAddition } from "@/lib/mgr/cellar-addition-view";
+import { ADDITION_STAGE_IDS, type BatchAddition } from "@/lib/mgr/cellar-addition-view";
 import type { BatchTransfer } from "@/lib/mgr/cellar-transfer-view";
 import type { LoggedReading, VesselReading } from "@/lib/mgr/vessel-detail-view";
 import { currentBrewRecords, type BatchLossHistory } from "@/lib/mgr/brew-day-view";
@@ -195,7 +195,7 @@ defineCommand({
   description: "Add a post-knockout material (dry hop, fruit, adjunct) to an open occupancy: a batch_additions row and its consumption movement for each bin it is taken from, the fullest bin first, and the first row returned; refused when the bins together hold less than qty; lot required when the material is lot-tracked. addedOn is the brewery-local day it went in (today or left out: timed now; an earlier day: dated that day); the stock movement keeps the moment it was recorded",
   compensation: "Cannot be undone; no command corrects a batch addition.",
   input: z.object({
-    occupancyId: z.string().uuid(), materialId: z.string().uuid(), stage: z.enum(INGREDIENT_STAGES),
+    occupancyId: z.string().uuid(), materialId: z.string().uuid(), stage: z.enum(ADDITION_STAGE_IDS),
     qty: z.number().positive().describe("How much was added, in the material's base units"), lotId: z.string().uuid().optional().describe("The material lot added; required when the material is lot-tracked"), note: z.string().optional(),
     addedOn: isoDate.optional().describe("The day the material went in; left out means today. No earlier than the day the tank took the beer, after the day beer last left the tank, outside any filed report period, and not in the future"),
   }),

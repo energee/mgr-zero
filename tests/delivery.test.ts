@@ -1157,6 +1157,9 @@ describe("list_routes status", () => {
     const shipment = await admin.from("shipments").insert({ brewery_id: own.id, order_id: order!.id, created_by: ctx.userId });
     expect(shipment.error).toBeNull();
     expect(await runCommand("list_routes", {}, ctx)).toMatchObject({ unassigned: [] });
+    const { data: shipped } = await admin.from("shipments").select("id").eq("order_id", order!.id).single();
+    await expect(runCommand("save_route", { deliveryDate: "2026-10-20", stops: [{ shipmentId: shipped!.id, stopNo: 1 }] }, ctx))
+      .rejects.toThrow(/a taproom transfer order is not delivered on a route/);
   });
 });
 
