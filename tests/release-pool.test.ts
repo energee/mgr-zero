@@ -149,6 +149,76 @@ describe("packages whose barrels are rounded", () => {
     expect((await offers(capped)).find((o) => o.release_id === r.case)).toMatchObject({ limit_left_bbl: 0 });
   });
 
+  it.each([
+    { volume: 2, remaining: 1 },
+    { volume: 2.0004, remaining: 1 },
+    { volume: 2.00049999, remaining: 1 },
+    { volume: 2.0005, remaining: 0 },
+    { volume: 2.0008, remaining: 0 },
+  ])("aligns a $volume bbl package's availability, suggestions and checkout at the 2 bbl boundary", async ({ volume, remaining }) => {
+    const regular = await makeBuyer(`Precision buyer ${volume}`);
+    const format = await ins("formats", { brewery_id: breweryId, name: `Precision ${volume}`, basis: "packaged", package_type: "keg", bbl_per_unit: volume });
+    const packaged = async (name: string, pool: number) => {
+      const b = await beer(name);
+      const sku = await ins("skus", { brewery_id: breweryId, brand_id: b.brandId, format_id: format.id, name: `${name} package`, batch_share: 1 });
+      await priceSku(breweryId, { saleChannelId, brandId: b.brandId, formatId: format.id, cents: 10000 });
+      const { releases } = await runCommand("release_sku", { batchId: b.batchId, wholesaleBbl: pool, shipsFrom: "2030-01-16", lines: [{ skuId: sku.id }] }, salesCtx) as { releases: Release[] };
+      return { ...b, skuId: sku.id, releaseId: releases[0].id };
+    };
+    const past = await packaged(`Precision past ${volume}`, 10);
+    await submit(regular, [{ skuId: past.skuId, releaseId: past.releaseId, qty: 1 }]);
+    const next = await packaged(`Precision next ${volume}`, 2);
+    expect((await rows(next.batchId)).get(next.releaseId)).toMatchObject({ remaining });
+    const suggested = await runCommand("portal_suggested_order", {}, regular) as { releaseId: string }[];
+    expect(suggested.some(s => s.releaseId === next.releaseId)).toBe(remaining > 0);
+    expect(sql(`select count(*) from private.suggested_order('${breweryId}', '${regular.customerId}') where release_id = '${next.releaseId}'`, true)).toEqual([String(remaining)]);
+    const checkout = submit(regular, [{ skuId: next.skuId, releaseId: next.releaseId, qty: 1 }]);
+    if (remaining) await expect(checkout).resolves.toMatchObject({ order_id: expect.any(String) });
+    else await expect(checkout).rejects.toThrow(/left in this release/);
+  });
+
+  it("rejects a real combined overage even when each package fits alone", async () => {
+    const b = await beer("Precision combined");
+    const format = await ins("formats", { brewery_id: breweryId, name: "Precision combined case", basis: "packaged", package_type: "can", bbl_per_unit: 0.10005 });
+    const sku = await ins("skus", { brewery_id: breweryId, brand_id: b.brandId, format_id: format.id, name: "Precision combined case" });
+    await priceSku(breweryId, { saleChannelId, brandId: b.brandId, formatId: format.id, cents: 2000 });
+    const r = await releasePool({ ...b, caseId: sku.id }, 2);
+    await expect(submit(buyer, [{ skuId: b.kegId, releaseId: r.keg, qty: 2 }, { skuId: sku.id, releaseId: r.case, qty: 10 }])).rejects.toThrow(/Only 2 bbl/);
+  });
+
+  it("fits suggestions against barrels left by both cart selections and earlier package turns", async () => {
+    const regular = await makeBuyer("Precision cart buyer");
+    const style = await ins("styles", { brewery_id: breweryId, name: "Precision cart style" });
+    const format = await ins("formats", { brewery_id: breweryId, name: "Precision cart package", basis: "packaged", package_type: "keg", bbl_per_unit: 2.0008 });
+    const packaged = async (name: string, pool: number) => {
+      const b = await beer(name, style.id);
+      const sku = await ins("skus", { brewery_id: breweryId, brand_id: b.brandId, format_id: format.id, name: `${name} package` });
+      await priceSku(breweryId, { saleChannelId, brandId: b.brandId, formatId: format.id, cents: 10000 });
+      return { ...b, caseId: sku.id, releases: await releasePool({ ...b, caseId: sku.id }, pool) };
+    };
+    const past = await packaged("Precision cart past", 10);
+    await submit(regular, [{ skuId: past.kegId, releaseId: past.releases.keg, qty: 2 }, { skuId: past.caseId, releaseId: past.releases.case, qty: 1 }]);
+    const next = await packaged("Precision cart next", 3);
+    // Half barrels spend the pool before the larger package's recursive turn.
+    const first = `00000000-0000-4000-8000-${next.batchId.slice(-11)}0`;
+    sql(`update public.releases set id = '${first}' where id = '${next.releases.keg}'`);
+    next.releases.keg = first;
+    const suggest = async (cart: { skuId: string; releaseId: string; qty: number }[] = []) =>
+      (await runCommand("portal_suggested_order", { cart }, regular) as { releaseId: string; skuId: string; qty: number }[]).filter(s => Object.values(next.releases).includes(s.releaseId));
+    expect(await suggest()).toMatchObject([{ releaseId: first, qty: 2 }]);
+    const held = [{ skuId: next.kegId, releaseId: first, qty: 2 }];
+    expect(await suggest(held)).toEqual([]);
+    const smaller = [{ ...held[0], qty: 1 }];
+    const offered = await suggest(smaller);
+    expect(offered).toMatchObject([{ releaseId: next.releases.case, qty: 1 }]);
+    await expect(submit(regular, [...smaller, ...offered])).resolves.toMatchObject({ order_id: expect.any(String) });
+  });
+
+  it("recovers at most the next tiny package, and none from an empty or oversold pool", () => {
+    expect(sql(`select private.release_packages_in(bbl, 0.000003) from (values (0::numeric), (-0.00001), (0.00001)) v(bbl)`, true)).toEqual(["0", "0", "4"]);
+    expect(sql(`select private.release_packages_in(2, v) from (values (2::numeric), (2.0004), (2.0005), (2.0008), (0.16666667)) u(v)`, true)).toEqual(["1", "1", "0", "0", "12"]);
+  });
+
   it("projects whole sixtels from a planned batch", async () => {
     const b = await sixtelBeer("Sixtel Stout", 0.5);
     const { data } = await salesCtx.db.from("projected_batch_packaging_units").select("units").eq("batch_id", b.batchId);
