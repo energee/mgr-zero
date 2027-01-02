@@ -24,6 +24,7 @@ vi.mock("@/lib/mgr/page-query", () => ({ runPageQuery: async (name: string) => a
 vi.mock("@/lib/commands/registry", async original => ({ ...await original<typeof RegistryModule>(), breweryToday: async () => "2026-12-24" }));
 
 const run = vi.hoisted(() => vi.fn());
+vi.mock("@/components/mgr/kept-entries", async original => ({ ...await original<object>(), useKeptChecked: () => true }));
 vi.mock("next/navigation", async original => ({ ...await original<object>(), useRouter: () => ({ push() {} }) }));
 vi.mock("@/lib/commands/use-command-form", async original => ({ ...await original<object>(), useCommandAction: () => ({ busy: false, blocked: false, pending: null, succeeded: null, error: null, run }) }));
 
@@ -44,10 +45,12 @@ beforeEach(() => {
   answers.get_brew_record = { records: [] };
 });
 
-const openTab = async (tab: string) => await BatchPage({ params: Promise.resolve({ id }), searchParams: Promise.resolve({ tab }) }) as ReactElement;
+const openTab = async (tab: string) => await BatchPage({ params: Promise.resolve({ id }), searchParams: Promise.resolve({ tab }) }) as ReactElement<{ children: ReactElement }>;
 
 it("draws both tabs of a planned batch with one component, so a tab switch keeps its state", async () => {
-  expect((await openTab("prep")).type).toBe((await openTab("brew-day")).type);
+  const [prep, brewDay] = [await openTab("prep"), await openTab("brew-day")];
+  expect(prep.type).toBe(brewDay.type);
+  expect(prep.props.children.type).toBe(brewDay.props.children.type);
 });
 
 it("marks a fixed salt dose when the recipe has no batch size", async () => {

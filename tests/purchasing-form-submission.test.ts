@@ -21,8 +21,9 @@ const harness = vi.hoisted(() => ({
 vi.mock("react", async original => ({
   ...await original<typeof React>(),
   useId: () => "purchase",
-  useMemo: (compute: () => unknown) => compute(),
+  // Entries kept in the tab are covered by tests/receive-draft.test.ts.
   useEffect: () => {},
+  useMemo: (compute: () => unknown) => compute(),
   useRef: () => ({ current: {} }), // the form stays on screen
   useSyncExternalStore: (_subscribe: unknown, read: () => unknown) => read(),
   useState: (initial: unknown) => {
@@ -33,6 +34,7 @@ vi.mock("react", async original => ({
     }];
   },
 }));
+vi.mock("@/components/mgr/kept-entries", () => ({ useKeptChecked: () => true }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: harness.push, refresh: harness.refresh }), useSearchParams: () => new URLSearchParams(harness.search) }));
 vi.mock("sonner", () => ({ toast: { error: harness.toastError } }));
 vi.mock("@/lib/brewery-provider", () => ({ useCommandContext: () => harness.context }));
@@ -339,6 +341,7 @@ describe("live purchase draft recovery", () => {
     });
     expect(renderToStaticMarkup(restored.view)).toContain("Restored the purchase order you had not saved.");
     const notice = restored.view.props.messages.props.children[0];
+    expect(notice.props.whileTyping).toBe(false);
     notice.props.onStartOver();
     remount();
     expect(draftForm(input).view.props.model).toMatchObject({ vendor: "", expected: "", lines: [{ materialId: "", qty: "", cost: "" }] });
@@ -411,6 +414,8 @@ describe("live purchase draft recovery", () => {
     const view = draftForm(input).view;
     expect(view.props.model.lines[0].qty).toBe("7");
     expect(renderToStaticMarkup(view)).toContain("could not be kept in this tab");
+    // It appears while someone types, so it must not scroll itself into view.
+    expect(view.props.messages.props.children[0].props.whileTyping).toBe(true);
   });
   it.each([0, 2])("leaves contract notes out when %i contracts apply", count => {
     const input = { ...props, contracts: Array.from({ length: count }, (_, index) => ({ ...props.contracts[0], id: `contract-${index}` })) };
