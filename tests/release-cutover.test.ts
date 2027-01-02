@@ -61,7 +61,7 @@ it.each([
     expect(readFileSync(trace, "utf8").trim().split("\n")).toEqual(expected);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
-it.each([false, true])("runs the CLI with fresh migration history=%s without git metadata", fresh => {
+it.each(["complete", "fresh", "prepare"])("runs the CLI with %s migration history without git metadata", mode => {
   const dir = mkdtempSync(join(tmpdir(), "cutover-cli-"));
   try {
     mkdirSync(join(dir, "supabase/migrations"), { recursive: true });
@@ -73,15 +73,38 @@ it.each([false, true])("runs the CLI with fresh migration history=%s without git
 pg.Client.prototype.connect = async function() {};
 pg.Client.prototype.end = async function() {};
 pg.Client.prototype.query = async function(sql) {
-  if (sql.includes("to_regclass")) return {rows:[{present:${!fresh}}]};
-  return {rows:[{version:"20270102040100"},{version:"20270102040200"}]};
+  if (sql.includes("to_regclass")) return {rows:[{present:${mode !== "fresh"}}]};
+  return {rows:${mode === "prepare" ? "[]" : '[{version:"20270102040100"},{version:"20270102040200"}]'}};
+};
+globalThis.fetch = async function(url) {
+  if (String(url).startsWith("https://api.supabase.com/")) return Response.json({db_schema:""});
+  return new Response("", {status:503});
 };`);
-    const result = spawnSync("bun", ["--preload", preload, resolve("scripts/release-cutover.ts")], {
-      cwd: dir, encoding: "utf8", env: { ...process.env, ...environment() },
+    const args = ["--preload", preload, resolve("scripts/release-cutover.ts")];
+    const env = { ...process.env, ...environment(), SUPABASE_ACCESS_TOKEN: "operator-test-token" };
+    const result = spawnSync("bun", mode === "prepare" ? [...args, "--prepare"] : args, {
+      cwd: dir, encoding: "utf8", env,
     });
-    if (fresh) expect(result.stderr).toContain("mismatched");
-    expect(result.status, result.stderr).toBe(fresh ? 1 : 0);
+    if (mode === "fresh") expect(result.stderr).toContain("owner bootstrap required");
+    expect(result.status, result.stderr).toBe(mode === "fresh" ? 1 : 0);
+    if (mode === "prepare") {
+      const proof = JSON.parse(result.stdout);
+      expect(proof.dataApiDisabled).toBe(true);
+      const verified = spawnSync("bun", args, {
+        cwd: dir, encoding: "utf8", env: { ...env, SUPABASE_ACCESS_TOKEN: "", MGR_RELEASE_CUTOVER: result.stdout.trim() },
+      });
+      expect(verified.status, verified.stderr).toBe(0);
+    }
   } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+it.each(["postgres://postgres:se#cret@db.example.supabase.co/postgres", "postgres://postgres:se/cret@db.example.supabase.co/postgres"])("does not print a malformed connection secret in CLI errors", secret => {
+  const result = spawnSync("bun", [resolve("scripts/release-cutover.ts")], {
+    encoding: "utf8", env: { ...process.env, ...environment(), POSTGRES_URL_NON_POOLING: secret },
+  });
+  expect(result.status).toBe(1);
+  expect(result.stderr).toContain("Invalid production database URL");
+  expect(result.stderr + result.stdout).not.toContain(secret);
+  expect(result.stderr + result.stdout).not.toMatch(/se#cret|se\/cret/);
 });
 it("operator check accepts only explicit disabled configuration", async () => {
   await expect(confirmDisabled("https://example.supabase.co", "operator-token", async () => Response.json({ db_schema: "" }))).resolves.toBeUndefined();

@@ -1,25 +1,26 @@
 import pg from "pg";
 import { readdirSync, readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
+import { postgresConnectionConfig } from "../lib/postgres-config";
 
 export const incompatibleVersions = ["20261231185110", "20261231185120", "20261231185121", "20261231185210", "20270101210301", "20270101210600", "20270102040100", "20270102040200"];
 const endingVersions = ["20270102040100", "20270102040200"];
 
 export function databaseConfig(env: Record<string, string | undefined>) {
-  const connection = new URL(env.POSTGRES_URL_NON_POOLING!);
-  const project = new URL(env.NEXT_PUBLIC_SUPABASE_URL!).hostname.split(".")[0];
+  const raw = env.POSTGRES_URL_NON_POOLING;
+  if (!raw || !URL.canParse(raw)) throw new Error("Invalid production database URL; no migrations pushed");
+  const connection = new URL(raw);
+  if (!["postgres:", "postgresql:"].includes(connection.protocol)) throw new Error("Invalid production database URL; no migrations pushed");
+  const origin = env.NEXT_PUBLIC_SUPABASE_URL;
+  if (!origin || !/^https:\/\/[a-z0-9]+\.supabase\.co$/.test(origin)) throw new Error("Use the canonical Supabase project URL");
+  const project = new URL(origin).hostname.split(".")[0];
   const username = decodeURIComponent(connection.username);
   if (connection.hostname !== `db.${project}.supabase.co` &&
       !(connection.hostname.endsWith(".pooler.supabase.com") && username === `postgres.${project}`)) {
     throw new Error("Migration database does not match the public Supabase project");
   }
   const target = `${connection.hostname}:${connection.port || "5432"}${connection.pathname}#${username}`;
-  const ca = env.MGR_RELEASE_DATABASE_CA;
-  if (ca) {
-    for (const key of ["ssl", "sslmode", "sslcert", "sslkey", "sslrootcert", "uselibpqcompat"]) connection.searchParams.delete(key);
-  }
-  return { target, connectionString: connection.toString(), connectionTimeoutMillis: 10000,
-    ...(ca ? { ssl: { ca, rejectUnauthorized: true } } : {}) };
+  return { target, ...postgresConnectionConfig(connection, env.MGR_RELEASE_DATABASE_CA), connectionTimeoutMillis: 10000 };
 }
 
 export function migrationManifest() {
@@ -60,8 +61,8 @@ export async function verifyCutover(pending: string[], digest: string, env: Reco
 }
 
 export async function confirmDisabled(origin: string, token: string, request = fetch) {
-  const url = new URL(origin);
   if (!/^https:\/\/[a-z0-9]+\.supabase\.co$/.test(origin)) throw new Error("Use the canonical Supabase project URL");
+  const url = new URL(origin);
   const ref = url.hostname.split(".")[0];
   const response = await request(`https://api.supabase.com/v1/projects/${ref}/postgrest`, {
     headers: { Authorization: `Bearer ${token}` }, redirect: "error", signal: AbortSignal.timeout(10000),
@@ -75,9 +76,8 @@ if (import.meta.main) {
   try {
     await db.connect();
     const history = await db.query<{ present: boolean }>("select to_regclass('supabase_migrations.schema_migrations') is not null as present");
-    const applied = history.rows[0].present
-      ? (await db.query<{ version: string }>("select version from supabase_migrations.schema_migrations")).rows.map(row => row.version)
-      : [];
+    if (!history.rows[0].present) throw new Error("Migration history missing; owner bootstrap required before automated deployment");
+    const applied = (await db.query<{ version: string }>("select version from supabase_migrations.schema_migrations")).rows.map(row => row.version);
     const manifest = migrationManifest();
     if (requiresCutover(applied, manifest.versions)) {
       const pending = manifest.versions.filter(version => !applied.includes(version));
