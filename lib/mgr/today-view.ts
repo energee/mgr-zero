@@ -3,7 +3,7 @@ import type { EmptyState } from "./empty-state";
 import type { TodayItem } from "@/lib/commands/today";
 import type { WorkflowDecision } from "./workflow";
 import type { TaproomTodayRow } from "@/lib/mgr/taproom-today";
-import { breweryDate, formatDateTime, formatMonthDay, formatTimeOfDay } from "@/lib/date-format";
+import { breweryDate, formatDate, formatDateTime, formatTimeOfDay } from "@/lib/date-format";
 import { money } from "@/lib/mgr/money";
 import { hasAnyRole } from "@/lib/mgr/roles";
 
@@ -15,14 +15,14 @@ export type TodayRowView = {
   title: string;
   /** The order this row is about, live only: tapping the row opens it in the order sheet (lib/mgr/order-sheet.ts). */
   orderId?: string;
-  /** The customer the record is for, drawn in its own column (#1512). */
+  /** The customer or destination taproom the record is for, drawn in its own column (#1512). */
   customer?: string;
   supplier?: string;
   /** Where the record stands (TODAY_STATE), drawn as the State column's badge. */
   state?: string;
   /** Past its due day or time: an Overdue badge beside the state, not words in the detail. */
   overdue?: boolean;
-  /** An order's requested ship day, "Oct 8", drawn as the Ships column; from dueAt, so the detail need not repeat it. */
+  /** An order's requested ship day, drawn as the Ships column; from dueAt, so the detail need not repeat it. */
   ships?: string;
   /** An order's amount before tax, "$240.50", drawn as the Amount column. */
   amount?: string;
@@ -235,7 +235,7 @@ function todayRows(s: TodaySnapshot): TodayViewModel {
       const pastDay = Boolean(it.dueAt && !timed && pastDueDay(it.dueAt, s.timeZone!, today!));
       const overdue = pastDay || Boolean(timed && pastDueTime(timed, now));
       const order = it.subjectType === "order";
-      const ships = order && it.dueAt ? formatMonthDay(breweryDate(s.timeZone!, new Date(it.dueAt))) : undefined;
+      const ships = order && it.dueAt ? formatDate(it.dueAt, s.timeZone) : undefined;
       const said = withoutState(it.detail, TODAY_STATE[it.reason]);
       const detail = [
         ...said.filter((part) => !(ships && part.startsWith("ships "))),

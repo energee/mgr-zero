@@ -26,6 +26,12 @@ export type LocationSnapshot = {
   backHref?: string;
 };
 
+/** Whether saving these uses stops every buyer from ordering: portal orders ship from here, which needs Warehouse,
+ *  and the edit takes it away. False when Warehouse was already gone, which Settings reports. */
+export function stopsPortalOrders(shipsPortalOrders: boolean, saved: LocationUse[], chosen: LocationUse[]): boolean {
+  return shipsPortalOrders && saved.includes("warehouse") && !chosen.includes("warehouse");
+}
+
 export function toLocationViewProps({
   location,
   timezone,

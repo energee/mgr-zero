@@ -144,7 +144,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `query` · admin, sales
 
-A brand's recipe cost per barrel from its last brewed (else newest) recipe version, naming any ingredient with no price yet and any costed at a typed price because it has no receipt cost
+A brand's recipe cost per barrel from its last brewed (else newest) recipe version, including the newest version of the base recipe it starts from, naming any ingredient with no price yet and any costed at a typed price because it has no receipt cost
 
 | Field | Type | Required |
 | --- | --- | --- |
@@ -377,6 +377,7 @@ Assign a brand to a price group, or clear its assignment without editing other c
 | --- | --- | --- |
 | `brandId` | uuid | yes |
 | `priceGroupId` | uuid or null | yes |
+| `expected` | object | no |
 
 ```bash
 curl -X POST "$MGR_URL/api/command" \
@@ -415,6 +416,7 @@ Reassign a customer's sale channel without changing account details; the channel
 | --- | --- | --- |
 | `customerId` | uuid | yes |
 | `saleChannelId` | uuid | yes |
+| `expected` | object | no |
 
 ```bash
 curl -X POST "$MGR_URL/api/command" \
@@ -531,7 +533,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `command` · admin, sales
 
-Create or edit a brand: name, style (added to the brewery's styles when new), ABV, and optional description, category, price group, hops, and an alias (an informal name shown under the brand name on order screens and in the portal). Omit priceGroupId to keep its assignment, null to clear; only Admin or Pricing Manager may change it. Other fields are replaced, so omit the alias to clear it
+Create or edit a brand: name, style (added to the brewery's styles when new), ABV, and optional description, category, price group, hops, and an alias (an informal name shown under the brand name on order screens and in the portal). Omit priceGroupId to keep its assignment, null to clear; only Admin or Pricing Manager may change it. Other fields are replaced, so omit the alias to clear it. A new name also renames the brand's SKUs, except one given its own name
 
 | Field | Type | Required |
 | --- | --- | --- |

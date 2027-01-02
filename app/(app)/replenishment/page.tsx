@@ -5,7 +5,7 @@ import { requirePagePermission, runPageQuery as runCommand } from "@/lib/mgr/pag
 import "@/lib/commands/all";
 import { ReplenishForm } from "./replenish-form";
 import { navTitle } from "@/lib/mgr/nav";
-import type { ReplenishmentSuggestion, ReplenishmentViewModel } from "@/lib/mgr/replenishment-view";
+import type { ReplenishmentStock, ReplenishmentSuggestion, ReplenishmentViewModel } from "@/lib/mgr/replenishment-view";
 import { workHrefsFor } from "@/components/mgr/work-tabs";
 
 export const metadata = { title: navTitle("/replenishment") };
@@ -29,7 +29,7 @@ export default async function ReplenishmentPage({ searchParams }: { searchParams
     const toLocationId = taprooms.find((t) => t.id === location)?.id ?? taprooms[0]?.id;
     const [allocations, suggestions] = toLocationId ? await Promise.all([
       runCommand("list_standing_allocations", { locationId: toLocationId }, ctx) as Promise<{ id: string; sku_id: string; qty: number; skus: { name: string } | null }[]>,
-      runCommand("replenishment_suggestions", { locationId: toLocationId }, ctx) as Promise<ReplenishmentSuggestion[]>,
+      runCommand("replenishment_suggestions", { locationId: toLocationId }, ctx) as Promise<(ReplenishmentSuggestion & ReplenishmentStock)[]>,
     ]) : [[], []];
     return { taprooms, toLocationId, allocations, suggestions };
   };
@@ -53,7 +53,8 @@ export default async function ReplenishmentPage({ searchParams }: { searchParams
     // The form starts on the first source: a warehouse before another taproom.
     sources: locationRows.filter(l => l.id !== toLocationId)
       .sort((a, b) => Number(b.uses.includes("warehouse")) - Number(a.uses.includes("warehouse"))).map(l => ({ id: l.id, name: l.name })),
-    suggestions,
+    suggestions: suggestions.map(({ skuId, sku, par, onHand, onOrder, suggested }) => ({ skuId, sku, par, onHand, onOrder, suggested })),
+    stock: suggestions.map(({ skuId, available, elsewhere }) => ({ skuId, available, elsewhere })),
     allocations: allocations.map(a => ({ id: a.id, skuId: a.sku_id, sku: a.skus?.name ?? a.sku_id, qty: Number(a.qty) })),
     shortfalls: shortfalls.map(shortfall => {
       const item = skus.find(s => s.id === shortfall.skuId);

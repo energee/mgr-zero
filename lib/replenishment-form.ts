@@ -1,7 +1,10 @@
 // lib/replenishment-form.ts — the pure rules behind the Replenishment page's
 // forms: what Set taproom par / Set standing allocation and Create
-// replenishment order still need, and which order lines are sent.
+// replenishment order still need, which order lines are sent, and what they
+// would leave short.
+import { lineShortage } from "@/lib/mgr/confirm-order-view";
 import { hasAtMostTwoDecimals, numberNotationError } from "@/lib/mgr/quantity-input";
+import type { ReplenishmentStock } from "@/lib/mgr/replenishment-view";
 import { submitReason } from "@/lib/mgr/submit-reason";
 
 /** Matches the quantity columns' numeric(12,2) range, without banning the
@@ -40,4 +43,31 @@ export function replenishmentLines(suggestions: readonly { skuId: string }[], qt
   return suggestions
     .filter((s) => Number(qtys[s.skuId] ?? 0) > 0)
     .map((s) => ({ skuId: s.skuId, qty: Number(qtys[s.skuId]) }));
+}
+
+/** What the order would leave short, or null. It names each beer the source holds less of than its line
+ *  (`atSource`), then each other beer that would be promised beyond what is available. Only a warning:
+ *  an order may be placed ahead of a packaging run. */
+export function replenishmentShortage(
+  lines: ReturnType<typeof replenishmentLines>,
+  suggestions: readonly { skuId: string; sku: string }[],
+  stock: ReplenishmentStock[] | undefined,
+  source: { id: string; name: string } | undefined,
+): { atSource: boolean; note: string } | null {
+  if (!stock || !source) return null;
+  const short: string[] = [], oversold: string[] = [];
+  for (const { skuId, qty } of lines) {
+    const name = suggestions.find(s => s.skuId === skuId)?.sku ?? skuId;
+    const held = stock.find(row => row.skuId === skuId);
+    // No entry means the source has none.
+    const there = held?.elsewhere.find(row => row.locationId === source.id)?.qty ?? 0;
+    const over = lineShortage(qty, there, held?.available);
+    if (over.short) short.push(`${name} (${there} there)`);
+    else if (over.oversold) oversold.push(name);
+  }
+  const note = [
+    ...(short.length ? [`Short at ${source.name}: ${short.join(", ")}.`] : []),
+    ...(oversold.length ? [`This promises more than is available for ${oversold.join(", ")}.`] : []),
+  ].join(" ");
+  return note ? { atSource: short.length > 0, note } : null;
 }

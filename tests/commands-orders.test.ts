@@ -1,6 +1,6 @@
 // tests/commands-orders.test.ts — registry wiring for order commands: roles, validation, rpc passthrough.
 import { describe, it, expect, beforeAll } from "vitest";
-import { allowFractionalOrders, orderLineBaseline, admin, ins, makeBrewery, makeStaffCtx, seedCatalog, seedLocation, seedCustomer, priceSku, sql } from "./helpers"
+import { allowFractionalOrders, orderLineBaseline, admin, closePgSessions, ins, makeBrewery, makeStaffCtx, pgSession, seedCatalog, seedLocation, seedCustomer, priceSku, sql, staffSession } from "./helpers";
 import { runCommand } from "../lib/commands/registry";
 import "../lib/commands/all";
 import { toConfirmOrderViewProps, type ConfirmOrderSnapshot } from "../lib/mgr/confirm-order-view";
@@ -417,6 +417,51 @@ describe("taproom pars", () => {
     return rows;
   }
 
+  it("refuses stale par changes and creation but replays a completed save without restoring it (#2931)", async () => {
+    const tap = await seedLocation(b.id, { name: "Cove", uses: ["taproom"] });
+    const { skuId } = await seedCatalog(b.id, { product: "Cove", sku: "Cove case" });
+    const input = { locationId: tap.id, skuId, parQty: 2 };
+    const execution = { requestId: crypto.randomUUID(), correlationId: crypto.randomUUID() };
+    const original = await runCommand("set_taproom_par", input, adminCtx, execution);
+    await runCommand("set_taproom_par", { ...input, parQty: 3 }, adminCtx);
+    await runCommand("update_sku", { skuId, active: false }, adminCtx);
+    expect(await runCommand("set_taproom_par", input, adminCtx, execution)).toEqual(original);
+    for (const parQty of [0, 5]) {
+      await expect(runCommand("set_taproom_par", { ...input, parQty }, adminCtx)).rejects.toThrow(/switched off.*refresh/i);
+    }
+    const other = await seedLocation(b.id, { name: "Bay", uses: ["taproom"] });
+    await expect(runCommand("set_taproom_par", { ...input, locationId: other.id }, adminCtx)).rejects.toThrow(/switched off.*refresh/i);
+    await runCommand("update_sku", { skuId, active: true }, adminCtx);
+    expect(await runCommand("replenishment_suggestions", { locationId: tap.id }, adminCtx)).toMatchObject([{ skuId, par: 3 }]);
+    expect(await runCommand("replenishment_suggestions", { locationId: other.id }, adminCtx)).toEqual([]);
+  });
+
+  it.each(["save", "switch"] as const)("serializes concurrent par and package changes with %s first (#2931)", async first => {
+    const tap = await seedLocation(b.id, { name: `Race ${first}`, uses: ["taproom"] });
+    const { skuId } = await seedCatalog(b.id, { product: `Race ${first}`, sku: `Race ${first} case` });
+    await runCommand("set_taproom_par", { locationId: tap.id, skuId, parQty: 3 }, adminCtx);
+    const save = { text: "select set_taproom_par($1,$2,$3,5,$4)", values: [b.id, tap.id, skuId, crypto.randomUUID()] };
+    const retire = { text: "select update_sku($1,$2,false,null,$3,p_keep_upc => true)", values: [b.id, skuId, crypto.randomUUID()] };
+    try {
+      const winner = await staffSession(adminCtx.userId);
+      const waiter = await staffSession(adminCtx.userId);
+      const observer = await pgSession();
+      await winner.query(first === "save" ? save : retire);
+      const pid = (await waiter.query("select pg_backend_pid() as pid")).rows[0].pid;
+      const pending = waiter.query(first === "save" ? retire : save).then(() => null, (error: Error) => error);
+      await expect.poll(async () => (await observer.query("select cardinality(pg_blocking_pids($1)) > 0 as blocked", [pid])).rows[0].blocked).toBe(true);
+      await winner.query("commit");
+      const error = await pending;
+      if (first === "save") expect(error).toBeNull();
+      else expect(error?.message).toMatch(/switched off/i);
+      await waiter.query(error ? "rollback" : "commit");
+    } finally {
+      await closePgSessions();
+    }
+    await runCommand("update_sku", { skuId, active: true }, adminCtx);
+    expect(await runCommand("replenishment_suggestions", { locationId: tap.id }, adminCtx)).toMatchObject([{ skuId, par: first === "save" ? 5 : 3 }]);
+  });
+
   it("par 0 removes the replenishment target (#472)", async () => {
     const tap = await seedLocation(b.id, { name: "Tap par", uses: ["taproom"] });
     await runCommand("set_taproom_par", { locationId: tap.id, skuId, parQty: 4 }, adminCtx);
@@ -424,6 +469,23 @@ describe("taproom pars", () => {
     expect(before.map(s => [s.skuId, s.par])).toEqual([[skuId, 4]]);
     await runCommand("set_taproom_par", { locationId: tap.id, skuId, parQty: 0 }, adminCtx);
     expect(await runCommand("replenishment_suggestions", { locationId: tap.id }, adminCtx)).toEqual([]);
+  });
+
+  it("says what the other locations hold of each par beer, and what is still available (#2792)", async () => {
+    const tap = await seedLocation(b.id, { name: "Tap sources", uses: ["taproom"] });
+    const main = await seedLocation(b.id, { name: "Source warehouse" });
+    const shed = await seedLocation(b.id, { name: "Source shed", uses: ["storage"] });
+    const { skuId: beer } = await seedCatalog(b.id, { product: "Sourced beer" });
+    const { skuId: none } = await seedCatalog(b.id, { product: "Unbrewed beer" });
+    for (const [at, qty] of [[main, 9], [shed, 2], [tap, 1]] as const) await ins("inventory_movements", {
+      brewery_id: b.id, sku_id: beer, location_id: at.id, bin_id: at.binId, qty, type: "opening_balance", created_by: adminCtx.userId });
+    for (const sku of [beer, none]) await runCommand("set_taproom_par", { locationId: tap.id, skuId: sku, parQty: 4 }, adminCtx);
+    await runCommand("create_replenishment_order", { fromLocationId: main.id, toLocationId: tap.id, lines: [{ skuId: beer, qty: 5 }] }, adminCtx);
+    const rows = await runCommand("replenishment_suggestions", { locationId: tap.id }, adminCtx) as { skuId: string; onHand: number; available: number; elsewhere: { locationId: string; qty: number }[] }[];
+    const row = rows.find(r => r.skuId === beer)!;
+    expect(row).toMatchObject({ onHand: 1, available: 7 });
+    expect(row.elsewhere.toSorted((x, y) => y.qty - x.qty)).toEqual([{ locationId: main.id, qty: 9 }, { locationId: shed.id, qty: 2 }]);
+    expect(rows.find(r => r.skuId === none)).toMatchObject({ onHand: 0, available: 0, elsewhere: [] });
   });
 
   it("does not suggest a switched-off package, and suggests it again with the same par when it is switched on (#2878)", async () => {
@@ -480,6 +542,37 @@ describe("taproom pars", () => {
     await runCommand("confirm_delivery", { deliveryId: stop!.id, signedBy: "Sam" }, adminCtx);
     await runCommand("receive_stock_transfer", { transferId, lines: [{ lineId: line.id, qty: 4 }] }, adminCtx);
     await check(4, 1, 5);
+  });
+
+  it("does not offer the source's beer again while a transfer is taking it away (#2792)", async () => {
+    const source = await seedLocation(b.id, { name: "Truck source" });
+    const tap = await seedLocation(b.id, { name: "Truck taproom", uses: ["taproom"] });
+    const other = await seedLocation(b.id, { name: "Truck annex", uses: ["taproom"] });
+    const { skuId } = await seedCatalog(b.id, { product: "Truck Lager" });
+    await runCommand("record_movement", { skuId, locationId: source.id, binId: source.binId, qty: 9, type: "opening_balance" }, adminCtx);
+    await runCommand("set_taproom_par", { locationId: tap.id, skuId, parQty: 10 }, adminCtx);
+    const transfer = async (to: typeof tap, qty: number) => {
+      const { transferId } = await runCommand("create_stock_transfer", { fromLocationId: source.id, toLocationId: to.id, lines: [{ skuId, qty, fromBinId: source.binId, toBinId: to.binId }] }, adminCtx) as { transferId: string };
+      const { lines } = await runCommand("get_stock_transfer", { transferId }, adminCtx) as { lines: { id: string }[] };
+      return { transferId, lineId: lines[0].id };
+    };
+    const check = async (onHand: number, onOrder: number, atSource: number) => {
+      const [row] = await runCommand("replenishment_suggestions", { locationId: tap.id }, adminCtx) as { onHand: number; onOrder: number; elsewhere: { locationId: string; qty: number }[] }[];
+      expect(row).toMatchObject({ onHand, onOrder });
+      expect(row.elsewhere.find(place => place.locationId === source.id)?.qty).toBe(atSource);
+    };
+    const here = await transfer(tap, 6);
+    await check(0, 6, 3);
+    // Beer on its way to another taproom is not here, and not at the source either.
+    const there = await transfer(other, 2);
+    await check(0, 6, 1);
+    await runCommand("record_stock_transfer_pick", { transferId: here.transferId, picks: [{ lineId: here.lineId, qty: 4 }] }, adminCtx);
+    await check(0, 4, 3);
+    await runCommand("cancel_stock_transfer", { transferId: there.transferId, reason: "Duplicate" }, adminCtx);
+    await check(0, 4, 5);
+    // Receiving takes it out of the source's stock, so it comes off once, not twice.
+    await runCommand("receive_stock_transfer", { transferId: here.transferId, lines: [{ lineId: here.lineId, qty: 4 }] }, adminCtx);
+    await check(4, 0, 5);
   });
 
   it("counts only receivable beer when the pick exceeds one request and omits another", async () => {
@@ -625,6 +718,20 @@ describe("standing taproom allocations", () => {
     expect(released.status).toBe("released");
     const listAfterRelease = await runCommand("list_standing_allocations", { locationId: tapId }, adminCtx) as unknown[];
     expect(listAfterRelease.length).toBe(0);
+  });
+
+  it("keeps a standing hold visible after switch-off and allows release and a deliberate new hold (#2926)", async () => {
+    const tap = await seedLocation(b.id, { name: "Jetty", uses: ["taproom"] });
+    const { skuId } = await seedCatalog(b.id, { product: "Jetty", sku: "Jetty case" });
+    const input = { locationId: tap.id, skuId, qty: 2 };
+    const list = () => runCommand("list_standing_allocations", { locationId: tap.id }, adminCtx);
+    const hold = await runCommand("set_standing_allocation", input, adminCtx) as { allocation_id: string };
+    await runCommand("update_sku", { skuId, active: false }, adminCtx);
+    expect(await list()).toMatchObject([{ id: hold.allocation_id, qty: 2 }]);
+    await runCommand("release_allocation", { allocationId: hold.allocation_id }, adminCtx);
+    expect(await list()).toEqual([]);
+    expect(await runCommand("set_standing_allocation", input, adminCtx)).toMatchObject({ status: "open", warnings: [{ sku_id: skuId, atp: -2 }] });
+    expect(await list()).toMatchObject([{ sku_id: skuId, qty: 2 }]);
   });
 
   it("brewer role cannot set standing allocations", async () => {

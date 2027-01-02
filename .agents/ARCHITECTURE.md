@@ -10,7 +10,7 @@ never copy it into a second place.
 | --- | --- |
 | `supabase/migrations/*.sql` | Schema, RLS policies, triggers, grants and the command-request ledger. The only source of truth for data rules. A committed file is immutable (`AGENTS.md` Authority). Application roles have read-only table access; private helpers are not executable by them. |
 | `lib/commands/registry.ts` | `defineCommand` / `defineQuery`, `Ctx`, role checks, the limit on `ctx.agent`, `CommandError`. Every domain operation the app performs is registered here. `rpcError` maps each database error code once, to fixed words; the database's text is never shown. A command that saved something before a deadlock reports an uncertain outcome (`DeadlockError`). |
-| `lib/commands/<area>.ts` | Business logic per area. Handlers read through the RLS-bound `ctx.db`; writes call one RPC and forward `CommandExecution.requestId`. `catalog.ts` also owns sale channels, price groups, locations and bins; `inventory.ts` owns the movement ledger at bin grain, including the warehouse bin count (`record_bin_count`; `private.assert_beer_countable` refuses beer that unfinished paperwork would post again); `customers.ts` owns channel prices and the portal fulfillment source; `orders.ts` owns allocations, shipping, invoices, credit memos and replenishment. `portal.ts` holds every brewery-scoped command a `customer` may call. |
+| `lib/commands/<area>.ts` | Business logic per area. Handlers read through the RLS-bound `ctx.db`; writes call one RPC and forward `CommandExecution.requestId`. `catalog.ts` also owns sale channels, price groups, locations and bins; `inventory.ts` owns the movement ledger at bin grain, including the warehouse bin count (`record_bin_count`; `private.beer_count_block` says why unfinished paperwork keeps a beer from being counted, for the save and for the Count sheet); `customers.ts` owns channel prices and the portal fulfillment source; `orders.ts` owns allocations, shipping, invoices, credit memos and replenishment. `portal.ts` holds every brewery-scoped command a `customer` may call. |
 | `lib/agent/mcp-tools.ts`, `app/api/mcp/route.ts` | The MCP tools outside agents get. They hold no business logic: reads go through `runCommand`, and writes become proposals. |
 | `lib/agent/operations.ts` | What a model can find and describe. MCP and Ask MGR (`lib/chat/agent.ts`) share it, and `agentHidden` keeps an operation from both. |
 | `lib/commands/agent-proposals.ts` | A person's side of an agent's proposal. `isProposable` is checked when proposing and again at approval, because a token can call `create_agent_proposal` directly. Approving runs the stored command on the person's session, in the brewery it was proposed for. |
@@ -135,7 +135,9 @@ Start at the route. A page reads authorized data and hands it to the form. The f
 owns input state, submission, navigation and recovery; a saved draft survives a
 failed send (`app/(app)/purchase-orders/new-po-form.tsx`). Entries that must also
 survive a reload build on `lib/mgr/order-draft.ts` or `lib/mgr/ship-draft.ts` and
-`components/mgr/draft-notice.tsx`. The view renders the
+`components/mgr/draft-notice.tsx`. If the form compares them with what the page
+read, wrap it in `components/mgr/kept-entries.tsx`: after Back the page can be an
+old copy, so the wrapper reads it again before the form restores. The view renders the
 actual options, values and actions. Put calculations shared between callers in the
 domain model, and stock changes in transactional commands. Test the result or
 failure at its owner, with small typed inputs, not a parallel UI.

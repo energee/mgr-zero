@@ -1,16 +1,9 @@
 // The Slack bot answers "how do I…" by picking a guide heading and reading that
 // section. Built from the real guides, so a renamed or emptied section fails here.
-import { readFileSync } from "node:fs";
-import { remarkHeading } from "fumadocs-core/mdx-plugins/remark-heading";
-import { structure } from "fumadocs-core/mdx-plugins/remark-structure";
 import { describe, expect, it, vi } from "vitest";
 import { readGuide } from "@/lib/agent/guide";
 
-vi.mock("@/lib/source", () => {
-  const pages = Object.fromEntries(["staff-guide", "how-mgr-works"].map(slug =>
-    [slug, { data: { structuredData: structure(readFileSync(`content/docs/${slug}.mdx`, "utf8"), [remarkHeading]) } }]));
-  return { source: { getPage: ([slug]: string[]) => pages[slug] } };
-});
+vi.mock("@/lib/source", () => import("./guide-source"));
 
 describe("Slack guide sections", () => {
   it("lists headings without their text, so one can be picked", async () => {

@@ -14,12 +14,20 @@ import { LocationsView } from "../components/mgr/views/locations";
 import { LOC_TAPROOM, LOC_WAREHOUSE } from "./fixtures/demo";
 import { binCold, locationBinsTaproom, locationTaproom, locationsList } from "./fixtures/locations";
 import { toBinViewProps } from "../lib/mgr/bin-view";
-import { toLocationViewProps } from "../lib/mgr/location-view";
+import { stopsPortalOrders, toLocationViewProps } from "../lib/mgr/location-view";
 import { moveStockReason, toLocationBinsViewProps } from "../lib/mgr/location-bins-view";
 import { toLocationsViewProps } from "../lib/mgr/locations-view";
 
 const htmlOf = (node: ReactNode) => renderToStaticMarkup(createElement("div", null, node));
 const BINS_NOTE = "Bins are the rooms and racks inside a location where stock sits. Every new location starts with Cold, Dry and Walk-in. Admin and Warehouse add, rename or remove bins on the location page.";
+
+it("warns only when Warehouse is being taken off the location portal orders ship from (#2748)", () => {
+  expect(stopsPortalOrders(true, ["warehouse", "storage"], ["storage"])).toBe(true);
+  expect(stopsPortalOrders(true, ["warehouse", "storage"], ["warehouse"])).toBe(false);
+  expect(stopsPortalOrders(false, ["warehouse", "storage"], ["storage"])).toBe(false);
+  // Already gone: Settings says to choose a warehouse, so this form does not repeat it.
+  expect(stopsPortalOrders(true, ["storage"], ["storage", "taproom"])).toBe(false);
+});
 
 describe("Locations list", () => {
   it("maps list_locations through every use, with optional units / taps / bins copy", () => {

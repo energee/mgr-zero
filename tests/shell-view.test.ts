@@ -584,7 +584,7 @@ describe("Entry views", () => {
   it("an expired staff session opens the sign-in form, says so, and keeps the return target", async () => {
     vi.doMock("@/lib/auth/request-context", () => ({ getRequestAuthContext: () => ({ getIdentity: async () => null }) }));
     vi.doMock("@/lib/auth/invite", () => ({ signInDestination: vi.fn() }));
-    vi.doMock("@/app/(auth)/actions", () => ({ login: vi.fn(), emailLogin: vi.fn() }));
+    vi.doMock("@/app/(auth)/actions", () => ({ login: vi.fn() }));
     const { default: LoginPage } = await import("../app/(auth)/login/page");
     const html = htmlOf(await LoginPage({ searchParams: Promise.resolve({ error: "expired", next: "/orders" }) }));
     expect(h1s(html)).toEqual(["Brewery staff sign in"]);

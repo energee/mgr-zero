@@ -4,7 +4,7 @@ import type { CommandContextExpectation } from "./registry";
 
 export type QueryScope = CommandContextExpectation & { roles?: readonly string[] };
 // Only registered reads belong here. Never cache/retry a mutation as a query.
-type CachedQuery = "list_orders" | "list_customers" | "list_locations" | "list_skus" | "get_atp" | "get_brewery" | "get_packaging_material_plan" | "get_cola_image" | "suggest_material_category" | "find_similar_names";
+type CachedQuery = "list_orders" | "list_customers" | "list_locations" | "list_skus" | "get_atp" | "get_brewery" | "get_bin_count_blocks" | "get_packaging_material_plan" | "get_cola_image" | "suggest_material_category" | "find_similar_names";
 
 /** A throwOnError rule: a read refused with one of these statuses replaces its page with the error screen. */
 const refusedWith = (statuses: number[]) => (error: Error) => error instanceof CommandResponseError && statuses.includes(error.status);
@@ -26,6 +26,8 @@ export function commandQueryOptions<T = unknown>(scope: QueryScope, name: Cached
   return queryOptions({
     // A failed suggestion shows none (docs/plans/jev-suggestions.md); asking again would only add a model call.
     ...(name === "suggest_material_category" ? { retry: false } : {}),
+    // The Count sheet shows this error itself: the error page would drop every count already typed.
+    ...(name === "get_bin_count_blocks" ? { throwOnError: false } : {}),
     // Stock moving during the read answers 409. The order forms show the count only as information, so they stay up
     // with the last one.
     ...(name === "get_atp" ? { throwOnError: refusedWith([401, 403]) } : {}),

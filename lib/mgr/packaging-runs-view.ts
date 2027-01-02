@@ -84,11 +84,15 @@ export function packageUnit(format: { package_type: string | null; units_per_cas
   return format?.units_per_case ? "case" : "each";
 }
 
+export function packageQuantity(qty: number, unit: PackagedOutput["unit"]) {
+  return `${qty} ${UNIT_WORDS[unit][qty === 1 ? 0 : 1]}`;
+}
+
 /** "1 case · 6 kegs": cases, then kegs, then loose units; a recorded zero is still stated. */
 export function outputWords(outputs: Pick<PackagedOutput, "unit" | "qty">[]) {
   if (outputs.length === 0) return undefined;
   return [...outputs].sort((a, b) => UNIT_ORDER.indexOf(a.unit) - UNIT_ORDER.indexOf(b.unit))
-    .map(output => `${output.qty} ${UNIT_WORDS[output.unit][output.qty === 1 ? 0 : 1]}`).join(" · ");
+    .map(output => packageQuantity(output.qty, output.unit)).join(" · ");
 }
 
 function kegPercent(outputs: PackagedOutput[]) {

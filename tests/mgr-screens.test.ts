@@ -889,7 +889,7 @@ describe("Product views and shared controls", () => {
     const staff = markup(createElement(EntryView, { model: portalStaffOnly }));
     expect(staff).toContain("Back to Today");
     expect(staff).not.toContain("Create brewery");
-    const invite = markup(createElement(EntryView, { model: toAcceptInviteViewProps("Demo Brewing", ["warehouse"]) }));
+    const invite = markup(createElement(EntryView, { model: toAcceptInviteViewProps("Demo Brewing", ["warehouse"], "sam@example.com") }));
     expect(invite).toMatch(/name/i);
     const question = markup(createElement(ComposerConversationView, { messages: [
       { id: "question", role: "assistant", content: "Which SKU or package?" },

@@ -3,6 +3,7 @@
 // brewery never loses its last admin; nobody removes themselves; only admins
 // write; the Auth user survives a revoke (re-invite is the compensation). A
 // new-account invitee stays invited until first sign-in, and only they can be resent.
+import { readdirSync, readFileSync } from "node:fs";
 import { beforeAll, describe, expect, it } from "vitest";
 import { admin, makeBrewery, makeStaff, makeStaffCtx, sql } from "./helpers";
 import { runCommand, type StaffRole } from "@/lib/commands/registry";
@@ -47,6 +48,19 @@ describe("team", () => {
       expect((await admin.auth.admin.updateUserById(member.id, { user_metadata: { full_name: fullName } })).error).toBeNull();
       expect((await roster()).find((row) => row.userId === member.id)).toMatchObject({ name: member.email, email: member.email });
     }
+  });
+
+  it("copies the name people typed before it was saved where the labels read it (#2695)", async () => {
+    const members = await Promise.all([1, 2, 3].map(() => makeStaff(b.id, "warehouse")));
+    const names = [{ name: " Casey Miller " }, { name: "Old name", full_name: "Kept name" }, {}];
+    for (const [i, user_metadata] of names.entries()) expect((await admin.auth.admin.updateUserById(members[i].id, { user_metadata })).error).toBeNull();
+    // Found by name: landing re-dates a migration's timestamp.
+    const migration = readdirSync("supabase/migrations").find(file => file.endsWith("_invited_person_name.sql"));
+    sql(readFileSync(`supabase/migrations/${migration}`, "utf8"));
+    const rows = await roster();
+    expect(members.map(member => rows.find(row => row.userId === member.id)?.name)).toEqual([
+      `Casey Miller <${members[0].email}>`, `Kept name <${members[1].email}>`, members[2].email,
+    ]);
   });
 
   it("does not expose another brewery's names or let profile metadata authorize roster access", async () => {

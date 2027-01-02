@@ -7,6 +7,7 @@ import { runCommand } from "@/lib/commands/registry";
 import type { ReturnSource } from "@/lib/commands/orders";
 import type { Json } from "@/lib/supabase/database.generated";
 import "@/lib/commands/all";
+import { docNo } from "@/lib/mgr/doc-no";
 import { admin, allowFractionalOrders, asUser, ins, makeBrewery, makeCustomerUser, makeStaffCtx, priceSku, seedCatalog, seedCustomer, seedLocation } from "./helpers";
 
 describe("remaining invoice return sources (#2811)", () => {
@@ -490,8 +491,10 @@ describe("keg deposit refund credit memo", () => {
     const result = await runCommand("return_shipment", input, f.adminCtx, { requestId, correlationId: requestId });
     expect(await runCommand("return_shipment", input, f.adminCtx, { requestId, correlationId: requestId })).toEqual(result);
     expect((await admin.from("keg_customer_balances").select("qty").eq("customer_id", f.customer.customerId)).data).toEqual([{ qty: 1 }]);
-    expect((await admin.from("keg_events").select("qty,bin_id").eq("customer_id", f.customer.customerId).eq("reason", "returned")).data)
-      .toEqual([{ qty: 1, bin_id: f.source.binId }]);
+    // The history names the credit memo by its number, not its database id (#2814).
+    const memo = (await admin.from("invoices").select("invoice_no").eq("id", (result as { credit_memo_id: string }).credit_memo_id).single().throwOnError()).data!;
+    expect((await admin.from("keg_events").select("qty,bin_id,note").eq("customer_id", f.customer.customerId).eq("reason", "returned")).data)
+      .toEqual([{ qty: 1, bin_id: f.source.binId, note: `deposit refund ${docNo("CM", memo.invoice_no, "")}` }]);
     expect(await balance(f)).toEqual({ kegs: 1, cents: 2500 });
   });
 

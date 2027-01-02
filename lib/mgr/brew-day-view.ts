@@ -1,7 +1,7 @@
 import { BREW_DAY_STAGES, isBrewDayStage, type FermentationStage, type IngredientStage } from "./recipe-process-view";
 import { recipeTitle } from "./labels";
 import { materialSourceKey, restoreSources } from "./material-source";
-import { batchQty } from "./pack-qty";
+import { batchQty, fromPacks, perBblForPacks, type QuantityBasis } from "./pack-qty";
 import { fromTicks, isNumber, numberNotationError, toTicks } from "./quantity-input";
 import { MASH_PH_BOUNDS, READING_BOUNDS } from "@/lib/composer/offline-policy";
 import { isoDate } from "@/lib/commands/registry";
@@ -29,7 +29,7 @@ export type BrewPull = BrewMaterialSource & { id: string; recipe_ingredient_id: 
 export type BrewActualDraft = { key: string; source: string; recipeIngredientId?: string; stage: IngredientStage; qty?: string };
 /** purchaseUomFactor is the material's pack size; plan snapshots frozen before it existed lack it, read as 1.
  *  timing_minutes is the recipe line's timing (brew-prep-view.ts prints it through ingredientDetail); null when the line has none. */
-export type BrewPlanIngredient = { id: string; material_id: string; materialName: string; unit: string; stage: IngredientStage; per_bbl_qty: number; purchaseUomFactor?: number; timing_minutes?: number | null };
+export type BrewPlanIngredient = { id: string; material_id: string; materialName: string; unit: string; stage: IngredientStage; per_bbl_qty: number; basis?: QuantityBasis | null; purchaseUomFactor?: number; timing_minutes?: number | null };
 /** version is the pinned recipe_versions row (to_jsonb); a snapshot frozen before a process column existed lacks it.
  *  recipe is the recipe's own name and recipeBrand the brand it brews, which titles it (recipeTitle); a snapshot frozen
  *  before the brand was carried lacks recipeBrand and reads by its name. */
@@ -107,7 +107,17 @@ export const brewDayLines = (plan: BrewPlan) =>
   (plan.ingredients ?? []).filter((row): row is BrewPlanIngredient & { stage: (typeof BREW_DAY_STAGES)[number] } => isBrewDayStage(row.stage));
 
 /** A line's planned amount for `volume` bbl, exact to the tick. */
-export const plannedIngredientQty = (row: BrewPlanIngredient, volume: number) => batchQty(row.per_bbl_qty, volume);
+export function plannedIngredientQty(row: BrewPlanIngredient, volume: number, originalBbl?: number | null) {
+  // Frozen pre-migration turns lack the basis key. New rate-only lines have an explicit null.
+  const factor = row.purchaseUomFactor;
+  if (row.basis === undefined && originalBbl && factor && factor !== 1) {
+    const count = Math.round(row.per_bbl_qty * originalBbl / factor);
+    if (perBblForPacks(count, factor, originalBbl) === row.per_bbl_qty) {
+      return batchQty(row.per_bbl_qty, volume, { qty: fromPacks(count, 0, factor), bbl: originalBbl });
+    }
+  }
+  return batchQty(row.per_bbl_qty, volume, row.basis);
+}
 
 /** The one source holding this material; undefined when none or several do, so the brewer chooses. */
 export function soleSource(sources: BrewMaterialSource[], materialId: string): BrewMaterialSource | undefined {
@@ -120,7 +130,7 @@ export function soleSource(sources: BrewMaterialSource[], materialId: string): B
 export function brewPlanActuals(plan: BrewPlan, volume: number | undefined, sources: BrewMaterialSource[]): BrewActualDraft[] {
   return brewDayLines(plan).map(row => {
     const source = soleSource(sources, row.material_id);
-    return { key: row.id, recipeIngredientId: row.id, stage: row.stage, qty: volume === undefined ? undefined : String(plannedIngredientQty(row, volume)), source: source ? brewSourceKey(source) : "" };
+    return { key: row.id, recipeIngredientId: row.id, stage: row.stage, qty: volume === undefined ? undefined : String(plannedIngredientQty(row, volume, plan.version?.batch_bbl)), source: source ? brewSourceKey(source) : "" };
   });
 }
 
@@ -300,13 +310,24 @@ export function brewTurnModel(model: BrewDayViewModel): BrewDayViewModel {
 /** Correct one turn from its recorded additions. A turn with ingredients pending has none, so it starts from its frozen
  *  plan at its own knockout, for the brewer to check against the brew sheet; those amounts do not follow the barrels. */
 export function brewCorrectionModel(model: BrewDayViewModel, record: BrewRecordView): BrewDayViewModel {
+  let frozen = record.plan_snapshot;
+  // Old snapshots lack both the basis and the pack word. The pinned ingredient
+  // ID identifies the exact line backfilled by the migration, even for one bottle.
+  if (record.ingredients_pending && frozen.ingredients?.some(row => row.basis === undefined)) {
+    const pinned = new Map(model.plan?.ingredients?.map(line => [line.id, line.basis]));
+    const ingredients = frozen.ingredients.map(row => {
+      const basis = pinned.get(row.id);
+      return row.basis === undefined && basis !== undefined ? { ...row, basis } : row;
+    });
+    frozen = { ...frozen, ingredients };
+  }
   const sources = restoreSources(model.sources ?? [], record.additions.map(addition => ({
     source: { ...addition.source, material_name: addition.material_name, unit: addition.unit, location_name: addition.location_name, bin_name: addition.bin_name, lot_code: addition.lot_code, qty: 0 },
     qty: addition.confirmed_qty,
   })), brewSourceKey);
   return { ...model, recorded: false, addingTurn: false, ingredientsPending: false, correctionRecordId: record.id, correctionReason: "", initialBbl: String(record.initial_bbl), brewedOn: record.brewed_on,
-    plan: record.plan_snapshot, process: Object.fromEntries(Object.entries(record.process).map(([key, value]) => [key, String(value)])), sources,
-    actuals: record.ingredients_pending ? brewPlanActuals(record.plan_snapshot, record.initial_bbl, sources) : record.additions.map(row => ({ key: row.id, source: brewSourceKey(row.source), recipeIngredientId: row.recipe_ingredient_id ?? undefined, stage: row.stage, qty: String(row.confirmed_qty) })), confirmEmpty: !record.ingredients_pending && record.additions.length === 0 };
+    plan: frozen, process: Object.fromEntries(Object.entries(record.process).map(([key, value]) => [key, String(value)])), sources,
+    actuals: record.ingredients_pending ? brewPlanActuals(frozen, record.initial_bbl, sources) : record.additions.map(row => ({ key: row.id, source: brewSourceKey(row.source), recipeIngredientId: row.recipe_ingredient_id ?? undefined, stage: row.stage, qty: String(row.confirmed_qty) })), confirmEmpty: !record.ingredients_pending && record.additions.length === 0 };
 }
 
 /** The brands the batch page's Brand pick offers, by set_batch_brand's rule; null offers no pick. A cancelled batch

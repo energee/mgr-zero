@@ -6,7 +6,7 @@ export const monthlyComplianceAugust: MonthlyComplianceSnapshot = {
   timeZone: DEMO_TIME_ZONE,
   today: "2026-09-15",
   losses: [{
-    adjustment_id: "loss-1042", batch_id: "batch-1042", batch_no: 1042, closed_at: "2026-08-31", kind: "completion",
+    adjustment_id: "loss-1042", batch_id: "batch-1042", batch_no: 1042, closed_at: "2026-08-31", kind: "completion", lost_on: "2026-08-31", vessel: "FV2",
     original_bbl: "0.05741935", remaining_bbl: "0.03741935",
     allocations: [{ id: "allocation-1", bbl: "0.02000000", classification: "sample", destination_state: "PA", tax_treatment: null, created_at: "2026-08-31", created_by: "user-1" }],
   }],

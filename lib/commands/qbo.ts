@@ -167,7 +167,7 @@ defineQuery({
 
 defineCommand({
   name: "push_invoice_to_qbo", description: "Push a frozen local invoice or credit memo to the current QuickBooks company with a durable request ID",
-  compensation: "Reverse in QuickBooks by voiding or deleting the document, then run sync_qbo_payments.",
+  compensation: "Reverse in QuickBooks by voiding or deleting the document, then run sync_qbo_payments. A sync reads a credit memo only for 90 days after its push.",
   input: invoicePushInput.extend({
     salesTax: z.object({
       realmId: z.string().min(1).describe("The QuickBooks company id returned by get_qbo_invoice_tax"),
