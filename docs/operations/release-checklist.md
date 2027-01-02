@@ -59,6 +59,21 @@ The owner approved these exact root `overrides`. Keep both.
   `bun why <package>`. An ordinary or frozen install can keep the obsolete nested
   directory, so the lock alone does not prove which module a process loads.
 
+The production advisory repairs update existing transitive packages within their
+parents' declared ranges. They add no dependencies or overrides and preserve both pins.
+
+| Locked package | Fixed advisories | Reached through |
+| --- | --- | --- |
+| `axios` 1.23.0 | [GHSA-6746-99mh-37fc](https://github.com/advisories/GHSA-6746-99mh-37fc), [GHSA-26pv-57r2-4g6r](https://github.com/advisories/GHSA-26pv-57r2-4g6r) | Slack's `@slack/web-api` |
+| `es-toolkit` 1.54.0 | [GHSA-mc5p-3gj7-h877](https://github.com/advisories/GHSA-mc5p-3gj7-h877) | LobeHub icons and their UI peer tree |
+| `parse5` 8.1.1 | [GHSA-wp8c-jm64-5g84](https://github.com/advisories/GHSA-wp8c-jm64-5g84) | Streamdown and LobeHub, through `hast-util-raw` 9.2.2 and `hast-util-from-html` 2.1.0 |
+
+The HTML utilities adopt parse5 8 upstream, so no major-version override is needed.
+Retest malformed assistant HTML as well as ordinary markdown when updating them.
+Axios 1.23.0 now requires `follow-redirects` `^1.16.2`, meeting the upstream-floor
+condition for removing that pin. This repair preserves it as requested; removal
+requires the owner's approval.
+
 Re-review reachability before any of these. If a vulnerable API becomes
 reachable, patch or remove that path before enabling it.
 
