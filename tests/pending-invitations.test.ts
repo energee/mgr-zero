@@ -6,7 +6,7 @@
 import { describe, expect, it } from "vitest";
 import "@/lib/commands/all";
 import { runCommand, type PreTenantCtx } from "@/lib/commands/registry";
-import type { CustomerInvitation, PendingInvitation } from "@/lib/commands/invites";
+import type { CustomerInvitation, PendingInvitation, TeamMember } from "@/lib/commands/invites";
 import { asUser, makeBrewery, makeCustomerUser, makeStaff, makeStaffCtx, seedCustomer, sql } from "./helpers";
 
 const execution = () => ({ requestId: crypto.randomUUID(), correlationId: crypto.randomUUID() });
@@ -27,7 +27,7 @@ describe("pending invitations", () => {
     const customer = await seedCustomer(inviter.breweryId);
     await runCommand("invite_customer_user", { email: buyer.email, customerId: customer.customerId }, inviter);
     const rows = await pending();
-    expect(rows).toEqual([{ id: inviteId, email: recipient.email.toLowerCase(), role: "brewer", createdAt: expect.any(String) }]);
+    expect(rows).toEqual([{ id: inviteId, email: recipient.email.toLowerCase(), role: "brewer", createdAt: expect.any(String), expired: false }]);
     expect(Number.isNaN(Date.parse(rows[0].createdAt))).toBe(false);
 
     const sales = await makeStaffCtx(inviter.breweryId, "sales");
@@ -50,11 +50,41 @@ describe("pending invitations", () => {
     const resent = await runCommand("resend_account_invitation", { inviteId }, inviter, ex) as { inviteId: string };
     expect(resent.inviteId).not.toBe(inviteId);
     expect(await runCommand("resend_account_invitation", { inviteId }, inviter, ex)).toEqual(resent);
-    expect(await pending()).toEqual([{ id: resent.inviteId, email: recipient.email.toLowerCase(), role: "sales", createdAt: expect.any(String) }]);
+    expect(await pending()).toEqual([{ id: resent.inviteId, email: recipient.email.toLowerCase(), role: "sales", createdAt: expect.any(String), expired: false }]);
 
     await expect(runCommand("accept_account_invitation", { inviteId }, recipientCtx)).rejects.toThrow(/expired or revoked/);
     expect(await runCommand("accept_account_invitation", { inviteId: resent.inviteId }, recipientCtx)).toMatchObject({ breweryId: inviter.breweryId });
     await expect(runCommand("resend_account_invitation", { inviteId: resent.inviteId }, inviter)).rejects.toThrow(/not pending/);
+  });
+
+  it("keeps an expired invitation listed until it is resent, which can be accepted (#2782)", async () => {
+    const { inviter, recipientCtx, inviteId, pending } = await invited("brewer");
+    sql(`update private.invite_requests set consent_expires_at = now() where id = '${inviteId}'`);
+    expect(await pending()).toMatchObject([{ id: inviteId, expired: true }]);
+    expect(await runCommand("list_my_invitations", {}, recipientCtx)).toEqual([]);
+    await expect(runCommand("accept_account_invitation", { inviteId }, recipientCtx)).rejects.toThrow(/expired or revoked/);
+
+    const resent = await runCommand("resend_account_invitation", { inviteId }, inviter) as { inviteId: string };
+    expect(await pending()).toMatchObject([{ id: resent.inviteId, expired: false }]);
+    await runCommand("accept_account_invitation", { inviteId: resent.inviteId }, recipientCtx);
+    expect(await pending()).toEqual([]);
+  });
+
+  it("marks a new person's emailed invitation expired after a day, until Resend (#2782)", async () => {
+    const inviter = await makeStaffCtx((await makeBrewery()).id);
+    const { userId } = await runCommand("invite_staff", { email: `${crypto.randomUUID()}@test.local`, role: "warehouse" }, inviter) as { userId: string };
+    const member = async () => (await runCommand("list_team_members", {}, inviter) as TeamMember[]).find(row => row.userId === userId)!;
+    expect(await member()).toMatchObject({ invited: true, inviteExpired: false });
+    sql(`update auth.users set invited_at = now() - interval '25 hours' where id = '${userId}'`);
+    const stale = await member();
+    expect(stale).toMatchObject({ invited: true, inviteExpired: true });
+    await runCommand("resend_staff_invite", { userId }, inviter);
+    const fresh = await member();
+    expect(fresh).toMatchObject({ invited: true, inviteExpired: false });
+    expect(Date.parse(fresh.invitedAt!) - Date.parse(stale.invitedAt!)).toBeGreaterThan(24 * 3600_000);
+    // Someone who has joined is a member however old the invitation is.
+    sql(`update auth.users set last_sign_in_at = now(), invited_at = now() - interval '25 hours' where id = '${userId}'`);
+    expect(await member()).toMatchObject({ invited: false, invitedAt: null, inviteExpired: false });
   });
 
   it("cancel revokes the invitation so accepting it is refused", async () => {
