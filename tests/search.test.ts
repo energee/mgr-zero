@@ -278,6 +278,43 @@ describe("search_entities", () => {
     }
     expect(await search("42", adminCtx, ["license"])).toEqual([]);
   });
+  it("finds a credit memo by its CM- number and names it that way", async () => {
+    const memo = await ins<{ id: string; invoice_no: number }>("invoices", { brewery_id: b.id, customer_id: customerId, kind: "credit_memo", issued_on: "2026-09-02" });
+    const number = `CM-${String(memo.invoice_no).padStart(4, "0")}`;
+    expect(await search(number, salesCtx)).toEqual([expect.objectContaining({
+      kind: "invoice", id: memo.id, label: `${number} · Ridgeline Tap Room`, detail: "Credit memo", href: `/invoices/${memo.id}`, exact: true,
+    })]);
+  });
+
+  it("shows what happened at a shipped order's stop, as the Orders list does", async () => {
+    const fresh = await makeBrewery();
+    const ctx = await makeStaffCtx(fresh.id, "warehouse");
+    const from = await ins("locations", { brewery_id: fresh.id, name: "WH", uses: ["warehouse"] });
+    const channel = await channelId(fresh.id, "Wholesale");
+    const customer = await ins("customers", { brewery_id: fresh.id, name: "Stop Bar", type: "retailer", state: "PA", sale_channel_id: channel });
+    const shipTo = await ins("ship_tos", { brewery_id: fresh.id, customer_id: customer.id, label: "m", address1: "1", city: "P", state: "PA", zip: "19100" });
+    const order = await ins<{ id: string; order_no: number }>("orders", { brewery_id: fresh.id, status: "shipped", customer_id: customer.id, ship_to_id: shipTo.id, from_location_id: from.id, sale_channel_id: channel, created_by: ctx.userId, shipped_at: "2026-09-02T12:00:00Z" });
+    const shipment = await ins("shipments", { brewery_id: fresh.id, order_id: order.id, created_by: ctx.userId });
+    const detail = async () => (await search(`ORD-${order.order_no}`, ctx, ["order"]))[0].detail;
+    expect(await detail()).toBe("Shipped");
+    const route = await ins("routes", { brewery_id: fresh.id, delivery_date: "2026-09-02", departed_at: "2026-09-02T13:00:00Z" });
+    await ins("deliveries", { brewery_id: fresh.id, route_id: route.id, shipment_id: shipment.id, stop_no: 1, delivered_at: "2026-09-02T14:00:00Z", outcome: "refused" });
+    expect(await detail()).toBe("Refused");
+  });
+
+  it("keeps an exact finished-goods lot code when more than 25 codes share its start", async () => {
+    const brand = await ins("brands", { brewery_id: b.id, name: "Lot Lager" });
+    const lot = async (code: string, packagedOn: string) => {
+      const run = await ins("packaging_runs", { brewery_id: b.id, brand_id: brand.id, planned_on: packagedOn, created_by: adminCtx.userId });
+      return ins("lots", { brewery_id: b.id, packaging_run_id: run.id, brand_id: brand.id, code, packaged_on: packagedOn });
+    };
+    await Promise.all(Array.from({ length: 30 }, (_, index) => lot(`FG77-${index}`, "2026-09-01")));
+    const exact = await lot("FG77", "2026-01-01");
+    const hits = await search("fg77", salesCtx, ["lot"]);
+    expect(hits[0]).toMatchObject({ id: exact.id, exact: true });
+    expect(hits).toHaveLength(25);
+  });
+
   it("RUN- and TRF- numbers match exactly, and a bare number searches every numbered kind (#1473)", async () => {
     const fresh = await makeBrewery();
     const ctx = await makeStaffCtx(fresh.id, "admin");

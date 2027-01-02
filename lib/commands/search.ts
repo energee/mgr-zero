@@ -1,7 +1,7 @@
 import { PG_INT_MAX } from "@/lib/mgr/quantity-input";
 // lib/commands/search.ts — registered `search_entities`: one search across the
 // record kinds staff may read (SEARCH_KINDS). A document number (ORD-0231,
-// INV-1042, PO-0142, B-0012, RUN-0007, TRF-0003, L-240831-HZ) matches exactly
+// INV-1042, CM-0042, PO-0142, B-0012, RUN-0007, TRF-0003, L-240831-HZ) matches exactly
 // and sorts first; a bare number ("0199") matches every numbered kind; names
 // match on prefix, then when every typed word starts some word of the name or alias.
 // Supplier lot codes and material names also match contains text after prefix
@@ -18,6 +18,7 @@ import { canRun, defineQuery, unwrap, type Ctx } from "./registry";
 import { formatDate } from "@/lib/date-format";
 import { escapeRegex, everyWordRegex, quotedRegex } from "@/lib/escape-regex";
 import { sentenceCase } from "@/lib/mgr/labels";
+import { shownState, type DeliveryOutcome, type OrderStatus } from "@/lib/mgr/order-status";
 import { RECORD_LABELS as L, type Row } from "@/lib/mgr/record-labels";
 import { SEARCH_QUERY_MAX_LENGTH } from "@/lib/mgr/search-view";
 import { stateOrCountry } from "@/lib/mgr/ship-to-view";
@@ -37,7 +38,7 @@ const PREFIX_ONLY_KINDS: Partial<Record<SearchKind, true>> = {
 };
 /** A document number, with or without its prefix, and the kind it names. */
 const DOC: [RegExp, SearchKind][] = [
-  [/^(?:ORD-?)?(\d+)$/i, "order"], [/^(?:INV-?)?(\d+)$/i, "invoice"], [/^(?:PO-?)?(\d+)$/i, "po"],
+  [/^(?:ORD-?)?(\d+)$/i, "order"], [/^(?:(?:INV|CM)-?)?(\d+)$/i, "invoice"], [/^(?:PO-?)?(\d+)$/i, "po"],
   [/^(?:B-?)?(\d+)$/i, "batch"], [/^(?:RUN-?)?(\d+)$/i, "packaging_run"], [/^(?:TRF-?)?(\d+)$/i, "transfer"],
 ];
 
@@ -111,18 +112,19 @@ async function byKind(ctx: Ctx, kind: SearchKind, q: string, wordMatch = false):
       return rows.map(row => hit(row.id as string, L.material_lot.label(row), `${(row.materials as { name: string } | null)?.name ?? "Material"} · ingredient lot`, `/compliance/material-lots/${row.id}`, (row.lot_code as string).toLowerCase() === q.toLowerCase()));
     }
     case "lot": {
-      const rows = await unwrap(ctx.db.from(L.lot.table).select(L.lot.select).eq("brewery_id", b).regexIMatch("code", prefix).limit(LIMIT)) as Row[];
-      return rows.map((r) => hit(r.id as string, L.lot.label(r), `${(r.brands as { name: string } | null)?.name ?? "lot"} · packaged ${formatDate(r.packaged_on as string)}`, `/compliance/lots/${r.id}`, (r.code as string).toLowerCase() === q.toLowerCase()));
+      const lots = (pattern: string) => unwrap(ctx.db.from(L.lot.table).select(L.lot.select).eq("brewery_id", b).regexIMatch("code", pattern).order("packaged_on", { ascending: false }).order("id").limit(LIMIT));
+      const [exact, byCode] = await Promise.all([lots(`${prefix}$`), lots(prefix)]) as [Row[], Row[]];
+      return withExact(exact, byCode).map((r) => hit(r.id as string, L.lot.label(r), `${(r.brands as { name: string } | null)?.name ?? "lot"} · packaged ${formatDate(r.packaged_on as string)}`, `/compliance/lots/${r.id}`, (r.code as string).toLowerCase() === q.toLowerCase()));
     }
     case "order": {
       // A numeric customer PO is text even when it also names an MGR order.
-      const orders = () => ctx.db.from(L.order.table).select(`${L.order.select}, po_number`).eq("brewery_id", b);
+      const orders = () => ctx.db.from(L.order.table).select(`${L.order.select}, po_number, shipments(deliveries(outcome))`).eq("brewery_id", b);
       const [exact, byPo] = await Promise.all([
         n === null ? [] : unwrap(orders().eq("order_no", n)),
         unwrap(orders().regexIMatch("po_number", prefix).order("order_no", { ascending: false }).limit(LIMIT)),
       ]) as [Row[], Row[]];
       return withExact(exact, byPo).map(r => hit(r.id as string, L.order.label(r),
-        sentenceCase(r.status as string) + (r.po_number ? ` · PO ${r.po_number}` : ""), `/orders/${r.id}`, r.order_no === n));
+        orderState(r) + (r.po_number ? ` · PO ${r.po_number}` : ""), `/orders/${r.id}`, r.order_no === n));
     }
     case "invoice": {
       if (n === null) return [];
@@ -203,6 +205,12 @@ async function byKind(ctx: Ctx, kind: SearchKind, q: string, wordMatch = false):
   }
 }
 
+/** An order's state in the words the Orders list uses: a shipped order says what happened at its stop. */
+function orderState(r: Row) {
+  const shipments = r.shipments as { deliveries: { outcome: DeliveryOutcome | null }[] }[];
+  return shownState(r.status as OrderStatus, false, shipments[0]?.deliveries[0]?.outcome ?? null, false).label;
+}
+
 // The exact read is separate so a full page of text matches cannot hide it.
 function withExact<T extends Row>(exact: T[], matches: T[]) {
   return exact.length ? [exact[0], ...matches.filter(r => r.id !== exact[0].id)] : matches;
@@ -217,7 +225,7 @@ function rankHits(a: SearchHit, b: SearchHit) {
 
 defineQuery({
   name: "search_entities",
-  description: "Search SKUs, orders, invoices, lots, material lots, customers, purchase orders, batches, packaging runs, transfers, routes, recipes, vessels, vendors, ship-tos, materials, keg pools, bins, state licenses and water profiles. Match name prefixes, then names and permitted aliases in which every typed word starts a word, in any order; customer aliases, SKU brand aliases, recipe and batch brand names and aliases, and recipe names on batches without a brand are included. Document numbers (ORD-, INV-, PO-, B-, RUN-, TRF-) match exactly; customer PO numbers on orders, finished-lot codes and license numbers match prefixes. Supplier-lot codes and material names also match text anywhere after the prefix pass. A bare number matches every numbered kind. Return at most 25 unique records: exact document numbers and supplier-lot codes first, prefix matches next, then word-start and supplier-lot contains matches marked wordMatch; alphabetical within each group except batches, newest first. Kinds without a detail page link to their list page; RLS decides the rows, kinds only narrow, and kinds whose page the caller's role cannot open are skipped",
+  description: "Search SKUs, orders, invoices, lots, material lots, customers, purchase orders, batches, packaging runs, transfers, routes, recipes, vessels, vendors, ship-tos, materials, keg pools, bins, state licenses and water profiles. Match name prefixes, then names and permitted aliases in which every typed word starts a word, in any order; customer aliases, SKU brand aliases, recipe and batch brand names and aliases, and recipe names on batches without a brand are included. Document numbers (ORD-, INV-, CM-, PO-, B-, RUN-, TRF-) match exactly; customer PO numbers on orders, finished-lot codes and license numbers match prefixes. Supplier-lot codes and material names also match text anywhere after the prefix pass. A bare number matches every numbered kind. Return at most 25 unique records: exact document numbers and lot codes first, prefix matches next, then word-start and supplier-lot contains matches marked wordMatch; alphabetical within each group except batches, newest first. Kinds without a detail page link to their list page; RLS decides the rows, kinds only narrow, and kinds whose page the caller's role cannot open are skipped",
   input: z.object({ q: z.string().trim().min(1).max(SEARCH_QUERY_MAX_LENGTH), kinds: z.array(z.enum(SEARCH_KINDS)).max(SEARCH_KINDS.length).optional() }),
   roles: ["admin", "sales", "warehouse", "brewer", "pricing_manager"],
   handler: async (ctx, i): Promise<SearchHit[]> => {

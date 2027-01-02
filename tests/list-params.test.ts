@@ -2,6 +2,7 @@
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import { listParams, SEARCH_MAX, searchQuery } from "@/lib/mgr/list-params";
+import { SEARCH_QUERY_MAX_LENGTH } from "@/lib/mgr/search-view";
 
 const schema = z.object({
   q: searchQuery,
@@ -15,6 +16,9 @@ describe("listParams", () => {
   });
   it("falls back on one bad param without losing the others", () => {
     expect(listParams(schema, { q: " hazy ", sort: "bogus" }).params).toEqual({ q: "hazy", sort: "name", category: "" });
+  });
+  it("never passes a list search longer than search_entities accepts, which Compliance also runs", () => {
+    expect(SEARCH_MAX).toBe(SEARCH_QUERY_MAX_LENGTH);
   });
   it("cuts an over-long search to its first SEARCH_MAX characters instead of dropping it", () => {
     expect(listParams(schema, { q: "a".repeat(300) }).params.q).toBe("a".repeat(SEARCH_MAX));
